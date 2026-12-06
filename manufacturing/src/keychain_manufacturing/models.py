@@ -1,0 +1,266 @@
+"""Shared data models for manufacturing jobs, geometry, and validation."""
+
+from __future__ import annotations
+
+from dataclasses import asdict, dataclass, field
+from enum import StrEnum
+from typing import Any
+
+
+class ManufacturingStatus(StrEnum):
+    """QC / pipeline statuses produced by the engine (spec §19).
+
+    ``Approved for Printing`` is owner-only and is never auto-assigned here.
+    The engine never labels output as guaranteed print-ready.
+    """
+
+    PROCESSING = "Processing"
+    NEEDS_REVIEW = "Needs Review"
+    VALIDATED = "Validated"
+    READY_FOR_MANUAL_APPROVAL = "Ready for Manual Approval"
+    FAILED = "Failed"
+
+
+class ShapeKind(StrEnum):
+    CIRCLE = "circle"
+    RECTANGLE = "rectangle"
+    ROUNDED_RECTANGLE = "rounded_rectangle"
+    OVAL = "oval"
+
+
+class ArtworkMode(StrEnum):
+    RAISED = "raised"
+    RECESSED = "recessed"
+
+
+class NfcMode(StrEnum):
+    SURFACE = "surface"
+    RECESSED = "recessed"
+
+
+@dataclass
+class Dimensions:
+    width_mm: float = 40.0
+    height_mm: float = 40.0
+    thickness_mm: float = 3.0
+
+    def validate(self) -> list[str]:
+        errors: list[str] = []
+        if self.width_mm <= 0 or self.height_mm <= 0 or self.thickness_mm <= 0:
+            errors.append("dimensions must be positive")
+        if self.width_mm > 200 or self.height_mm > 200:
+            errors.append("dimensions exceed 200 mm safety limit")
+        if self.thickness_mm > 20:
+            errors.append("thickness exceeds 20 mm safety limit")
+        return errors
+
+
+@dataclass
+class HoleSpec:
+    x_mm: float = 0.0
+    y_mm: float = 15.0
+    diameter_mm: float = 4.0
+
+    def validate(self, dims: Dimensions, min_wall_mm: float) -> list[str]:
+        errors: list[str] = []
+        if self.diameter_mm <= 0:
+            errors.append("hole diameter must be positive")
+        r = self.diameter_mm / 2.0
+        # Hole must fit inside body with wall clearance
+        half_w = dims.width_mm / 2.0
+        half_h = dims.height_mm / 2.0
+        if abs(self.x_mm) + r + min_wall_mm > half_w + 1e-6:
+            errors.append("hole too close to left/right edge")
+        if abs(self.y_mm) + r + min_wall_mm > half_h + 1e-6:
+            errors.append("hole too close to top/bottom edge")
+        return errors
+
+
+@dataclass
+class NfcSpec:
+    enabled: bool = False
+    mode: NfcMode = NfcMode.SURFACE
+    width_mm: float = 25.0
+    height_mm: float = 15.0
+    depth_mm: float = 0.4
+    x_mm: float = 0.0
+    y_mm: float = 0.0
+
+
+@dataclass
+class TextSpec:
+    content: str = ""
+    font_size_mm: float = 4.0
+    height_mm: float = 0.6
+    x_mm: float = 0.0
+    y_mm: float = -12.0
+    color_hex: str = "#000000"
+
+
+@dataclass
+class FilamentColor:
+    hex: str
+    name: str = ""
+    filament_id: str = ""
+    brand: str = "Overture"
+    material: str = "PLA Matte"
+    extruder: int = 1  # 1-based AMS slot
+
+
+@dataclass
+class Tolerances:
+    min_feature_mm: float = 0.8
+    min_wall_mm: float = 1.2
+    min_hole_diameter_mm: float = 2.5
+    max_overlap_mm: float = 0.05
+    small_artifact_px: int = 12
+    dimension_tolerance_mm: float = 0.5
+
+
+@dataclass
+class NozzleProfile:
+    diameter_mm: float
+    name: str
+    min_feature_mm: float
+    layer_height_mm: float
+
+
+NOZZLE_PROFILES: dict[float, NozzleProfile] = {
+    0.2: NozzleProfile(0.2, "0.2 mm fine detail", min_feature_mm=0.4, layer_height_mm=0.08),
+    0.4: NozzleProfile(0.4, "0.4 mm standard", min_feature_mm=0.8, layer_height_mm=0.16),
+}
+
+
+@dataclass
+class JobConfig:
+    """Serializable manufacturing job input (JSON-compatible)."""
+
+    job_id: str
+    artwork_path: str | None = None
+    dimensions: Dimensions = field(default_factory=Dimensions)
+    shape: ShapeKind = ShapeKind.ROUNDED_RECTANGLE
+    corner_radius_mm: float = 4.0
+    hole: HoleSpec = field(default_factory=HoleSpec)
+    artwork_mode: ArtworkMode = ArtworkMode.RAISED
+    artwork_height_mm: float = 0.8
+    max_colors: int = 4
+    colors: list[FilamentColor] = field(default_factory=list)
+    nfc: NfcSpec = field(default_factory=NfcSpec)
+    text: TextSpec | None = None
+    nozzle_mm: float = 0.4
+    tolerances: Tolerances = field(default_factory=Tolerances)
+    base_color_hex: str = "#FFFFFF"
+    order_id: str | None = None
+    notes: str = ""
+
+    @classmethod
+    def from_dict(cls, data: dict[str, Any]) -> JobConfig:
+        dims = Dimensions(**data["dimensions"]) if "dimensions" in data else Dimensions()
+        hole = HoleSpec(**data["hole"]) if "hole" in data else HoleSpec()
+        nfc_raw = data.get("nfc") or {}
+        nfc = NfcSpec(
+            enabled=bool(nfc_raw.get("enabled", False)),
+            mode=NfcMode(nfc_raw.get("mode", "surface")),
+            width_mm=float(nfc_raw.get("width_mm", 25.0)),
+            height_mm=float(nfc_raw.get("height_mm", 15.0)),
+            depth_mm=float(nfc_raw.get("depth_mm", 0.4)),
+            x_mm=float(nfc_raw.get("x_mm", 0.0)),
+            y_mm=float(nfc_raw.get("y_mm", 0.0)),
+        )
+        text = None
+        if data.get("text") and data["text"].get("content"):
+            text = TextSpec(**{k: v for k, v in data["text"].items() if k in TextSpec.__dataclass_fields__})
+        colors = [
+            FilamentColor(**{k: v for k, v in c.items() if k in FilamentColor.__dataclass_fields__})
+            for c in data.get("colors", [])
+        ]
+        tol_raw = data.get("tolerances") or {}
+        tolerances = Tolerances(
+            **{k: v for k, v in tol_raw.items() if k in Tolerances.__dataclass_fields__}
+        ) if tol_raw else Tolerances()
+        # Apply nozzle profile defaults for min feature when not overridden
+        nozzle = float(data.get("nozzle_mm", 0.4))
+        if "tolerances" not in data or "min_feature_mm" not in tol_raw:
+            profile = NOZZLE_PROFILES.get(nozzle)
+            if profile:
+                tolerances.min_feature_mm = profile.min_feature_mm
+        return cls(
+            job_id=str(data["job_id"]),
+            artwork_path=data.get("artwork_path"),
+            dimensions=dims,
+            shape=ShapeKind(data.get("shape", "rounded_rectangle")),
+            corner_radius_mm=float(data.get("corner_radius_mm", 4.0)),
+            hole=hole,
+            artwork_mode=ArtworkMode(data.get("artwork_mode", "raised")),
+            artwork_height_mm=float(data.get("artwork_height_mm", 0.8)),
+            max_colors=int(data.get("max_colors", 4)),
+            colors=colors,
+            nfc=nfc,
+            text=text,
+            nozzle_mm=nozzle,
+            tolerances=tolerances,
+            base_color_hex=str(data.get("base_color_hex", "#FFFFFF")),
+            order_id=data.get("order_id"),
+            notes=str(data.get("notes", "")),
+        )
+
+    def to_dict(self) -> dict[str, Any]:
+        d = asdict(self)
+        d["shape"] = self.shape.value
+        d["artwork_mode"] = self.artwork_mode.value
+        d["nfc"]["mode"] = self.nfc.mode.value
+        return d
+
+
+@dataclass
+class CheckResult:
+    name: str
+    passed: bool
+    message: str
+    severity: str = "error"  # error | warning
+
+
+@dataclass
+class ValidationReport:
+    status: ManufacturingStatus
+    checks: list[CheckResult] = field(default_factory=list)
+    color_count: int = 0
+    warnings: list[str] = field(default_factory=list)
+    errors: list[str] = field(default_factory=list)
+    notes: list[str] = field(default_factory=list)
+    print_ready: bool = False  # always False unless owner sets elsewhere
+    bambu_project_verified: bool = False
+
+    def to_dict(self) -> dict[str, Any]:
+        return {
+            "status": self.status.value,
+            "checks": [asdict(c) for c in self.checks],
+            "color_count": self.color_count,
+            "warnings": self.warnings,
+            "errors": self.errors,
+            "notes": self.notes,
+            "print_ready": self.print_ready,
+            "bambu_project_verified": self.bambu_project_verified,
+            "disclaimer": (
+                "Geometry validation does not guarantee printability. "
+                "Owner must approve files before printing. "
+                "Bambu Studio import compatibility is not verified in this environment."
+            ),
+        }
+
+
+@dataclass
+class ColorMesh:
+    name: str
+    hex: str
+    extruder: int
+    mesh: Any  # trimesh.Trimesh
+    filament_id: str = ""
+
+
+@dataclass
+class ManufacturedModel:
+    job_id: str
+    parts: list[ColorMesh]
+    preview_rgba: Any | None = None  # numpy array
+    body_bounds: tuple[float, float, float, float, float, float] | None = None

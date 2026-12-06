@@ -1,0 +1,44 @@
+[project]
+name = "keychain-manufacturing"
+version = "0.3.0"
+description = "Independent Python manufacturing engine for 3D keychain geometry, validation, and export."
+readme = "README.md"
+requires-python = ">=3.11"
+dependencies = [
+  "numpy>=1.26",
+  "Pillow>=10.0",
+  "opencv-python-headless>=4.8",
+  "shapely>=2.0",
+  "trimesh>=4.0",
+  "mapbox-earcut>=1.0",
+  "rtree>=1.0",
+  "networkx>=3.0",
+  "scipy>=1.11",
+]
+
+[project.optional-dependencies]
+dev = [
+  "pytest>=8.0",
+  "ruff>=0.6",
+]
+
+[project.scripts]
+keychain-mfg = "keychain_manufacturing.cli:main"
+
+[build-system]
+requires = ["setuptools>=68"]
+build-backend = "setuptools.build_meta"
+
+[tool.setuptools.packages.find]
+where = ["src"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+pythonpath = ["src"]
+
+[tool.ruff]
+line-length = 120
+target-version = "py311"
+
+[tool.ruff.lint]
+select = ["E", "F", "I", "B", "UP"]
