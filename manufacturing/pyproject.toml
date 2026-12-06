@@ -1,0 +1,18 @@
+[project]
+name = "keychain-manufacturing"
+version = "0.1.0"
+description = "Independent Python manufacturing worker for 3D keychain geometry (Phase 3+)."
+readme = "README.md"
+requires-python = ">=3.11"
+dependencies = []
+
+[project.optional-dependencies]
+# Installed in Phase 3 when geometry work begins — not required for Phase 1.
+dev = ["pytest>=8.0"]
+
+[build-system]
+requires = ["setuptools>=68"]
+build-backend = "setuptools.build_meta"
+
+[tool.setuptools.packages.find]
+where = ["src"]

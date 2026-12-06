@@ -1,0 +1,46 @@
+# RLS policy tests (Phase 1)
+
+These are practical checks to run against a real Supabase project after applying
+`supabase/migrations/20261206120000_phase1_foundation.sql`. They are not executed
+in CI without credentials (per process rules: never invent keys).
+
+## Setup
+
+1. Create two Auth users: `customer@example.com`, `owner@example.com`.
+2. Set `owner` role: `update profiles set role = 'owner' where email = 'owner@example.com';`
+3. Use the anon key + user JWTs (or Supabase SQL with `set request.jwt.claim.sub`).
+
+## Cases
+
+| # | Actor | Action | Expected |
+|---|-------|--------|----------|
+| 1 | Customer A | `select * from designs` | Only rows where `user_id = A` |
+| 2 | Customer A | Insert design for user B | **Denied** |
+| 3 | Customer A | `select` Customer B `uploaded_assets` | **Empty / denied** |
+| 4 | Customer A | `select` own `orders` | Own rows only |
+| 5 | Customer A | `update manufacturing_jobs` | **Denied** |
+| 6 | Customer A | `select filament_inventory` | Available filaments only |
+| 7 | Customer A | `update filament_inventory` | **Denied** |
+| 8 | Customer A | Read `production-files` storage object | **Denied** |
+| 9 | Owner | `select` any designs / orders / jobs | Allowed |
+| 10 | Owner | Update order status | Allowed |
+| 11 | Anon | `select` active `products` / `pricing_tiers` | Allowed |
+| 12 | Anon | `select profiles` | **Denied** (no uid match) |
+| 13 | Customer A | Upload to `customer-uploads/{A}/…` | Allowed |
+| 14 | Customer A | Upload to `customer-uploads/{B}/…` | **Denied** |
+| 15 | Customer A | Change own `profiles.role` to `owner` | **Denied** (with check) |
+
+## Optional pgTAP sketch
+
+When `supabase test` / pgTAP is configured on the project:
+
+```sql
+-- Example: customer cannot escalate role
+begin;
+  select tests.authenticate_as('customer-a-uuid');
+  update public.profiles set role = 'owner' where id = auth.uid();
+  -- expect exception or role unchanged
+rollback;
+```
+
+Unit tests for role/guard helpers live in `web/src/__tests__/` and run without Supabase.
