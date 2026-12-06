@@ -1,0 +1,93 @@
+import { describe, expect, it } from "vitest";
+import { prepareManufacturableArtwork } from "@/lib/image-pipeline/simplify";
+import { quantizeRgba } from "@/lib/image-pipeline/quantize";
+import { mapPaletteToFilaments } from "@/lib/image-pipeline/filament-map";
+import { DEFAULT_FILAMENT_INVENTORY } from "@/lib/studio/default-filaments";
+
+function solidRgba(
+  w: number,
+  h: number,
+  color: [number, number, number, number],
+): Uint8Array {
+  const out = new Uint8Array(w * h * 4);
+  for (let i = 0; i < w * h; i++) {
+    out[i * 4] = color[0];
+    out[i * 4 + 1] = color[1];
+    out[i * 4 + 2] = color[2];
+    out[i * 4 + 3] = color[3];
+  }
+  return out;
+}
+
+describe("image pipeline", () => {
+  it("quantizes to max colors", () => {
+    const w = 32;
+    const h = 32;
+    const rgba = new Uint8Array(w * h * 4);
+    for (let i = 0; i < w * h; i++) {
+      rgba[i * 4] = (i * 7) % 255;
+      rgba[i * 4 + 1] = (i * 13) % 255;
+      rgba[i * 4 + 2] = (i * 3) % 255;
+      rgba[i * 4 + 3] = 255;
+    }
+    const result = quantizeRgba(rgba, w, h, 4);
+    expect(result.palette.length).toBeLessThanOrEqual(4);
+    expect(result.uniqueBefore).toBeGreaterThan(4);
+  });
+
+  it("maps palette to filament inventory", () => {
+    const mapped = mapPaletteToFilaments(
+      [{ hex: "#C41E1E", count: 100 }],
+      DEFAULT_FILAMENT_INVENTORY,
+    );
+    expect(mapped[0]?.filamentName).toBe("Matte Red");
+  });
+
+  it("produces manufacturable artwork with warnings when needed", () => {
+    const w = 48;
+    const h = 48;
+    // Checkerboard = fine detail
+    const rgba = new Uint8Array(w * h * 4);
+    for (let y = 0; y < h; y++) {
+      for (let x = 0; x < w; x++) {
+        const i = (y * w + x) * 4;
+        const on = (x + y) % 2 === 0;
+        rgba[i] = on ? 255 : 0;
+        rgba[i + 1] = on ? 255 : 0;
+        rgba[i + 2] = on ? 255 : 0;
+        rgba[i + 3] = 255;
+      }
+    }
+    // Leave a white border for bg removal seed
+    for (let x = 0; x < w; x++) {
+      rgba[x * 4 + 3] = 255;
+      rgba[x * 4] = 250;
+      rgba[x * 4 + 1] = 250;
+      rgba[x * 4 + 2] = 250;
+    }
+
+    const art = prepareManufacturableArtwork({
+      rgba,
+      width: w,
+      height: h,
+      maxColors: 4,
+      inventory: DEFAULT_FILAMENT_INVENTORY,
+    });
+
+    expect(art.png.byteLength).toBeGreaterThan(0);
+    expect(art.colors.length).toBeLessThanOrEqual(4);
+    expect(art.backgroundRemoved).toBe(true);
+    expect(art.maxColors).toBe(4);
+  });
+
+  it("handles transparent-heavy images", () => {
+    const rgba = solidRgba(16, 16, [0, 0, 0, 0]);
+    const art = prepareManufacturableArtwork({
+      rgba,
+      width: 16,
+      height: 16,
+      maxColors: 3,
+    });
+    expect(art.colors.length).toBe(0);
+  });
+});

@@ -40,8 +40,12 @@ export default async function AccountPage() {
       </dl>
 
       <p className="mt-8 text-sm text-muted">
-        Saved designs and order history will appear here in later phases. Your
-        data stays private under Row Level Security.
+        Open the{" "}
+        <a href="/studio" className="font-semibold text-accent">
+          Design Studio
+        </a>{" "}
+        to create and approve artwork. Order history arrives in a later phase.
+        Your data stays private under Row Level Security.
       </p>
 
       <form action={signOut} className="mt-8">

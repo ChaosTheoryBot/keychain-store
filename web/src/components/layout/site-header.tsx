@@ -18,8 +18,14 @@ export function SiteHeader({ user }: Props) {
         </Link>
         <nav className="flex items-center gap-1 text-sm sm:gap-2">
           <Link
-            href="/#how-it-works"
+            href="/studio"
             className="hidden rounded-md px-3 py-2 text-muted transition hover:text-charcoal sm:inline"
+          >
+            Studio
+          </Link>
+          <Link
+            href="/#how-it-works"
+            className="hidden rounded-md px-3 py-2 text-muted transition hover:text-charcoal md:inline"
           >
             How It Works
           </Link>
@@ -55,7 +61,7 @@ export function SiteHeader({ user }: Props) {
             </Link>
           )}
           <Link
-            href="/signup"
+            href="/studio"
             className="ml-1 rounded-full bg-accent px-4 py-2 font-medium text-white transition hover:bg-accent-hover"
           >
             Create Your Keychain

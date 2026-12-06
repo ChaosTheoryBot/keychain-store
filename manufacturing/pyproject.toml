@@ -1,13 +1,16 @@
 [project]
 name = "keychain-manufacturing"
-version = "0.1.0"
-description = "Independent Python manufacturing worker for 3D keychain geometry (Phase 3+)."
+version = "0.2.0"
+description = "Independent Python packages: image-prep (Phase 2) + manufacturing geometry (Phase 3+)."
 readme = "README.md"
 requires-python = ">=3.11"
-dependencies = []
+dependencies = [
+  "Pillow>=10.0",
+]
 
 [project.optional-dependencies]
-# Installed in Phase 3 when geometry work begins — not required for Phase 1.
+# Geometry (Shapely/Trimesh/OpenCV) arrives in Phase 3 — do not invent deploy hosts.
+image = ["Pillow>=10.0", "numpy>=1.26"]
 dev = ["pytest>=8.0"]
 
 [build-system]
@@ -16,3 +19,7 @@ build-backend = "setuptools.build_meta"
 
 [tool.setuptools.packages.find]
 where = ["src"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+pythonpath = ["src"]

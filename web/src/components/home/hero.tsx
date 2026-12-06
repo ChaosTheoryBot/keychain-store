@@ -18,7 +18,7 @@ export function Hero() {
           </p>
           <div className="animate-fade-up-delay-2 mt-8 flex flex-wrap gap-3">
             <Link
-              href="/signup"
+              href="/studio"
               className="inline-flex items-center justify-center rounded-full bg-accent px-6 py-3 text-sm font-semibold text-white transition hover:bg-accent-hover"
             >
               Create Your Keychain
