@@ -1,13 +1,15 @@
-# Manufacturing worker (Python)
+# Manufacturing & image-prep (Python)
 
-Independent of the Next.js storefront. Phase 1 ships a **placeholder package** only.
+Independent of the Next.js storefront. Never runs inside Cloudflare Workers.
 
-## Role
+## Packages
 
-- Poll / claim `manufacturing_jobs` from Supabase (`claim_manufacturing_job`)
-- Generate STL / 3MF (+ material separation), validate meshes
-- Write `production_files` and update job status
-- Never run inside Cloudflare Workers
+| Package | Role | Phase |
+| --- | --- | --- |
+| `keychain_image_prep` | Background removal, palette reduction, edge/detail warnings, filament-oriented color helpers (Pillow) | **Phase 2** |
+| `keychain_manufacturing` | Geometry / STL / 3MF / mesh validation | Phase 3 (placeholder) |
+
+`keychain_image_prep` is a **clearly separate** module from geometry. The Design Studio also ships a Workers-compatible TypeScript mirror under `web/src/lib/image-pipeline/` for the request path; this Python package is the offline / worker-side authority.
 
 ## Hosting (cheap / practical)
 
@@ -15,16 +17,13 @@ See `docs/architecture.md` and `docs/costs.md`. Preferred early option: **Fly.io
 
 ## Secrets
 
-Uses Supabase **service role** key (server only). Never commit credentials. Without credentials, do not invent them — local dry-run stubs only (Phase 3).
+Uses Supabase **service role** key (server only) when claiming jobs. Never commit credentials. Without credentials, do not invent them.
 
-## Phase 1 status
+## Local image-prep tests
 
+```bash
+cd manufacturing
+python -m venv .venv && source .venv/bin/activate
+pip install -e ".[dev]"
+pytest
 ```
-manufacturing/
-  src/keychain_manufacturing/
-    __init__.py   # package marker
-  pyproject.toml
-  README.md
-```
-
-Geometry (Shapely, Trimesh, Pillow/OpenCV) arrives in Phase 3.

@@ -8,7 +8,8 @@
     "build:worker": "npm run build:worker --prefix web",
     "lint": "npm run lint --prefix web",
     "typecheck": "npm run typecheck --prefix web",
-    "test": "npm run test --prefix web"
+    "test": "npm run test --prefix web",
+    "test:image-prep": "cd manufacturing && python -m pytest"
   },
   "engines": {
     "node": ">=20"

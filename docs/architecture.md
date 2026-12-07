@@ -133,3 +133,40 @@ Without Supabase env vars, auth UI renders but actions return a clear “not con
 **Phase 1 delivers:** docs, monorepo, schema+RLS, auth shell, storefront design, Cloudflare build target, tests.
 
 **Not in Phase 1:** AI studio, manufacturing geometry, Stripe, production dashboard, real deploy.
+
+---
+
+## 6. Phase 2 — Design Studio
+
+### AI image generation
+
+- Interface: `web/src/lib/ai/types.ts` → `ImageGenerator`
+- Production: `OpenAIImageGenerator` (server-side only; `OPENAI_API_KEY`)
+- Dev: `DevOnlyMockImageGenerator` — labeled `DEV_ONLY` / `dev_only_mock`
+  - Constructed only when `ALLOW_DEV_ONLY_MOCKS=true` **and** no API key **and** `NODE_ENV !== "production"`
+  - Construction and `generate()` both throw if `NODE_ENV === "production"`
+
+### Image prep
+
+| Path | Location | Notes |
+| --- | --- | --- |
+| Request-path (Workers-compatible) | `web/src/lib/image-pipeline/` | Pure TS: bg removal, quantize, filament map, warnings |
+| Python authority | `manufacturing/src/keychain_image_prep/` | Separate from geometry; Pillow; pytest |
+
+Raw AI images never go straight to 3D — always through the manufacturable prep stage (max colors default 4, configurable).
+
+### Cost controls
+
+- Auth required (no unlimited anonymous generation)
+- Per-user daily generation limit, min interval, daily spend cap
+- `request_hash` dedupe for in-flight duplicates
+- Provider retries with backoff
+- Usage from `ai_generations` (RLS: own rows)
+
+### Storage
+
+Private buckets `customer-uploads` / `ai-outputs`; signed URLs only (`createSignedUrl`).
+
+### 3D preview
+
+R3F lightweight procedural keychain — labeled **Preview only — not final manufacturing geometry**. Rotate/zoom, front/back, color change, hole, size estimate.

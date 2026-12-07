@@ -1,0 +1,422 @@
+import type { SupabaseClient } from "@supabase/supabase-js";
+import { resolveImageGenerator } from "@/lib/ai/provider";
+import type { StudioStyle } from "@/config/studio";
+import { studioConfig } from "@/config/studio";
+import { prepareManufacturableArtwork } from "@/lib/image-pipeline/simplify";
+import type { FilamentColor, PipelineWarning } from "@/lib/image-pipeline/types";
+import { decodeAndValidateUpload } from "@/lib/uploads/decode";
+import {
+  checksumBytes,
+  computeRequestHash,
+} from "@/lib/studio/request-hash";
+import {
+  findDuplicateInFlight,
+  gateGeneration,
+  recordLocalUsage,
+} from "@/lib/studio/usage";
+import {
+  buildUserObjectPath,
+  createSignedUrl,
+  uploadPrivateBytes,
+} from "@/lib/storage/signed-url";
+import { DEFAULT_FILAMENT_INVENTORY } from "@/lib/studio/default-filaments";
+import { PNG } from "pngjs";
+
+export type GenerateInput = {
+  userId: string;
+  prompt: string;
+  style: StudioStyle;
+  designId?: string | null;
+  maxColors?: number;
+  sourceBytes?: Uint8Array | null;
+  sourceMime?: string | null;
+  sourceFilename?: string | null;
+};
+
+export type GenerateSuccess = {
+  ok: true;
+  designId: string;
+  generationId: string;
+  assetId: string | null;
+  provider: "openai" | "dev_only_mock";
+  warnings: PipelineWarning[];
+  colors: {
+    hex: string;
+    filamentId: string | null;
+    filamentName: string | null;
+  }[];
+  previewUrl: string | null;
+  width: number;
+  height: number;
+  maxColors: number;
+  duplicateOf?: string;
+};
+
+export type GenerateFailure = {
+  ok: false;
+  status: number;
+  code: string;
+  message: string;
+  retryAfterMs?: number;
+};
+
+export async function runStudioGeneration(
+  supabase: SupabaseClient | null,
+  input: GenerateInput,
+): Promise<GenerateSuccess | GenerateFailure> {
+  const prompt = input.prompt.trim();
+  if (prompt.length < 3 || prompt.length > 2000) {
+    return {
+      ok: false,
+      status: 400,
+      code: "invalid_prompt",
+      message: "Prompt must be between 3 and 2000 characters.",
+    };
+  }
+
+  const gate = await gateGeneration(supabase, input.userId, true);
+  if (!gate.ok) {
+    return {
+      ok: false,
+      status: gate.decision.code === "anonymous_blocked" ? 401 : 429,
+      code: gate.decision.code,
+      message: gate.decision.message,
+      retryAfterMs: gate.decision.retryAfterMs,
+    };
+  }
+
+  let sourceChecksum: string | undefined;
+  let sourceDecoded: Awaited<ReturnType<typeof decodeAndValidateUpload>> | null =
+    null;
+
+  if (input.sourceBytes && input.sourceBytes.length > 0) {
+    sourceDecoded = await decodeAndValidateUpload(input.sourceBytes, {
+      filename: input.sourceFilename ?? undefined,
+      declaredMime: input.sourceMime,
+    });
+    if (!sourceDecoded.ok) {
+      return {
+        ok: false,
+        status: 400,
+        code: sourceDecoded.code,
+        message: sourceDecoded.message,
+      };
+    }
+    sourceChecksum = checksumBytes(input.sourceBytes);
+  }
+
+  const requestHash = computeRequestHash({
+    userId: input.userId,
+    prompt,
+    style: input.style,
+    sourceChecksum,
+    maxColors: input.maxColors,
+  });
+
+  if (supabase) {
+    const dup = await findDuplicateInFlight(
+      supabase,
+      input.userId,
+      requestHash,
+    );
+    if (dup) {
+      return {
+        ok: false,
+        status: 409,
+        code: "duplicate_in_flight",
+        message: "An identical generation is already in progress.",
+      };
+    }
+  }
+
+  const resolved = resolveImageGenerator();
+  if (!resolved.ok) {
+    return {
+      ok: false,
+      status: 503,
+      code: resolved.reason,
+      message: resolved.message,
+    };
+  }
+
+  let designId = input.designId ?? null;
+  let generationId: string | null = null;
+
+  if (supabase) {
+    if (!designId) {
+      const { data: design, error } = await supabase
+        .from("designs")
+        .insert({
+          user_id: input.userId,
+          title: prompt.slice(0, 80),
+          status: "generating",
+          input_mode: sourceDecoded ? "photo_upload" : "ai_prompt",
+          prompt,
+          configuration: {
+            style: input.style,
+            maxColors: input.maxColors ?? studioConfig.maxColorsDefault,
+          },
+        })
+        .select("id")
+        .single();
+      if (error || !design) {
+        return {
+          ok: false,
+          status: 500,
+          code: "design_create_failed",
+          message: error?.message ?? "Could not create design.",
+        };
+      }
+      designId = design.id as string;
+    } else {
+      await supabase
+        .from("designs")
+        .update({ status: "generating", prompt })
+        .eq("id", designId)
+        .eq("user_id", input.userId);
+    }
+
+    const { data: gen, error: genErr } = await supabase
+      .from("ai_generations")
+      .insert({
+        user_id: input.userId,
+        design_id: designId,
+        prompt,
+        model: resolved.generator.id,
+        status: "processing",
+        request_hash: requestHash,
+        token_usage: { style: input.style },
+        cost_cents_estimate:
+          studioConfig.limits.estimatedCostCentsPerGeneration,
+      })
+      .select("id")
+      .single();
+
+    if (genErr || !gen) {
+      return {
+        ok: false,
+        status: genErr?.code === "23505" ? 409 : 500,
+        code: genErr?.code === "23505" ? "duplicate_in_flight" : "gen_create_failed",
+        message:
+          genErr?.code === "23505"
+            ? "An identical generation is already in progress."
+            : (genErr?.message ?? "Could not start generation."),
+      };
+    }
+    generationId = gen.id as string;
+  } else {
+    designId = designId ?? `local-design-${requestHash.slice(0, 12)}`;
+    generationId = `local-gen-${Date.now()}`;
+  }
+
+  try {
+    const aiResult = await resolved.generator.generate({
+      prompt,
+      style: input.style,
+      requestId: generationId!,
+      sourceImage:
+        input.sourceBytes && sourceDecoded && sourceDecoded.ok
+          ? {
+              bytes: input.sourceBytes,
+              mimeType: sourceDecoded.mimeType,
+            }
+          : undefined,
+    });
+
+    const inventory = await loadFilaments(supabase);
+    const artworkRgba = await rgbaFromPngOrSource(aiResult.bytes, sourceDecoded);
+
+    const prepared = prepareManufacturableArtwork({
+      rgba: artworkRgba.rgba,
+      width: artworkRgba.width,
+      height: artworkRgba.height,
+      maxColors: input.maxColors,
+      inventory,
+    });
+
+    let previewUrl: string | null = null;
+    let assetId: string | null = null;
+
+    if (supabase && designId && generationId) {
+      const path = buildUserObjectPath(input.userId, "artwork.png");
+      const uploaded = await uploadPrivateBytes(supabase, {
+        bucket: studioConfig.storage.outputsBucket,
+        path,
+        bytes: prepared.png,
+        contentType: "image/png",
+      });
+
+      if ("error" in uploaded) {
+        throw new Error(uploaded.error);
+      }
+
+      const { data: asset, error: assetErr } = await supabase
+        .from("uploaded_assets")
+        .insert({
+          user_id: input.userId,
+          design_id: designId,
+          storage_bucket: studioConfig.storage.outputsBucket,
+          storage_path: path,
+          mime_type: "image/png",
+          byte_size: prepared.png.byteLength,
+          width_px: prepared.width,
+          height_px: prepared.height,
+          checksum_sha256: checksumBytes(prepared.png),
+          is_private: true,
+          metadata: {
+            kind: "manufacturable_artwork",
+            colors: prepared.colors,
+            warnings: prepared.warnings,
+            provider: aiResult.provider,
+            style: input.style,
+          },
+        })
+        .select("id")
+        .single();
+
+      if (assetErr || !asset) {
+        throw new Error(assetErr?.message ?? "Asset insert failed");
+      }
+
+      assetId = asset.id as string;
+
+      await supabase
+        .from("ai_generations")
+        .update({
+          status: "succeeded",
+          result_asset_id: asset.id,
+          model: aiResult.model,
+          cost_cents_estimate: aiResult.estimatedCostCents,
+          completed_at: new Date().toISOString(),
+          token_usage: {
+            style: input.style,
+            provider: aiResult.provider,
+            revisedPrompt: aiResult.revisedPrompt ?? null,
+          },
+        })
+        .eq("id", generationId);
+
+      await supabase
+        .from("designs")
+        .update({
+          status: "needs_review",
+          configuration: {
+            style: input.style,
+            maxColors: prepared.maxColors,
+            colors: prepared.colors,
+            warnings: prepared.warnings,
+            latestAssetId: asset.id,
+          },
+        })
+        .eq("id", designId);
+
+      const signed = await createSignedUrl(
+        supabase,
+        studioConfig.storage.outputsBucket,
+        path,
+      );
+      if ("signedUrl" in signed) previewUrl = signed.signedUrl;
+    } else {
+      // Dev without Supabase: data-URL preview (private storage unavailable).
+      previewUrl = `data:image/png;base64,${prepared.png.toString("base64")}`;
+      recordLocalUsage(input.userId, aiResult.estimatedCostCents);
+    }
+
+    return {
+      ok: true,
+      designId: designId!,
+      generationId: generationId!,
+      assetId,
+      provider: aiResult.provider,
+      warnings: prepared.warnings,
+      colors: prepared.colors.map((c) => ({
+        hex: c.hex,
+        filamentId: c.filamentId,
+        filamentName: c.filamentName,
+      })),
+      previewUrl,
+      width: prepared.width,
+      height: prepared.height,
+      maxColors: prepared.maxColors,
+    };
+  } catch (err) {
+    if (supabase && generationId) {
+      await supabase
+        .from("ai_generations")
+        .update({
+          status: "failed",
+          error_message: err instanceof Error ? err.message : "Generation failed",
+          completed_at: new Date().toISOString(),
+        })
+        .eq("id", generationId);
+      if (designId) {
+        await supabase
+          .from("designs")
+          .update({ status: "draft" })
+          .eq("id", designId)
+          .eq("user_id", input.userId);
+      }
+    }
+    return {
+      ok: false,
+      status: 502,
+      code: "generation_failed",
+      message: err instanceof Error ? err.message : "Generation failed",
+    };
+  }
+}
+
+async function loadFilaments(
+  supabase: SupabaseClient | null,
+): Promise<FilamentColor[]> {
+  if (!supabase) return DEFAULT_FILAMENT_INVENTORY;
+  const { data } = await supabase
+    .from("filament_inventory")
+    .select("id, color_name, color_hex, brand")
+    .eq("is_available", true);
+  if (!data?.length) return DEFAULT_FILAMENT_INVENTORY;
+  return data.map((row) => ({
+    id: row.id as string,
+    colorName: row.color_name as string,
+    colorHex: row.color_hex as string,
+    brand: row.brand as string | undefined,
+  }));
+}
+
+async function rgbaFromPngOrSource(
+  pngBytes: Uint8Array,
+  sourceDecoded: Awaited<ReturnType<typeof decodeAndValidateUpload>> | null,
+): Promise<{ rgba: Uint8Array; width: number; height: number }> {
+  try {
+    const png = PNG.sync.read(Buffer.from(pngBytes));
+    return {
+      rgba: new Uint8Array(png.data),
+      width: png.width,
+      height: png.height,
+    };
+  } catch {
+    if (sourceDecoded && sourceDecoded.ok) {
+      return {
+        rgba: sourceDecoded.rgba,
+        width: sourceDecoded.widthPx,
+        height: sourceDecoded.heightPx,
+      };
+    }
+    // Last resort: solid square for DEV_ONLY 1×1 mock — expand for pipeline.
+    const size = 64;
+    const rgba = new Uint8Array(size * size * 4);
+    for (let i = 0; i < size * size; i++) {
+      rgba[i * 4] = 15;
+      rgba[i * 4 + 1] = 118;
+      rgba[i * 4 + 2] = 110;
+      rgba[i * 4 + 3] = 255;
+    }
+    // Punch a transparent corner so bg-removal / silhouette has something to do.
+    for (let y = 0; y < 8; y++) {
+      for (let x = 0; x < 8; x++) {
+        rgba[(y * size + x) * 4 + 3] = 0;
+      }
+    }
+    return { rgba, width: size, height: size };
+  }
+}

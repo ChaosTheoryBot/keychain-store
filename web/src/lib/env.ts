@@ -25,5 +25,13 @@ export function getOwnerEmails(): string[] {
 }
 
 export function isDevOnlyMocksAllowed(): boolean {
-  return process.env.ALLOW_DEV_ONLY_MOCKS === "true" && process.env.NODE_ENV !== "production";
+  return (
+    process.env.ALLOW_DEV_ONLY_MOCKS === "true" &&
+    process.env.NODE_ENV !== "production"
+  );
+}
+
+/** OpenAI key presence only — never invent or log the value. */
+export function hasOpenAIApiKey(): boolean {
+  return Boolean(process.env.OPENAI_API_KEY?.trim());
 }
