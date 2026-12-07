@@ -13,6 +13,7 @@ describe("brand config", () => {
     expect(brand.colors.lightBorder).toBe("#E5E4E0");
     expect(brand.accent).toBe("#087F78");
     expect(brand.logo.header).toContain("custom-keyworks-logo");
+    expect(brand.logo.headerOnDark).toContain("logo-white");
   });
 
   it("limits advertised filament colors to AMS capacity", () => {

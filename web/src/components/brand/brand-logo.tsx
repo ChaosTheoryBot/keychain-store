@@ -5,6 +5,8 @@ import { brand } from "@/config/brand";
 type Props = {
   /** header = compact lockup for nav; full = larger mark */
   variant?: "header" | "full";
+  /** onDark = white+teal lockup for charcoal/black backgrounds */
+  onDark?: boolean;
   className?: string;
   priority?: boolean;
   linkHome?: boolean;
@@ -12,11 +14,19 @@ type Props = {
 
 export function BrandLogo({
   variant = "header",
+  onDark = false,
   className = "",
   priority = false,
   linkHome = true,
 }: Props) {
-  const src = variant === "full" ? brand.logo.full : brand.logo.header;
+  const src = onDark
+    ? variant === "full"
+      ? brand.logo.fullOnDark
+      : brand.logo.headerOnDark
+    : variant === "full"
+      ? brand.logo.full
+      : brand.logo.header;
+
   const image = (
     <Image
       src={src}

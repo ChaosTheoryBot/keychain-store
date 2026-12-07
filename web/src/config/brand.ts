@@ -10,8 +10,12 @@ export const brand = {
   /** Locked production domain (DNS / Cloudflare when deploying). */
   domain: "customkeyworks.com",
   logo: {
+    /** Charcoal + teal lockup for light backgrounds */
     full: "/brand/custom-keyworks-logo.png",
     header: "/brand/custom-keyworks-logo-header.png",
+    /** Warm-white + teal lockup for dark backgrounds */
+    fullOnDark: "/brand/custom-keyworks-logo-white.png",
+    headerOnDark: "/brand/custom-keyworks-logo-white-header.png",
     alt: "Custom Keyworks — Designed by you. Made by us.",
   },
   /**
