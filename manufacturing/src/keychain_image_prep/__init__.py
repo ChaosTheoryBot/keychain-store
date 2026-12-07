@@ -10,6 +10,6 @@ offline / worker-side prep and is intentionally independent of
 `keychain_manufacturing` geometry code.
 """
 
-from .pipeline import prepare_manufacturable_artwork, PipelineResult
+from .pipeline import PipelineResult, prepare_manufacturable_artwork
 
 __all__ = ["prepare_manufacturable_artwork", "PipelineResult"]
