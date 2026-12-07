@@ -1,7 +1,7 @@
 [project]
 name = "keychain-manufacturing"
 version = "0.3.0"
-description = "Independent Python manufacturing engine for 3D keychain geometry, validation, and export."
+description = "Independent Python packages: image-prep (Phase 2) + manufacturing geometry/export (Phase 3)."
 readme = "README.md"
 requires-python = ">=3.11"
 dependencies = [

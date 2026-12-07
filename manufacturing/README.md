@@ -1,9 +1,17 @@
-# Manufacturing engine (Python)
+# Manufacturing & image-prep (Python)
 
-Independent of the Next.js storefront. Phase 3 implements geometry generation,
-validation, STL/3MF export, CLI, and a JSON job-runner for a queue worker.
+Independent of the Next.js storefront. Never runs inside Cloudflare Workers.
 
-## Role
+## Packages
+
+| Package | Role | Phase |
+| --- | --- | --- |
+| `keychain_image_prep` | Background removal, palette reduction, edge/detail warnings, filament-oriented color helpers (Pillow) | **Phase 2** |
+| `keychain_manufacturing` | Geometry generation, validation, STL/3MF export, CLI, JSON job-runner | **Phase 3** |
+
+`keychain_image_prep` is a **clearly separate** module from geometry. The Design Studio also ships a Workers-compatible TypeScript mirror under `web/src/lib/image-pipeline/` for the request path; this Python package is the offline / worker-side authority.
+
+## Role (geometry engine)
 
 - Accept approved artwork + product settings (JSON job)
 - Quantize / validate artwork (Pillow, OpenCV, NumPy)
@@ -16,6 +24,7 @@ validation, STL/3MF export, CLI, and a JSON job-runner for a queue worker.
 
 ```bash
 cd manufacturing
+python -m venv .venv && source .venv/bin/activate
 python -m pip install -e ".[dev]"
 ```
 
@@ -50,6 +59,14 @@ cd manufacturing
 ruff check src tests
 pytest -q
 ```
+
+## Hosting (cheap / practical)
+
+See `docs/architecture.md` and `docs/costs.md`. Preferred early option: **Fly.io** shared-cpu Machine (~$2–4/mo always-on). Railway Hobby is a fine alternative. Free tiers that sleep are a poor fit for queue latency.
+
+## Secrets
+
+Uses Supabase **service role** key (server only) when claiming jobs. Never commit credentials. Without credentials, do not invent them.
 
 ## Docs
 

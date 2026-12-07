@@ -1,0 +1,231 @@
+import { encodePng } from "@/lib/uploads/decode";
+import { quantizeRgba } from "@/lib/image-pipeline/quantize";
+import {
+  applyFilamentMapping,
+  mapPaletteToFilaments,
+} from "@/lib/image-pipeline/filament-map";
+import { luminance } from "@/lib/image-pipeline/color";
+import type {
+  FilamentColor,
+  ManufacturableArtwork,
+  PipelineWarning,
+} from "@/lib/image-pipeline/types";
+import { resolveMaxColors } from "@/config/studio";
+
+export type SimplifyInput = {
+  rgba: Uint8Array;
+  width: number;
+  height: number;
+  maxColors?: number;
+  inventory?: FilamentColor[];
+  /** Corner flood-fill threshold for background removal (0–255 distance). */
+  bgTolerance?: number;
+};
+
+/**
+ * Intermediate validation + simplification stage.
+ * NEVER send raw AI images straight to 3D conversion — always run this first.
+ *
+ * Workers-compatible pure-TS path. Authoritative Pillow/OpenCV pipeline lives in
+ * `manufacturing/src/keychain_image_prep` for the Python worker.
+ */
+export function prepareManufacturableArtwork(
+  input: SimplifyInput,
+): ManufacturableArtwork {
+  const maxColors = resolveMaxColors(input.maxColors);
+  const warnings: PipelineWarning[] = [];
+
+  const withBgRemoved = removeCornerBackground(
+    input.rgba,
+    input.width,
+    input.height,
+    input.bgTolerance ?? 28,
+  );
+
+  const cleaned = cleanupEdges(withBgRemoved, input.width, input.height);
+  const edgeRatio = estimateFineDetailRatio(cleaned, input.width, input.height);
+  if (edgeRatio > 0.18) {
+    warnings.push({
+      code: "fine_detail",
+      message:
+        "Artwork has fine detail that may not reproduce cleanly in 3D print. Consider a simpler style.",
+      detail: { edgeRatio },
+    });
+  }
+
+  const quantized = quantizeRgba(cleaned, input.width, input.height, maxColors);
+
+  if (quantized.uniqueBefore > maxColors) {
+    warnings.push({
+      code: "too_many_colors",
+      message: `Image had ~${quantized.uniqueBefore} color clusters; reduced to ${maxColors} for AMS manufacturability.`,
+      detail: { count: quantized.uniqueBefore, max: maxColors },
+    });
+  }
+
+  const inventory = input.inventory ?? [];
+  let colors = quantized.palette.map((p) => ({
+    hex: p.hex,
+    filamentId: null as string | null,
+    filamentName: null as string | null,
+    pixelCount: p.count,
+  }));
+  let finalRgba = quantized.rgba;
+
+  if (inventory.length > 0) {
+    colors = mapPaletteToFilaments(quantized.palette, inventory);
+    finalRgba = applyFilamentMapping(quantized.rgba, quantized.palette, colors);
+    for (const c of colors) {
+      if (!c.filamentId) {
+        warnings.push({
+          code: "unmapped_color",
+          message: `No close filament match for ${c.hex}. Owner may need to add stock or remapped colors.`,
+          detail: { hex: c.hex },
+        });
+      }
+    }
+  }
+
+  if (colors.length >= 2) {
+    const lums = colors.map((c) => {
+      const n = Number.parseInt(c.hex.slice(1), 16);
+      return luminance({
+        r: (n >> 16) & 255,
+        g: (n >> 8) & 255,
+        b: n & 255,
+      });
+    });
+    const spread = Math.max(...lums) - Math.min(...lums);
+    if (spread < 40) {
+      warnings.push({
+        code: "low_contrast",
+        message: "Mapped colors have low contrast; raised layers may be hard to see.",
+      });
+    }
+  }
+
+  const png = encodePng(finalRgba, input.width, input.height);
+
+  return {
+    width: input.width,
+    height: input.height,
+    rgba: finalRgba,
+    png,
+    colors,
+    maxColors,
+    warnings,
+    backgroundRemoved: true,
+  };
+}
+
+function isBackdrop(r: number, g: number, b: number): boolean {
+  // Avoid wiping solid-color subjects whose corners match the fill color.
+  const min = Math.min(r, g, b);
+  const max = Math.max(r, g, b);
+  return min >= 220 || (max - min < 18 && min >= 200);
+}
+
+/** Flood-fill from corners to mark background transparent. */
+export function removeCornerBackground(
+  rgba: Uint8Array,
+  width: number,
+  height: number,
+  tolerance: number,
+): Uint8Array {
+  const out = new Uint8Array(rgba);
+  const visited = new Uint8Array(width * height);
+  const seeds = [
+    0,
+    width - 1,
+    (height - 1) * width,
+    (height - 1) * width + (width - 1),
+  ];
+
+  const sample = (idx: number) => ({
+    r: out[idx * 4]!,
+    g: out[idx * 4 + 1]!,
+    b: out[idx * 4 + 2]!,
+  });
+
+  for (const seed of seeds) {
+    const target = sample(seed);
+    if (!isBackdrop(target.r, target.g, target.b)) continue;
+    const stack = [seed];
+    while (stack.length) {
+      const i = stack.pop()!;
+      if (visited[i]) continue;
+      visited[i] = 1;
+      const c = sample(i);
+      const dr = c.r - target.r;
+      const dg = c.g - target.g;
+      const db = c.b - target.b;
+      if (Math.sqrt(dr * dr + dg * dg + db * db) > tolerance) continue;
+      out[i * 4 + 3] = 0;
+      const x = i % width;
+      const y = Math.floor(i / width);
+      if (x > 0) stack.push(i - 1);
+      if (x < width - 1) stack.push(i + 1);
+      if (y > 0) stack.push(i - width);
+      if (y < height - 1) stack.push(i + width);
+    }
+  }
+
+  return out;
+}
+
+/** Morphological-ish edge cleanup: drop isolated opaque speckles. */
+export function cleanupEdges(
+  rgba: Uint8Array,
+  width: number,
+  height: number,
+): Uint8Array {
+  const out = new Uint8Array(rgba);
+  for (let y = 1; y < height - 1; y++) {
+    for (let x = 1; x < width - 1; x++) {
+      const i = y * width + x;
+      if ((out[i * 4 + 3] ?? 0) < 32) continue;
+      let opaqueNeighbors = 0;
+      for (let dy = -1; dy <= 1; dy++) {
+        for (let dx = -1; dx <= 1; dx++) {
+          if (dx === 0 && dy === 0) continue;
+          const n = (y + dy) * width + (x + dx);
+          if ((out[n * 4 + 3] ?? 0) >= 32) opaqueNeighbors++;
+        }
+      }
+      if (opaqueNeighbors <= 1) {
+        out[i * 4 + 3] = 0;
+      }
+    }
+  }
+  return out;
+}
+
+/** Fraction of opaque pixels that differ from a neighbor (proxy for fine detail). */
+export function estimateFineDetailRatio(
+  rgba: Uint8Array,
+  width: number,
+  height: number,
+): number {
+  let opaque = 0;
+  let edges = 0;
+  for (let y = 0; y < height - 1; y++) {
+    for (let x = 0; x < width - 1; x++) {
+      const i = y * width + x;
+      const a = rgba[i * 4 + 3] ?? 0;
+      if (a < 32) continue;
+      opaque++;
+      const right = ((y * width + (x + 1)) * 4) | 0;
+      const down = (((y + 1) * width + x) * 4) | 0;
+      const dr =
+        Math.abs(rgba[i * 4]! - rgba[right]!) +
+        Math.abs(rgba[i * 4 + 1]! - rgba[right + 1]!) +
+        Math.abs(rgba[i * 4 + 2]! - rgba[right + 2]!);
+      const dd =
+        Math.abs(rgba[i * 4]! - rgba[down]!) +
+        Math.abs(rgba[i * 4 + 1]! - rgba[down + 1]!) +
+        Math.abs(rgba[i * 4 + 2]! - rgba[down + 2]!);
+      if (dr > 60 || dd > 60) edges++;
+    }
+  }
+  return opaque === 0 ? 0 : edges / opaque;
+}

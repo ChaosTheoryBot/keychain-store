@@ -1,0 +1,100 @@
+@import "tailwindcss";
+
+:root {
+  --background: #fbfaf7;
+  --background-elevated: #ffffff;
+  --foreground: #1c1917;
+  --muted: #78716c;
+  --border: #e7e5e4;
+  --accent: #0f766e;
+  --accent-hover: #0d9488;
+  --accent-muted: #ccfbf1;
+  --charcoal: #292524;
+  --soft-gray: #a8a29e;
+  --warm-wash: #f5f2eb;
+}
+
+@theme inline {
+  --color-background: var(--background);
+  --color-background-elevated: var(--background-elevated);
+  --color-foreground: var(--foreground);
+  --color-muted: var(--muted);
+  --color-border: var(--border);
+  --color-accent: var(--accent);
+  --color-accent-hover: var(--accent-hover);
+  --color-accent-muted: var(--accent-muted);
+  --color-charcoal: var(--charcoal);
+  --color-soft-gray: var(--soft-gray);
+  --color-warm-wash: var(--warm-wash);
+  --font-sans: var(--font-dm-sans);
+  --font-display: var(--font-outfit);
+}
+
+html {
+  scroll-behavior: smooth;
+}
+
+body {
+  background: var(--background);
+  color: var(--foreground);
+  font-family: var(--font-dm-sans), "Segoe UI", sans-serif;
+}
+
+::selection {
+  background: var(--accent-muted);
+  color: var(--charcoal);
+}
+
+@keyframes fade-up {
+  from {
+    opacity: 0;
+    transform: translateY(12px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+@keyframes float-soft {
+  0%,
+  100% {
+    transform: translateY(0);
+  }
+  50% {
+    transform: translateY(-8px);
+  }
+}
+
+@keyframes wash-shift {
+  0% {
+    background-position: 0% 50%;
+  }
+  100% {
+    background-position: 100% 50%;
+  }
+}
+
+.animate-fade-up {
+  animation: fade-up 0.7s ease-out both;
+}
+
+.animate-fade-up-delay {
+  animation: fade-up 0.7s ease-out 0.12s both;
+}
+
+.animate-fade-up-delay-2 {
+  animation: fade-up 0.7s ease-out 0.24s both;
+}
+
+.animate-float-soft {
+  animation: float-soft 6s ease-in-out infinite;
+}
+
+.hero-wash {
+  background:
+    radial-gradient(ellipse 80% 55% at 50% -10%, rgba(15, 118, 110, 0.12), transparent 55%),
+    linear-gradient(165deg, #fbfaf7 0%, #f5f2eb 45%, #eef6f4 100%);
+  background-size: 100% 100%, 200% 200%;
+  animation: wash-shift 18s ease-in-out infinite alternate;
+}
