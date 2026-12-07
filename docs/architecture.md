@@ -170,3 +170,40 @@ Private buckets `customer-uploads` / `ai-outputs`; signed URLs only (`createSign
 ### 3D preview
 
 R3F lightweight procedural keychain — labeled **Preview only — not final manufacturing geometry**. Rotate/zoom, front/back, color change, hole, size estimate.
+
+---
+
+## 7. Phase 4 — Ecommerce
+
+### Pricing
+
+- Authoritative amounts in Postgres `pricing_tiers` (and optional `pricing_discounts`)
+- Pure engine: `web/src/lib/pricing/engine.ts` — frontend only displays API quotes
+- Quote API: `POST /api/pricing/quote`
+- Surcharges: NFC + complexity (color threshold); shipping separate
+
+### Checkout & webhooks
+
+```
+Configure UI → POST /api/checkout/session → Stripe hosted Checkout
+       → customer pays → Stripe webhook (signed)
+       → fulfillPaidCheckout (idempotent) → orders.status=paid
+       → insert manufacturing_jobs (queued) → Phase 5 worker
+```
+
+- Guest checkout (`orders.user_id` null) + optional account
+- `orders.public_token` for guest status links
+- Success page (`/checkout/success`) is **UI only** — never fulfills
+- `stripe_webhook_events` + `payments.idempotency_key` prevent double processing
+- Requires `SUPABASE_SERVICE_ROLE_KEY` for privileged writes
+
+### Stripe safety
+
+- Empty keys → clear 503 “not configured”
+- No production mocks that look like real charges
+- Test mode (`sk_test_`) until owner supplies live keys deliberately
+
+### Shipping (prepare only)
+
+- Interfaces in `web/src/lib/shipping/` — `ShippingLabelProvider`
+- Default `UnconfiguredShippingProvider` throws until Phase 5 carrier wiring
