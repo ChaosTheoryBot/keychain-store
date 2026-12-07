@@ -2,8 +2,10 @@ import { describe, expect, it } from "vitest";
 import { brand, isSupportedInputMode } from "@/config/brand";
 
 describe("brand config", () => {
-  it("exposes a single placeholder name and accent", () => {
-    expect(brand.name.length).toBeGreaterThan(0);
+  it("exposes the locked brand name, domain, and accent", () => {
+    expect(brand.name).toBe("Custom Keyworks");
+    expect(brand.domain).toBe("customkeyworks.com");
+    expect(brand.supportEmail).toBe("hello@customkeyworks.com");
     expect(brand.accent).toMatch(/^#[0-9A-Fa-f]{6}$/);
   });
 

@@ -11,7 +11,7 @@ Custom AI × 3D-printed keychain ecommerce platform.
 | `supabase/` | SQL migrations, RLS notes |
 | `docs/` | Architecture + cost breakdown + phase reports |
 
-Brand name and accent live in **`web/src/config/brand.ts`** only.
+Brand name (**Custom Keyworks**), domain (`customkeyworks.com`), and accent live in **`web/src/config/brand.ts`** only.
 
 ## Quick start
 

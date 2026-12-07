@@ -9,7 +9,7 @@
 - Architecture decision: **OpenNext → Cloudflare Workers** (not static Pages; vinext deferred as beta)
 - Cost breakdown documented
 - Monorepo: `web/` (Next 16 + strict TS + Tailwind), `manufacturing/` placeholder Python package
-- Central brand config (`web/src/config/brand.ts`) — placeholder name **Forma Key**, accent teal
+- Central brand config (`web/src/config/brand.ts`) — **Custom Keyworks** (`customkeyworks.com`), accent teal
 - Supabase migration with full normalized schema (section 18), indexes, RLS, private buckets, pricing tiers, filament seed, `claim_manufacturing_job`
 - Auth UI: signup, login, logout, password reset; SSR cookie refresh middleware; `/account` + `/admin` with server-side owner guard
 - Premium homepage with exact hero / how-it-works copy; Privacy + Terms drafts flagged for legal review

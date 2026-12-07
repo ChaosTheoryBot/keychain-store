@@ -1,12 +1,13 @@
 /**
- * Central brand configuration — change the placeholder name and accent here only.
+ * Central brand configuration — change name, domain, and accent here only.
  * Do not hardcode brand strings or the accent color elsewhere in the UI.
  */
 
 export const brand = {
-  /** Placeholder until the owner finalizes naming. */
-  name: "Forma Key",
+  name: "Custom Keyworks",
   tagline: "Custom 3D-printed keychains",
+  /** Locked production domain (DNS / Cloudflare when deploying). */
+  domain: "customkeyworks.com",
   /**
    * Single distinctive accent (deep teal). Palette otherwise: white, warm off-white,
    * charcoal, soft gray — see globals.css CSS variables.
@@ -14,7 +15,7 @@ export const brand = {
   accent: "#0F766E",
   accentHover: "#0D9488",
   accentMuted: "#CCFBF1",
-  supportEmail: "hello@example.com",
+  supportEmail: "hello@customkeyworks.com",
   /** Public product claims — advertise only options we actually support. */
   supported: {
     maxFilamentColors: 4,
