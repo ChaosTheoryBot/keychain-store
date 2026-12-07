@@ -1,17 +1,19 @@
 @import "tailwindcss";
 
 :root {
-  --background: #fbfaf7;
+  /* Custom Keyworks official palette */
+  --background: #faf9f6;
   --background-elevated: #ffffff;
-  --foreground: #1c1917;
-  --muted: #78716c;
-  --border: #e7e5e4;
-  --accent: #0f766e;
-  --accent-hover: #0d9488;
-  --accent-muted: #ccfbf1;
-  --charcoal: #292524;
-  --soft-gray: #a8a29e;
-  --warm-wash: #f5f2eb;
+  --foreground: #242424;
+  --muted: #5c5b58;
+  --border: #e5e4e0;
+  --accent: #087f78;
+  --accent-hover: #066861;
+  --accent-muted: #c9f7ee;
+  --charcoal: #242424;
+  --soft-gray: #8a8985;
+  --warm-wash: #f3f1ec;
+  --soft-mint: #c9f7ee;
 }
 
 @theme inline {
@@ -26,6 +28,7 @@
   --color-charcoal: var(--charcoal);
   --color-soft-gray: var(--soft-gray);
   --color-warm-wash: var(--warm-wash);
+  --color-soft-mint: var(--soft-mint);
   --font-sans: var(--font-dm-sans);
   --font-display: var(--font-outfit);
 }
@@ -93,8 +96,8 @@ body {
 
 .hero-wash {
   background:
-    radial-gradient(ellipse 80% 55% at 50% -10%, rgba(15, 118, 110, 0.12), transparent 55%),
-    linear-gradient(165deg, #fbfaf7 0%, #f5f2eb 45%, #eef6f4 100%);
+    radial-gradient(ellipse 80% 55% at 50% -10%, rgba(8, 127, 120, 0.14), transparent 55%),
+    linear-gradient(165deg, #faf9f6 0%, #f3f1ec 45%, #e8f8f4 100%);
   background-size: 100% 100%, 200% 200%;
   animation: wash-shift 18s ease-in-out infinite alternate;
 }

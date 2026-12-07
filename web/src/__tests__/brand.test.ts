@@ -2,11 +2,17 @@ import { describe, expect, it } from "vitest";
 import { brand, isSupportedInputMode } from "@/config/brand";
 
 describe("brand config", () => {
-  it("exposes the locked brand name, domain, and accent", () => {
+  it("exposes the locked brand name, domain, palette, and logo", () => {
     expect(brand.name).toBe("Custom Keyworks");
     expect(brand.domain).toBe("customkeyworks.com");
     expect(brand.supportEmail).toBe("hello@customkeyworks.com");
-    expect(brand.accent).toMatch(/^#[0-9A-Fa-f]{6}$/);
+    expect(brand.colors.primaryTeal).toBe("#087F78");
+    expect(brand.colors.softMint).toBe("#C9F7EE");
+    expect(brand.colors.warmWhite).toBe("#FAF9F6");
+    expect(brand.colors.charcoal).toBe("#242424");
+    expect(brand.colors.lightBorder).toBe("#E5E4E0");
+    expect(brand.accent).toBe("#087F78");
+    expect(brand.logo.header).toContain("custom-keyworks-logo");
   });
 
   it("limits advertised filament colors to AMS capacity", () => {
