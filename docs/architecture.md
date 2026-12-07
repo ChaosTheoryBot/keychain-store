@@ -1,0 +1,135 @@
+# Architecture — Phase 1 Foundation
+
+**Status:** researched and decided for Phase 1. No production deploy claimed; credentials not yet provided.
+
+## 1. Cloudflare hosting decision
+
+### Options evaluated (Dec 2026)
+
+| Path | SSR / cookies / Route Handlers | Maturity | Fit for this app |
+| --- | --- | --- | --- |
+| **Static export → Cloudflare Pages** | No. Static HTML/assets only. | Stable | **Reject.** Auth SSR cookies, protected routes, Stripe webhooks, and AI API routes need a server. |
+| **`@cloudflare/next-on-pages`** | Edge runtime only | Legacy | **Reject.** Superseded; incomplete App Router/Node support. |
+| **`@opennextjs/cloudflare` → Workers** | Full Node.js-compatible Next.js on Workers (App Router, RSC, Route Handlers, Middleware, SSR, ISR, Server Actions) | Mature (1.x); uses real `next build` | **Choose for Phase 1.** |
+| **vinext → Workers** | Most App Router features via Vite reimplementation | **Beta**; known gaps (Cache Components, build-time image/font pipeline) | Defer. Cloudflare recommends it for *new* apps, but vinext itself says OpenNext is the safer proven path. Revisit after Phase 4+. |
+
+### Decision
+
+**Host the Next.js storefront on Cloudflare Workers via `@opennextjs/cloudflare` (OpenNext).**
+
+Reasons:
+
+1. We need SSR cookie sessions (`@supabase/ssr`), server-verified admin guards, and future webhooks/API routes — static Pages cannot do this.
+2. OpenNext adapts official `next build` output rather than reimplementing Next.js (vinext), so TypeScript/lint/build tooling stays standard.
+3. Workers Static Assets serve hashed JS/CSS without burning the Worker request quota.
+
+### Resource limits (document; do not silently enable paid)
+
+| Limit | Workers Free | Workers Paid (~$5/mo) |
+| --- | --- | --- |
+| Requests | 100,000 / day | Unlimited (usage-billed) |
+| CPU time / request | **10 ms** | Default 30s (up to 5 min) |
+| Memory | 128 MB | 128 MB |
+| Subrequests / request | 50 | 10,000 |
+| Worker size | 64 MiB | 64 MiB |
+| Static asset files | 20,000 | 100,000 |
+
+**Implication:** OpenNext SSR commonly uses ~15–20 ms CPU even for cached pages. The free 10 ms CPU budget is likely insufficient for real auth/SSR traffic. Prefer developing against Free for smoke tests; **budget Workers Paid ($5/mo) before launch**. Configure a Workers spending limit. Never enable paid Cloudflare Images / R2 / Durable Objects without an explicit cost decision.
+
+### Config in this repo
+
+- `web/wrangler.jsonc` — Worker name, `nodejs_compat`, assets binding
+- `web/open-next.config.ts` — OpenNext Cloudflare adapter
+- Scripts: `npm run build` (Next), `npm run build:worker` (OpenNext), `npm run preview` (local Worker)
+
+Deploy commands are documented in the Phase 1 report; **no deploy is performed without owner credentials**.
+
+---
+
+## 2. System architecture
+
+```
+┌─────────────────────────────────────────────────────────────┐
+│  Cloudflare Workers (OpenNext) — Next.js storefront (web/)  │
+│  Marketing · Auth SSR · Account · Admin · future APIs       │
+└───────────────┬─────────────────────────────┬───────────────┘
+                │                             │
+                ▼                             ▼
+┌───────────────────────────┐   ┌─────────────────────────────┐
+│  Supabase                 │   │  Stripe (Phase 4)           │
+│  Auth · Postgres · RLS    │   │  Checkout + signed webhooks │
+│  Private Storage buckets  │   └─────────────────────────────┘
+│  Job queue table          │
+└─────────────┬─────────────┘
+              │ poll / claim jobs (service role)
+              ▼
+┌─────────────────────────────────────────────────────────────┐
+│  Python manufacturing worker (manufacturing/) — SEPARATE    │
+│  Host: Fly.io shared-cpu (~$2–5/mo) preferred; Railway      │
+│  Hobby as alternative. Never runs inside the Worker.        │
+│  Geometry · mesh validation · STL/3MF · status updates      │
+└─────────────────────────────────────────────────────────────┘
+```
+
+### Storefront (`web/`)
+
+- Next.js 16 + strict TypeScript + Tailwind
+- Central brand config: `web/src/config/brand.ts` (placeholder name + accent)
+- Supabase browser + server clients; middleware refreshes session cookies
+- Owner admin: `profiles.role = 'owner'` checked **server-side** (never client-only)
+
+### Supabase
+
+- Source of truth for users, designs, orders, inventory, jobs, audit
+- RLS on every user-facing table; service role only for worker + privileged server paths
+- Private storage buckets; signed URLs only
+- Flexible `products` / `product_configurations` JSONB for future SKUs (magnets, charms, etc.)
+
+### Manufacturing worker (`manufacturing/`)
+
+- Independent Python package; **no import coupling** to the Next app
+- Phase 1: placeholder package + README only (geometry lands in Phase 3)
+- Talks to Supabase with the **service role** key (server-only secret)
+- Pulls `manufacturing_jobs` with status `queued`, claims atomically, writes production files
+
+### Job queue design
+
+Use **Postgres as the queue** (no Redis required on free tier):
+
+1. After payment verification (Phase 4), insert `manufacturing_jobs` row: `status = 'queued'`, `order_item_id`, payload snapshot, `attempts = 0`.
+2. Worker `SELECT … FOR UPDATE SKIP LOCKED` (or RPC `claim_manufacturing_job`) → set `status = 'processing'`, `locked_at`, `locked_by`.
+3. On success → `validated` / `ready_for_manual_approval` + rows in `production_files`.
+4. On failure → increment `attempts`, store `last_error`; if under max retries → `queued` with backoff; else `failed` (paid order is never deleted).
+5. Dashboard (Phase 5) surfaces failures; owner can retry.
+
+Durable, visible, retryable. Long 3D work never runs in the customer HTTP request.
+
+---
+
+## 3. Auth model (Phase 1)
+
+| Flow | Implementation |
+| --- | --- |
+| Signup / login / logout / password reset | Supabase Auth UI routes + server actions |
+| Persistent sessions | `@supabase/ssr` cookie store + middleware refresh |
+| Protected routes | `/account`, `/admin` — redirect if no session |
+| Admin | Server component / layout checks `profiles.role === 'owner'` |
+
+Without Supabase env vars, auth UI renders but actions return a clear “not configured” error — **no invented credentials**.
+
+---
+
+## 4. Security boundaries
+
+- Secrets only in env / Cloudflare secrets / Supabase dashboard — never committed
+- Customer uploads private by default
+- Dev-only mocks (future AI/Stripe) must be labeled `DEV_ONLY` and impossible to enable via production env alone
+- Privacy Policy + Terms pages shipped as **drafts needing legal review**
+
+---
+
+## 5. Phase boundary
+
+**Phase 1 delivers:** docs, monorepo, schema+RLS, auth shell, storefront design, Cloudflare build target, tests.
+
+**Not in Phase 1:** AI studio, manufacturing geometry, Stripe, production dashboard, real deploy.

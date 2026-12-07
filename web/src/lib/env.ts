@@ -1,0 +1,29 @@
+/**
+ * Env helpers. Never invent credentials. Missing values mean "not configured".
+ */
+
+export function getPublicSupabaseEnv(): {
+  url: string | null;
+  anonKey: string | null;
+  configured: boolean;
+} {
+  const url = process.env.NEXT_PUBLIC_SUPABASE_URL?.trim() || null;
+  const anonKey = process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY?.trim() || null;
+  return {
+    url,
+    anonKey,
+    configured: Boolean(url && anonKey),
+  };
+}
+
+export function getOwnerEmails(): string[] {
+  const raw = process.env.OWNER_EMAILS ?? "";
+  return raw
+    .split(",")
+    .map((e) => e.trim().toLowerCase())
+    .filter(Boolean);
+}
+
+export function isDevOnlyMocksAllowed(): boolean {
+  return process.env.ALLOW_DEV_ONLY_MOCKS === "true" && process.env.NODE_ENV !== "production";
+}
