@@ -27,6 +27,8 @@ export const studioConfig = {
     minHeightPx: 64,
     maxWidthPx: 4096,
     maxHeightPx: 4096,
+    /** Hard pixel budget before full decode (decompression-bomb guard). */
+    maxPixels: 4096 * 4096,
   },
   limits: {
     /** Generations per authenticated user per UTC day. */

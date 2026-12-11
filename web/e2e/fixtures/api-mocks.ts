@@ -65,6 +65,19 @@ export async function mockCustomerJourneyApis(page: Page) {
     });
   });
 
+  await page.route("**/api/checkout/guest-token", async (route) => {
+    await route.fulfill({
+      status: 200,
+      contentType: "application/json",
+      body: JSON.stringify({
+        ok: true,
+        guestToken: "e2e.guest.token",
+        expiresAtMs: Date.now() + 60_000,
+        mode: "guest",
+      }),
+    });
+  });
+
   await page.route("**/api/checkout/session", async (route) => {
     const origin = new URL(route.request().url()).origin;
     // Stripe Checkout itself is mocked: return success URL instead of stripe.com.

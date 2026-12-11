@@ -1,12 +1,12 @@
 import { NextResponse } from "next/server";
 import { createClient } from "@/lib/supabase/server";
 import { getPublicSupabaseEnv, resolveSiteOrigin } from "@/lib/env";
+import { safeRelativePath } from "@/lib/auth/redirect";
 
 export async function GET(request: Request) {
   const { searchParams } = new URL(request.url);
   const code = searchParams.get("code");
-  const next = searchParams.get("next") ?? "/account";
-  const safeNext = next.startsWith("/") ? next : "/account";
+  const safeNext = safeRelativePath(searchParams.get("next"));
   // Prefer configured SITE_URL / browser Origin over request.url host
   // (Cursor Apps rewrites Host; Origin carries the public preview URL).
   const origin = resolveSiteOrigin(request.headers.get("origin"));

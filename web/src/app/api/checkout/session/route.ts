@@ -1,6 +1,11 @@
 import { NextResponse } from "next/server";
 import { z } from "zod";
 import { createCheckoutSession } from "@/lib/checkout/create-session";
+import {
+  checkoutRateLimitKeys,
+  evaluateCheckoutRateLimit,
+  recordCheckoutAttempt,
+} from "@/lib/checkout/rate-limit";
 import { getPublicSupabaseEnv } from "@/lib/env";
 import { createClient, getSessionUser } from "@/lib/supabase/server";
 import { createServiceRoleClient } from "@/lib/supabase/admin";
@@ -11,7 +16,17 @@ const bodySchema = z.object({
   email: z.string().email(),
   configuration: z.unknown(),
   createAccount: z.boolean().optional(),
+  guestToken: z.string().min(1).optional().nullable(),
 });
+
+function clientIp(request: Request): string | null {
+  const forwarded = request.headers.get("x-forwarded-for");
+  if (forwarded) {
+    const first = forwarded.split(",")[0]?.trim();
+    if (first) return first;
+  }
+  return request.headers.get("cf-connecting-ip")?.trim() || null;
+}
 
 export async function POST(request: Request) {
   const { configured } = getPublicSupabaseEnv();
@@ -48,6 +63,21 @@ export async function POST(request: Request) {
   }
 
   const user = await getSessionUser();
+  const ip = clientIp(request);
+  const rateKeys = checkoutRateLimitKeys({ ip, email: parsed.email });
+  for (const key of rateKeys) {
+    const decision = evaluateCheckoutRateLimit(key);
+    if (!decision.allowed) {
+      return NextResponse.json(
+        { error: decision.message, code: decision.code },
+        {
+          status: 429,
+          headers: { "Retry-After": String(Math.ceil(decision.retryAfterMs / 1000)) },
+        },
+      );
+    }
+  }
+
   const supabase = await createClient();
 
   const result = await createCheckoutSession(supabase, {
@@ -55,10 +85,15 @@ export async function POST(request: Request) {
       email: parsed.email,
       configuration: parsed.configuration,
       createAccount: parsed.createAccount,
+      guestToken: parsed.guestToken,
     },
     user,
     serviceClient: service,
   });
+
+  for (const key of rateKeys) {
+    recordCheckoutAttempt(key);
+  }
 
   if (!result.ok) {
     return NextResponse.json(

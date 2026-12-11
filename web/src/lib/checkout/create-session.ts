@@ -6,6 +6,11 @@ import {
   type ConfigurationInput,
   type ProductConstraints,
 } from "./configuration";
+import {
+  canAttachDesignToCheckout,
+  ignoreClientPriceFields,
+} from "@/lib/checkout/design-access";
+import { verifyGuestCheckoutToken } from "@/lib/checkout/guest-token";
 import { quotePrice } from "@/lib/pricing/engine";
 import { loadPricingDiscounts, loadPricingTiers } from "@/lib/pricing/load";
 import { getStripe } from "@/lib/stripe/client";
@@ -16,6 +21,8 @@ export type CreateCheckoutInput = {
   configuration: unknown;
   email: string;
   createAccount?: boolean;
+  /** Required for guest checkout when no authenticated session. */
+  guestToken?: string | null;
 };
 
 export type CreateCheckoutResult =
@@ -74,9 +81,25 @@ export async function createCheckoutSession(
     };
   }
 
+  // Require signed-in session or a valid short-lived guest token.
+  if (!opts.user?.id) {
+    const guest = verifyGuestCheckoutToken(opts.input.guestToken, { email });
+    if (!guest.ok) {
+      return {
+        ok: false,
+        error: guest.error,
+        code: guest.code,
+        status: guest.code === "guest_token_required" ? 401 : 400,
+      };
+    }
+  }
+
   let config: ConfigurationInput;
   try {
-    config = configurationInputSchema.parse(opts.input.configuration);
+    // Never trust client price/product money fields — strip then re-quote from DB.
+    config = configurationInputSchema.parse(
+      ignoreClientPriceFields(opts.input.configuration),
+    );
   } catch {
     return {
       ok: false,
@@ -143,19 +166,24 @@ export async function createCheckoutSession(
     };
   }
 
-  // Optional: ensure design belongs to user when provided.
-  if (config.designId && opts.user) {
+  // Design attachment: guests cannot use another user's design.
+  if (config.designId) {
     const { data: design } = await supabase
       .from("designs")
       .select("id, user_id, status")
       .eq("id", config.designId)
       .maybeSingle();
-    if (!design || design.user_id !== opts.user.id) {
+    const attach = canAttachDesignToCheckout({
+      designId: config.designId,
+      user: opts.user,
+      designOwnerId: (design?.user_id as string | null | undefined) ?? null,
+    });
+    if (!attach.ok) {
       return {
         ok: false,
-        error: "Design not found.",
-        code: "design_not_found",
-        status: 404,
+        error: attach.error,
+        code: attach.code,
+        status: attach.status,
       };
     }
   }
