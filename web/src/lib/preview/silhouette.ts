@@ -232,8 +232,9 @@ export function extractSilhouetteFromRgba(
   height: number,
   targetWidthMm: number,
   targetHeightMm: number,
-  holeDiameterMm = 4,
+  holeDiameterMm = 5,
   borderMm = 1.6,
+  ringWallMm = 3,
 ): SilhouettePath | null {
   const mask = new Uint8Array(width * height);
   for (let i = 0; i < width * height; i++) {
@@ -283,9 +284,9 @@ export function extractSilhouetteFromRgba(
   const body = shift(bordered);
   const bodyHoles = holes.map(shift);
 
-  // Ring hole near top center
+  // Ring hole near top center; wall ≥ ringWallMm (boss OD ≥ hole + 2×wall)
   const holeR = holeDiameterMm / 2;
-  const wall = 1.2;
+  const wall = ringWallMm;
   const topY = Math.max(...body.map((p) => p.y));
   const hole = {
     x: 0,
@@ -341,7 +342,7 @@ export async function extractSilhouetteFromImageUrl(
   url: string,
   targetWidthMm: number,
   targetHeightMm: number,
-  holeDiameterMm = 4,
+  holeDiameterMm = 5,
 ): Promise<SilhouettePath | null> {
   const img = await loadImage(url);
   const maxDim = 256;
@@ -404,6 +405,6 @@ export function demoAppleSilhouette(sizeMm: number): SilhouettePath {
     holes: [],
     widthMm: sizeMm,
     heightMm: sizeMm,
-    hole: { x: 0, y: s * 0.92, radiusMm: 2 },
+    hole: { x: 0, y: s * 0.92, radiusMm: 2.5 },
   };
 }

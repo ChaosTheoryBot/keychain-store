@@ -35,18 +35,19 @@ describe("silhouette preview extraction", () => {
     // stem bump
     paintCircle(rgba, w, h, 64, 28, 10);
 
-    const path = extractSilhouetteFromRgba(rgba, w, h, 40, 40, 4, 1.6);
+    const path = extractSilhouetteFromRgba(rgba, w, h, 60, 60, 5, 1.6, 3);
     expect(path).not.toBeNull();
     expect(path!.exterior.length).toBeGreaterThan(8);
     expect(path!.widthMm).toBeGreaterThan(20);
     expect(path!.heightMm).toBeGreaterThan(20);
-    // Hole sits near the top
+    // Hole sits near the top; 5 mm diameter
     expect(path!.hole.y).toBeGreaterThan(0);
+    expect(path!.hole.radiusMm).toBe(2.5);
   });
 
   it("provides a demo apple silhouette for empty studio state", () => {
-    const demo = demoAppleSilhouette(40);
+    const demo = demoAppleSilhouette(60);
     expect(demo.exterior.length).toBeGreaterThan(10);
-    expect(demo.hole.radiusMm).toBe(2);
+    expect(demo.hole.radiusMm).toBe(2.5);
   });
 });

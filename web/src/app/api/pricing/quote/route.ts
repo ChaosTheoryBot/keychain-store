@@ -79,7 +79,7 @@ export async function POST(request: Request) {
       font: parsed.configuration.font ?? "Outfit",
       palette: parsed.configuration.palette ?? [{ hex: "#F5F5F0" }],
       size: parsed.configuration.size ?? {
-        widthMm: 40,
+        widthMm: 60,
         heightMm: 40,
         thicknessMm: 3,
       },

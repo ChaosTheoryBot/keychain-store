@@ -16,6 +16,7 @@ Independent of the Next.js storefront. Never runs inside Cloudflare Workers.
 - Accept approved artwork + product settings (JSON job)
 - Quantize / validate artwork (Pillow, OpenCV, NumPy)
 - Generate **subject-shaped silhouette** body (or legacy plaque), keyring ring-boss/hole, raised/recessed artwork, optional NFC recess, text
+- Default product geometry: **60×60 mm** max bound (scaled to fit), **4 mm** thick, **5 mm** ring hole, **3 mm** boss wall (OD ≥ 11 mm)
 - Export per-color STL + 3MF, material map, manufacturing preview
 - Validate meshes (thin features, disconnected pieces, P1S size) and emit QC statuses (never auto-approve printing)
 - Support plate batching of multiple keychains

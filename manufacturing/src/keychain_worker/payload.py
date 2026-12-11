@@ -9,7 +9,7 @@ def hole_from_placement(
     placement: str,
     width_mm: float,
     height_mm: float,
-    diameter_mm: float = 4.0,
+    diameter_mm: float = 5.0,
     *,
     auto: bool = False,
 ) -> dict[str, float | bool]:
@@ -61,9 +61,9 @@ def build_job_dict(
     """Produce JSON accepted by ``keychain_manufacturing.run_job`` / JobConfig."""
     cfg = configuration or {}
     size = cfg.get("size") or {}
-    width = float(size.get("widthMm") or size.get("width_mm") or 40)
-    height = float(size.get("heightMm") or size.get("height_mm") or 40)
-    thickness = float(size.get("thicknessMm") or size.get("thickness_mm") or 3)
+    width = float(size.get("widthMm") or size.get("width_mm") or 60)
+    height = float(size.get("heightMm") or size.get("height_mm") or 60)
+    thickness = float(size.get("thicknessMm") or size.get("thickness_mm") or 4)
     shape = shape_to_engine(str(cfg.get("shape") or "silhouette"))
     hole_placement = str(cfg.get("holePlacement") or cfg.get("hole_placement") or "top")
     hole = hole_from_placement(

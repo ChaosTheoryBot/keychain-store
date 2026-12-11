@@ -76,9 +76,15 @@ export function ConfigureClient({
   const [holePlacement, setHolePlacement] = useState(
     reorder.holePlacement ?? "top_center",
   );
-  const [widthMm, setWidthMm] = useState(reorder.size?.widthMm ?? 40);
-  const [heightMm, setHeightMm] = useState(reorder.size?.heightMm ?? 40);
-  const [thicknessMm, setThicknessMm] = useState(reorder.size?.thicknessMm ?? 3);
+  const [widthMm, setWidthMm] = useState(
+    reorder.size?.widthMm ?? FALLBACK_CONSTRAINTS.default_width_mm,
+  );
+  const [heightMm, setHeightMm] = useState(
+    reorder.size?.heightMm ?? FALLBACK_CONSTRAINTS.default_height_mm,
+  );
+  const [thicknessMm, setThicknessMm] = useState(
+    reorder.size?.thicknessMm ?? FALLBACK_CONSTRAINTS.default_thickness_mm,
+  );
   const [quantity, setQuantity] = useState(reorder.quantity ?? 1);
   const [nfcEnabled, setNfcEnabled] = useState(reorder.nfc?.enabled ?? false);
   const [nfcUrl, setNfcUrl] = useState(reorder.nfc?.targetUrl ?? "");

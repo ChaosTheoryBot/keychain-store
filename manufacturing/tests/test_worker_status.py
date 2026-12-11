@@ -68,13 +68,25 @@ def test_shape_and_hole_helpers():
     assert shape_to_engine("silhouette") == "silhouette"
     assert shape_to_engine("subject") == "silhouette"
     hole = hole_from_placement("top", 40, 40)
-    assert hole["diameter_mm"] == 4.0
+    assert hole["diameter_mm"] == 5.0
     assert hole["y_mm"] > 0
     sil = build_job_dict(
         job_id="job-sil",
         order_id=None,
         artwork_path="/tmp/art.png",
-        configuration={"shape": "silhouette", "size": {"widthMm": 40, "heightMm": 40}},
+        configuration={"shape": "silhouette", "size": {"widthMm": 60, "heightMm": 60}},
     )
     assert sil["shape"] == "silhouette"
     assert sil["hole"]["auto"] is True
+    assert sil["hole"]["diameter_mm"] == 5.0
+    assert sil["dimensions"]["thickness_mm"] == 4.0
+    # Defaults when size omitted
+    bare = build_job_dict(
+        job_id="job-bare",
+        order_id=None,
+        artwork_path="/tmp/art.png",
+        configuration={"shape": "silhouette"},
+    )
+    assert bare["dimensions"]["width_mm"] == 60
+    assert bare["dimensions"]["height_mm"] == 60
+    assert bare["dimensions"]["thickness_mm"] == 4

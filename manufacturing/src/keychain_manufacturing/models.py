@@ -45,19 +45,29 @@ class NfcMode(StrEnum):
     RECESSED = "recessed"
 
 
+# Product geometry defaults (owner-locked for P1S keychains)
+KEYCHAIN_MAX_BOUND_MM = 60.0
+KEYCHAIN_DEFAULT_THICKNESS_MM = 4.0
+KEYCHAIN_HOLE_DIAMETER_MM = 5.0
+KEYCHAIN_RING_WALL_MM = 3.0  # material around hole → boss OD ≥ 11 mm
+
+
 @dataclass
 class Dimensions:
-    width_mm: float = 40.0
-    height_mm: float = 40.0
-    thickness_mm: float = 3.0
+    width_mm: float = KEYCHAIN_MAX_BOUND_MM
+    height_mm: float = KEYCHAIN_MAX_BOUND_MM
+    thickness_mm: float = KEYCHAIN_DEFAULT_THICKNESS_MM
 
     def validate(self) -> list[str]:
         errors: list[str] = []
         if self.width_mm <= 0 or self.height_mm <= 0 or self.thickness_mm <= 0:
             errors.append("dimensions must be positive")
-        # P1S plate is 256×256; product keychains stay well under that
-        if self.width_mm > 80 or self.height_mm > 80:
-            errors.append("dimensions exceed 80 mm P1S keychain limit")
+        # Design scales to fit within 60×60 mm bounding box
+        if self.width_mm > KEYCHAIN_MAX_BOUND_MM or self.height_mm > KEYCHAIN_MAX_BOUND_MM:
+            errors.append(
+                f"dimensions exceed {KEYCHAIN_MAX_BOUND_MM:.0f}×{KEYCHAIN_MAX_BOUND_MM:.0f} mm "
+                "keychain bounding limit"
+            )
         if self.width_mm > 200 or self.height_mm > 200:
             errors.append("dimensions exceed 200 mm safety limit")
         if self.thickness_mm > 20:
@@ -70,8 +80,8 @@ class Dimensions:
 @dataclass
 class HoleSpec:
     x_mm: float = 0.0
-    y_mm: float = 15.0
-    diameter_mm: float = 4.0
+    y_mm: float = 22.0
+    diameter_mm: float = KEYCHAIN_HOLE_DIAMETER_MM
     # When True, silhouette engine places a ring boss (ignored for plaque shapes).
     auto: bool = False
 
@@ -127,7 +137,8 @@ class FilamentColor:
 @dataclass
 class Tolerances:
     min_feature_mm: float = 0.8
-    min_wall_mm: float = 1.2
+    # Ring-boss wall: ≥3 mm material around the 5 mm hole (boss OD ≥ 11 mm)
+    min_wall_mm: float = KEYCHAIN_RING_WALL_MM
     min_hole_diameter_mm: float = 2.5
     max_overlap_mm: float = 0.05
     small_artifact_px: int = 12

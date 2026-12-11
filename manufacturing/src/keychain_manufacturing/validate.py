@@ -130,10 +130,11 @@ def validate_model(
             expected_t = dims.thickness_mm + max(cfg.artwork_height_mm, 0)
 
         if cfg.shape == ShapeKind.SILHOUETTE:
-            # Silhouette body may include ring boss beyond nominal target box
+            # Finished silhouette (incl. ring boss) must fit the product bound
+            bound = min(dims.width_mm, P1S_MAX_KEYCHAIN_MM)
             dim_ok = (
-                w <= max(dims.width_mm, P1S_MAX_KEYCHAIN_MM) + tol + 4.0
-                and h <= max(dims.height_mm, P1S_MAX_KEYCHAIN_MM) + tol + 4.0
+                w <= bound + tol
+                and h <= bound + tol
                 and w <= P1S_PLATE_WIDTH_MM - 10
                 and h <= P1S_PLATE_DEPTH_MM - 10
                 and t <= expected_t + tol + 0.5

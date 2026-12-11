@@ -135,16 +135,16 @@ def _sil_cfg(artwork: Path, **kwargs) -> JobConfig:
     base = dict(
         job_id="sil-1",
         artwork_path=str(artwork),
-        dimensions=Dimensions(40, 40, 3),
+        dimensions=Dimensions(60, 60, 4),
         shape=ShapeKind.SILHOUETTE,
-        hole=HoleSpec(diameter_mm=4.0, auto=True),
+        hole=HoleSpec(diameter_mm=5.0, auto=True),
         artwork_mode=ArtworkMode.RAISED,
         artwork_height_mm=0.8,
         max_colors=4,
         colors=assign_extruders(["#F5F5F0", "#C62828", "#2E7D32", "#F9A825"]),
         base_color_hex="#F5F5F0",
         nozzle_mm=0.4,
-        tolerances=Tolerances(min_feature_mm=0.6, min_wall_mm=1.2),
+        tolerances=Tolerances(min_feature_mm=0.6, min_wall_mm=3.0),
         silhouette_border_mm=1.6,
         text=TextSpec(content="MAX", font_size_mm=5, height_mm=0.6, color_hex="#1A1A1A"),
         auto_fit_text=True,
@@ -184,22 +184,33 @@ def test_silhouette_body_and_ring(silhouette_fixtures, name):
     mask = opaque_mask_from_rgba(rgba)
     sil = build_silhouette_from_mask(
         mask,
-        target_width_mm=40,
-        target_height_mm=40,
+        target_width_mm=60,
+        target_height_mm=60,
         border_mm=1.6,
-        hole_diameter_mm=4.0,
-        tolerances=Tolerances(min_feature_mm=0.5, min_wall_mm=1.2),
+        hole_diameter_mm=5.0,
+        tolerances=Tolerances(min_feature_mm=0.5, min_wall_mm=3.0),
         auto_ring=True,
     )
     assert sil.body.geom_type == "Polygon"
     assert sil.body.area > sil.subject.area
-    assert sil.hole.diameter_mm == 4.0
+    assert sil.hole.diameter_mm == 5.0
     # Hole center near top of body
     assert sil.hole.y_mm > 0
-    hole_pt_inside = sil.body.contains(
-        __import__("shapely").geometry.Point(sil.hole.x_mm, sil.hole.y_mm)
-    )
-    assert hole_pt_inside
+    from shapely.geometry import Point
+
+    hole_pt = Point(sil.hole.x_mm, sil.hole.y_mm)
+    assert sil.body.contains(hole_pt)
+    # ≥3 mm wall around hole → distance from center to exterior ≥ 2.5+3 = 5.5
+    wall = sil.body.exterior.distance(hole_pt) - (sil.hole.diameter_mm / 2.0)
+    assert wall + 1e-6 >= 3.0
+    # Boss OD ≥ 11 mm (hole 5 + 2×3 wall)
+    assert sil.ring_boss is not None
+    minx, miny, maxx, maxy = sil.ring_boss.bounds
+    boss_od = max(maxx - minx, maxy - miny)
+    assert boss_od + 1e-6 >= 11.0
+    # Fits in 60×60 bounding box
+    assert sil.width_mm <= 60.0 + 1e-3
+    assert sil.height_mm <= 60.0 + 1e-3
 
 
 @pytest.mark.parametrize("name", ["apple", "heart", "star", "paw"])
@@ -208,8 +219,8 @@ def test_generate_model_silhouette_watertight(silhouette_fixtures, name):
         silhouette_fixtures[name],
         max_colors=4,
         tolerances=Tolerances(min_feature_mm=0.5, small_artifact_px=8),
-        target_width_mm=34,
-        target_height_mm=34,
+        target_width_mm=50,
+        target_height_mm=50,
         px_per_mm=8,
     )
     cfg = _sil_cfg(silhouette_fixtures[name], job_id=f"sil-{name}")
@@ -220,10 +231,12 @@ def test_generate_model_silhouette_watertight(silhouette_fixtures, name):
     assert abs(base.mesh.volume) > 50
     # Name text should appear when fitting succeeds
     assert any(p.name == "text" for p in model.parts)
-    # Body should not be a circle/rect plaque: aspect from bounds
+    # Body should not be a circle/rect plaque; fits 60×60 product bound
     xmin, ymin, _, xmax, ymax, _ = model.body_bounds
     w, h = xmax - xmin, ymax - ymin
-    assert 20 < w < 55 and 20 < h < 55
+    assert 25 < w <= 60.5 and 25 < h <= 60.5
+    assert cfg.dimensions.thickness_mm == 4.0
+    assert cfg.hole.diameter_mm == 5.0
 
 
 @pytest.mark.parametrize("name", ["apple", "heart", "star", "paw"])
@@ -232,8 +245,8 @@ def test_3mf_export_roundtrip(silhouette_fixtures, name, tmp_out: Path):
         silhouette_fixtures[name],
         max_colors=4,
         tolerances=Tolerances(min_feature_mm=0.5, small_artifact_px=8),
-        target_width_mm=34,
-        target_height_mm=34,
+        target_width_mm=50,
+        target_height_mm=50,
         px_per_mm=8,
     )
     cfg = _sil_cfg(silhouette_fixtures[name], job_id=f"exp-{name}")
@@ -260,8 +273,8 @@ def test_apple_sample_artifacts(silhouette_fixtures, tmp_path: Path):
         silhouette_fixtures["apple"],
         max_colors=4,
         tolerances=Tolerances(min_feature_mm=0.5, small_artifact_px=8),
-        target_width_mm=34,
-        target_height_mm=34,
+        target_width_mm=50,
+        target_height_mm=50,
         px_per_mm=8,
     )
     cfg = _sil_cfg(

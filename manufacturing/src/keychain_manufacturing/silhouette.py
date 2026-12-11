@@ -17,7 +17,13 @@ from shapely.geometry import LineString, MultiPolygon, Point, Polygon
 from shapely.ops import unary_union
 from shapely.validation import make_valid
 
-from keychain_manufacturing.models import HoleSpec, Tolerances
+from keychain_manufacturing.models import (
+    KEYCHAIN_HOLE_DIAMETER_MM,
+    KEYCHAIN_MAX_BOUND_MM,
+    KEYCHAIN_RING_WALL_MM,
+    HoleSpec,
+    Tolerances,
+)
 
 
 class SilhouetteError(ValueError):
@@ -41,8 +47,11 @@ class SilhouetteResult:
 # P1S textured PEI usable area (matches plate.py defaults)
 P1S_PLATE_WIDTH_MM = 256.0
 P1S_PLATE_DEPTH_MM = 256.0
-P1S_MAX_KEYCHAIN_MM = 80.0  # single-item soft product limit
+# Product bounding box: design scales to fit within this (owner-locked)
+P1S_MAX_KEYCHAIN_MM = KEYCHAIN_MAX_BOUND_MM
 P1S_MIN_KEYCHAIN_MM = 18.0
+DEFAULT_HOLE_DIAMETER_MM = KEYCHAIN_HOLE_DIAMETER_MM
+DEFAULT_RING_WALL_MM = KEYCHAIN_RING_WALL_MM
 
 
 def opaque_mask_from_rgba(rgba: np.ndarray, alpha_threshold: int = 128) -> np.ndarray:
@@ -337,13 +346,16 @@ def place_ring_boss(
     *,
     hole_diameter_mm: float,
     min_wall_mm: float,
-    boss_extra_mm: float = 1.5,
+    boss_extra_mm: float = 0.0,
 ) -> tuple[Polygon, HoleSpec, Polygon]:
     """Add a printable ring tab at the top of the outline and return hole spec.
 
     Chooses the highest point on the exterior, places a circular boss centered
     just outside/on the rim so the hole keeps ``min_wall_mm`` of material, then
     unions the boss into the body.
+
+    Boss outer diameter is at least ``hole_diameter_mm + 2 * min_wall_mm``
+    (e.g. 5 mm hole + 3 mm wall → ≥ 11 mm OD).
     """
     if body.is_empty or body.geom_type != "Polygon":
         raise SilhouetteError("cannot place ring boss on empty/non-polygon body")
@@ -351,78 +363,73 @@ def place_ring_boss(
     hole_r = hole_diameter_mm / 2.0
     if hole_r <= 0:
         raise SilhouetteError("hole diameter must be positive")
+    if min_wall_mm <= 0:
+        raise SilhouetteError("ring boss wall must be positive")
 
-    boss_r = hole_r + min_wall_mm + boss_extra_mm * 0.25
-    # Required clearance from hole center to body exterior after merge
+    # Boss OD ≥ hole + 2×wall (11 mm for 5+3); small pad keeps erosion checks stable
+    pad = max(0.2, boss_extra_mm)
+    boss_r = hole_r + min_wall_mm + pad
     needed = hole_r + min_wall_mm
 
+    def wall_ok(merged: Polygon, hx: float, hy: float) -> bool:
+        pt = Point(hx, hy)
+        if not merged.contains(pt):
+            return False
+        # Distance to exterior must leave ≥ min_wall outside the hole radius
+        dist = merged.exterior.distance(pt)
+        for interior in getattr(merged, "interiors", ()):
+            dist = min(dist, LineString(interior.coords).distance(pt))
+        return dist + 1e-3 >= needed
+
     coords = list(body.exterior.coords)
-    # Candidate points: top 25% by Y
     max_y = max(c[1] for c in coords)
     min_y = min(c[1] for c in coords)
     span = max(max_y - min_y, 1e-6)
     top_band = max_y - 0.25 * span
-    candidates = [c for c in coords if c[1] >= top_band]
-    if not candidates:
-        candidates = coords
+    candidates = [c for c in coords if c[1] >= top_band] or coords
 
-    # Prefer near horizontal center among top points
     cx_body = (body.bounds[0] + body.bounds[2]) / 2.0
     candidates.sort(key=lambda c: (abs(c[0] - cx_body), -c[1]))
 
     best: tuple[Polygon, HoleSpec, Polygon, float] | None = None
+    centroid = body.centroid
 
-    for px, py in candidates[:24]:
-        # Push boss center outward along radial direction from body centroid
-        centroid = body.centroid
+    for px, py in candidates[:32]:
         vx, vy = px - centroid.x, py - centroid.y
         norm = (vx * vx + vy * vy) ** 0.5
         if norm < 1e-6:
-            vx, vy = 0.0, 1.0
-            norm = 1.0
-        ux, uy = vx / norm, vy / norm
-        # Place hole center so boss sits on the rim
-        hx = px + ux * (boss_r * 0.15)
-        hy = py + uy * (boss_r * 0.35 + 0.2)
-        # Prefer strictly above the top for tab feel
-        hy = max(hy, max_y - min_wall_mm * 0.25)
-
-        boss = Point(hx, hy).buffer(boss_r, quad_segs=32)
-        merged = unary_union([body, boss])
-        if merged.geom_type == "MultiPolygon":
-            continue
-        # Ensure hole is fully inside merged body with wall
-        eroded = merged.buffer(-needed)
-        if eroded.is_empty or not eroded.contains(Point(hx, hy)):
-            # Nudge further out
-            hx2 = hx + ux * (min_wall_mm * 0.5)
-            hy2 = hy + uy * (min_wall_mm * 0.5)
-            boss = Point(hx2, hy2).buffer(boss_r, quad_segs=32)
-            hx, hy = hx2, hy2
+            ux, uy = 0.0, 1.0
+        else:
+            ux, uy = vx / norm, vy / norm
+        # Sit boss mostly above the rim so the tab is clear
+        for out in (0.35, 0.55, 0.75, 0.95):
+            hx = px + ux * (boss_r * out * 0.5)
+            hy = py + uy * (boss_r * out)
+            hy = max(hy, max_y + min_wall_mm * 0.15)
+            boss = Point(hx, hy).buffer(boss_r, quad_segs=32)
             merged = unary_union([body, boss])
             if merged.geom_type == "MultiPolygon":
+                merged = max(merged.geoms, key=lambda g: g.area)
+            if not wall_ok(merged, hx, hy):
                 continue
-            eroded = merged.buffer(-needed)
-            if eroded.is_empty or not eroded.contains(Point(hx, hy)):
-                continue
-
-        # Score: prefer higher hole, closer to center X
-        score = hy - 0.15 * abs(hx - cx_body)
-        hole_spec = HoleSpec(x_mm=float(hx), y_mm=float(hy), diameter_mm=hole_diameter_mm)
-        if best is None or score > best[3]:
-            best = (merged, hole_spec, boss, score)
+            score = hy - 0.15 * abs(hx - cx_body)
+            hole_spec = HoleSpec(
+                x_mm=float(hx), y_mm=float(hy), diameter_mm=hole_diameter_mm
+            )
+            if best is None or score > best[3]:
+                best = (merged, hole_spec, boss, score)
 
     if best is None:
-        # Fallback: explicit top-center tab above bbox
-        minx, miny, maxx, maxy = body.bounds
+        # Fallback: explicit top-center circular tab
+        minx, _miny, maxx, maxy = body.bounds
         hx = (minx + maxx) / 2.0
-        hy = maxy + needed * 0.85
+        # Overlap body by ~40% of boss radius so union is solid
+        hy = maxy + boss_r * 0.55
         boss = Point(hx, hy).buffer(boss_r, quad_segs=32)
         merged = unary_union([body, boss])
         if merged.geom_type == "MultiPolygon":
             merged = max(merged.geoms, key=lambda g: g.area)
-        eroded = merged.buffer(-needed)
-        if eroded.is_empty or not eroded.contains(Point(hx, hy)):
+        if not wall_ok(merged, hx, hy):
             raise SilhouetteError(
                 "could not place keyring hole with required wall clearance — "
                 "try a larger size or simpler outline"
@@ -562,60 +569,110 @@ def build_silhouette_from_mask(
     auto_ring: bool = True,
     hole_override: HoleSpec | None = None,
 ) -> SilhouetteResult:
-    """Full pipeline: mask → fitted subject → bordered body → ring boss."""
-    # Extract in a normalized canvas then fit to target
-    subject, warnings = extract_silhouette_polygon(
+    """Full pipeline: mask → fitted subject → bordered body → ring boss.
+
+    Finished bounds (including ring boss) fit within ``target_width_mm`` ×
+    ``target_height_mm``. Hole diameter and ring-wall remain absolute
+    (owner-locked), so subject art is scaled smaller to leave room for the boss.
+    """
+    # Reserve room for ring boss (OD ≥ hole + 2×wall) so hole/wall stay absolute
+    boss_reserve = 0.0
+    if auto_ring and hole_override is None:
+        boss_od = hole_diameter_mm + 2.0 * tolerances.min_wall_mm + 0.4
+        boss_reserve = boss_od * 0.65  # tab sticks mostly above the subject
+
+    subject0, warnings = extract_silhouette_polygon(
         mask,
         width_mm=target_width_mm,
         height_mm=target_height_mm,
         simplify_mm=0.12,
         smooth_mm=0.28,
     )
-    subject = fit_polygon_to_bounds(
-        subject,
-        target_width_mm - 2 * border_mm,
-        target_height_mm - 2 * border_mm,
-    )
-    subject = _center_polygon(subject)
-    holes_preserved = len(subject.interiors)
-
-    body = apply_body_border(subject, border_mm)
-    # Close thin corridors / star tips toward printable min feature
-    body = thicken_for_min_feature(body, tolerances.min_feature_mm)
+    holes_preserved = len(subject0.interiors)
 
     ring_boss = None
-    if auto_ring and hole_override is None:
-        body, hole, ring_boss = place_ring_boss(
-            body,
-            hole_diameter_mm=hole_diameter_mm,
-            min_wall_mm=tolerances.min_wall_mm,
-        )
-    elif hole_override is not None:
-        hole = hole_override
-    else:
-        # Top of bbox fallback without boss
-        _minx, _miny, _maxx, maxy = body.bounds
+    hole = HoleSpec(diameter_mm=hole_diameter_mm, auto=True)
+    body = subject0
+    subject = subject0
+    shrink = 1.0
+
+    for attempt in range(6):
+        fit_w = max(target_width_mm - 2 * border_mm, 8.0) * shrink
+        fit_h = max(target_height_mm - 2 * border_mm - boss_reserve, 8.0) * shrink
+        subject = fit_polygon_to_bounds(subject0, fit_w, fit_h)
+        subject = _center_polygon(subject)
+        if boss_reserve > 0:
+            subject = translate(subject, yoff=-boss_reserve * 0.3)
+
+        body = apply_body_border(subject, border_mm)
+        body = thicken_for_min_feature(body, tolerances.min_feature_mm)
+
+        if auto_ring and hole_override is None:
+            body, hole, ring_boss = place_ring_boss(
+                body,
+                hole_diameter_mm=hole_diameter_mm,
+                min_wall_mm=tolerances.min_wall_mm,
+            )
+        elif hole_override is not None:
+            hole = hole_override
+            ring_boss = None
+        else:
+            _minx, _miny, _maxx, maxy = body.bounds
+            hole = HoleSpec(
+                x_mm=0.0,
+                y_mm=float(maxy - tolerances.min_wall_mm - hole_diameter_mm / 2.0),
+                diameter_mm=hole_diameter_mm,
+            )
+            ring_boss = None
+
+        # Center
+        minx, miny, maxx, maxy = body.bounds
+        ox = -(minx + maxx) / 2.0
+        oy = -(miny + maxy) / 2.0
+        body = translate(body, xoff=ox, yoff=oy)
+        subject = translate(subject, xoff=ox, yoff=oy)
+        if ring_boss is not None:
+            ring_boss = translate(ring_boss, xoff=ox, yoff=oy)
         hole = HoleSpec(
-            x_mm=0.0,
-            y_mm=float(maxy - tolerances.min_wall_mm - hole_diameter_mm / 2.0),
-            diameter_mm=hole_diameter_mm,
+            x_mm=hole.x_mm + ox,
+            y_mm=hole.y_mm + oy,
+            diameter_mm=hole.diameter_mm,
         )
 
-    # Center body + hole + boss together so origin sits at body centroid box
-    minx, miny, maxx, maxy = body.bounds
-    ox = -(minx + maxx) / 2.0
-    oy = -(miny + maxy) / 2.0
-    body = translate(body, xoff=ox, yoff=oy)
-    subject = translate(subject, xoff=ox, yoff=oy)
-    if ring_boss is not None:
-        ring_boss = translate(ring_boss, xoff=ox, yoff=oy)
-    hole = HoleSpec(
-        x_mm=hole.x_mm + ox,
-        y_mm=hole.y_mm + oy,
-        diameter_mm=hole.diameter_mm,
-    )
+        minx, miny, maxx, maxy = body.bounds
+        bw = maxx - minx
+        bh = maxy - miny
+        if bw <= target_width_mm + 1e-3 and bh <= target_height_mm + 1e-3:
+            if attempt > 0:
+                warnings.append(
+                    f"scaled subject (×{shrink:.3f}) so finished keychain fits "
+                    f"{target_width_mm:.0f}×{target_height_mm:.0f} mm with "
+                    f"{hole_diameter_mm:.0f} mm hole + {tolerances.min_wall_mm:.0f} mm wall"
+                )
+            break
+        # Shrink subject further and retry (hole/wall stay absolute)
+        over = max(bw / target_width_mm, bh / target_height_mm)
+        shrink *= 0.92 / over
+        if shrink < 0.35:
+            raise SilhouetteError(
+                f"cannot fit silhouette with {hole_diameter_mm:.0f} mm hole and "
+                f"{tolerances.min_wall_mm:.0f} mm ring wall inside "
+                f"{target_width_mm:.0f}×{target_height_mm:.0f} mm"
+            )
+    else:
+        minx, miny, maxx, maxy = body.bounds
+        raise SilhouetteError(
+            f"silhouette bounds {maxx - minx:.1f}×{maxy - miny:.1f} mm exceed "
+            f"{target_width_mm:.0f}×{target_height_mm:.0f} mm after scaling"
+        )
 
-    errs = validate_silhouette_printability(body, hole, tolerances)
+    errs = validate_silhouette_printability(
+        body,
+        hole,
+        tolerances,
+        max_width_mm=target_width_mm,
+        max_height_mm=target_height_mm,
+    )
     if errs:
         raise SilhouetteError("; ".join(errs))
 
