@@ -1,4 +1,8 @@
 import { z } from "zod";
+import {
+  isAllowedFilamentHex,
+  isAllowedFilamentName,
+} from "@/config/filament-inventory";
 import { FALLBACK_CONSTRAINTS } from "@/config/product";
 import { uuidLike } from "@/lib/validation/uuid";
 
@@ -37,7 +41,7 @@ export const configurationInputSchema = z.object({
       }),
     )
     .min(1)
-    .max(8),
+    .max(4), // AMS hard limit: total filaments incl. base/border/text
   size: z.object({
     widthMm: z.number().positive(),
     heightMm: z.number().positive(),
@@ -54,6 +58,11 @@ export const configurationInputSchema = z.object({
   notes: z.string().max(1000).optional().default(""),
   discountCode: z.string().max(64).optional().nullable(),
   complexity: z.boolean().optional(),
+  /** Automatic conversion defaults — customer-facing knobs stay limited. */
+  holeDiameterMm: z.number().positive().max(5).optional(),
+  borderMm: z.number().positive().max(3).optional(),
+  artworkHeightMm: z.number().positive().max(1.6).optional(),
+  maxColors: z.number().int().min(1).max(4).optional(),
 });
 
 export type ConfigurationInput = z.infer<typeof configurationInputSchema>;
@@ -233,12 +242,40 @@ export function validateConfiguration(
     });
   }
 
-  if (input.palette.length > c.max_colors) {
+  // AMS hard limit: palette is the TOTAL filament count (base/border/artwork/text).
+  const amsMax = Math.min(4, c.max_colors);
+  if (input.palette.length > amsMax) {
     issues.push({
       code: "too_many_colors",
-      message: `At most ${c.max_colors} filament colors are supported.`,
+      message: `At most ${amsMax} filament colors total (AMS limit — includes base, border, artwork, and text).`,
       field: "palette",
     });
+  }
+
+  // Closed inventory: every swatch must be one of the owner-stocked filaments.
+  const seenHex = new Set<string>();
+  for (let i = 0; i < input.palette.length; i++) {
+    const swatch = input.palette[i]!;
+    const hexOk = isAllowedFilamentHex(swatch.hex);
+    const nameOk = swatch.filamentName
+      ? isAllowedFilamentName(swatch.filamentName)
+      : true;
+    if (!hexOk || !nameOk) {
+      issues.push({
+        code: "filament_not_in_inventory",
+        message: `Color ${swatch.hex}${swatch.filamentName ? ` (${swatch.filamentName})` : ""} is not in the owner filament inventory.`,
+        field: `palette.${i}`,
+      });
+    }
+    const key = swatch.hex.toUpperCase();
+    if (seenHex.has(key)) {
+      issues.push({
+        code: "duplicate_filament",
+        message: "Each filament color may be used only once in the palette.",
+        field: `palette.${i}`,
+      });
+    }
+    seenHex.add(key);
   }
 
   if (input.quantity < c.min_quantity || input.quantity > c.max_quantity) {
@@ -298,9 +335,8 @@ export function validateConfiguration(
     }
   }
 
-  const complexity =
-    input.complexity ??
-    input.palette.length >= c.complexity_color_threshold;
+  // Multicolor (≤ AMS 4) carries NO surcharge — never infer complexity from palette.
+  const complexity = false;
 
   const snapshot = {
     productId: input.productId,
@@ -308,10 +344,14 @@ export function validateConfiguration(
     designId: input.designId ?? null,
     text,
     font: input.font,
-    palette: input.palette,
+    palette: input.palette.slice(0, amsMax),
     size: input.size,
     shape: input.shape,
     holePlacement: input.holePlacement,
+    holeDiameterMm: input.holeDiameterMm ?? 5,
+    borderMm: input.borderMm ?? 3,
+    artworkHeightMm: input.artworkHeightMm ?? 0.8,
+    maxColors: amsMax,
     quantity: input.quantity,
     nfc: {
       enabled: input.nfc.enabled,

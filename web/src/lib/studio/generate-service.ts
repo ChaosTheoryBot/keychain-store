@@ -251,6 +251,7 @@ export async function runStudioGeneration(
     const aiResult = await resolved.generator.generate({
       prompt,
       style: input.style,
+      maxColors: input.maxColors,
       requestId: generationId!,
       sourceImage:
         input.sourceBytes && sourceDecoded && sourceDecoded.ok

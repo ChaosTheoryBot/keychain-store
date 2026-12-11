@@ -42,7 +42,7 @@ export const FALLBACK_CONSTRAINTS = {
   max_width_mm: 60,
   min_height_mm: 25,
   max_height_mm: 60,
-  /** Owner-locked default thickness is 4 mm; allowed range remains 2–6. */
+  /** Owner decision: fixed 4 mm thickness (range kept for legacy DB rows). */
   min_thickness_mm: 2,
   max_thickness_mm: 6,
   default_thickness_mm: 4,
@@ -50,6 +50,7 @@ export const FALLBACK_CONSTRAINTS = {
   default_height_mm: 60,
   hole_diameter_mm: 5,
   ring_wall_mm: 3,
+  /** AMS hard limit — total filaments incl. base/body, border, artwork, text. */
   max_colors: 4,
   min_quantity: 1,
   max_quantity: 100,
@@ -57,11 +58,15 @@ export const FALLBACK_CONSTRAINTS = {
   nfc_mount_types: ["surface", "recessed"] as const,
   max_text_length: 48,
   max_notes_length: 500,
-  complexity_color_threshold: 3,
+  /**
+   * Multicolor (≤4 AMS) carries NO surcharge. Threshold kept high so palette
+   * length never flips the legacy complexity flag; color-count pricing removed.
+   */
+  complexity_color_threshold: 999,
   allowed_shapes: ["silhouette", "rounded_rect", "circle", "tag"] as const,
   allowed_fonts: ["Outfit", "DM Sans", "Georgia"] as const,
   allowed_hole_placements: {
-    silhouette: ["top_center"],
+    silhouette: ["top_center", "top_left", "top_right"],
     rounded_rect: ["top_center", "top_left", "top_right"],
     circle: ["top_center"],
     tag: ["top_center", "top_left"],

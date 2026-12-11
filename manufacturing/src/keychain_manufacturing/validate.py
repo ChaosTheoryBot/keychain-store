@@ -369,8 +369,9 @@ def config_preflight(cfg: JobConfig) -> list[str]:
     errs.extend(cfg.hole.validate(cfg.dimensions, cfg.tolerances.min_wall_mm))
     if cfg.nozzle_mm not in (0.2, 0.4):
         errs.append(f"unsupported nozzle {cfg.nozzle_mm}; use 0.2 or 0.4")
-    if cfg.max_colors < 1 or cfg.max_colors > 16:
-        errs.append("max_colors out of range")
+    # AMS hard limit: total distinct filaments incl. base/border/text ≤ 4.
+    if cfg.max_colors < 1 or cfg.max_colors > 4:
+        errs.append("max_colors out of range (AMS hard limit is 4)")
     if cfg.nfc.enabled and cfg.nfc.mode.value == "recessed":
         if cfg.nfc.depth_mm >= cfg.dimensions.thickness_mm:
             errs.append("NFC recess depth exceeds body thickness")

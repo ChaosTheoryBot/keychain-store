@@ -1,13 +1,6 @@
 import { brand } from "@/config/brand";
-
-const palette = [
-  { name: "Matte White", hex: "#F5F5F0" },
-  { name: "Matte Black", hex: "#1A1A1A" },
-  { name: "Matte Red", hex: "#B91C1C" },
-  { name: "Matte Blue", hex: "#1D4ED8" },
-  { name: "Matte Green", hex: "#15803D" },
-  { name: "Matte Yellow", hex: "#CA8A04" },
-] as const;
+import { FILAMENT_INVENTORY } from "@/config/filament-inventory";
+import { AMS_MAX_FILAMENT_COLORS } from "@/config/print-defaults";
 
 export function ColorOptions() {
   return (
@@ -17,14 +10,14 @@ export function ColorOptions() {
           Real filament colors
         </h2>
         <p className="mt-3 max-w-2xl text-muted">
-          Printed on a Bambu Lab P1S with AMS — up to{" "}
-          {brand.supported.maxFilamentColors} distinct colors per keychain.
-          Palette maps to in-stock Overture Matte PLA (inventory managed in the
-          database).
+          Printed on a Bambu Lab P1S with AMS — choose from{" "}
+          {FILAMENT_INVENTORY.length} stocked filaments, up to{" "}
+          {AMS_MAX_FILAMENT_COLORS} distinct colors per keychain (base, border,
+          artwork, and text combined).
         </p>
         <ul className="mt-10 flex flex-wrap gap-4">
-          {palette.map((swatch) => (
-            <li key={swatch.name} className="flex items-center gap-3">
+          {FILAMENT_INVENTORY.map((swatch) => (
+            <li key={swatch.id} className="flex items-center gap-3">
               <span
                 className="h-10 w-10 rounded-full border border-border shadow-sm"
                 style={{ backgroundColor: swatch.hex }}
@@ -36,7 +29,7 @@ export function ColorOptions() {
         </ul>
         <p className="mt-6 text-sm text-soft-gray">
           Supported nozzles: {brand.supported.nozzlesMm.join(" mm, ")} mm.
-          Availability can change with stock.
+          Inventory list lives in one config — easy to extend when stock grows.
         </p>
       </div>
     </section>

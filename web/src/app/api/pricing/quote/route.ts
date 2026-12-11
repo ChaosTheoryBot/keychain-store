@@ -65,7 +65,8 @@ export async function POST(request: Request) {
     );
   }
 
-  let complexity = parsed.complexity ?? false;
+  // Multicolor (≤4 AMS) carries NO surcharge — never price by color count.
+  const complexity = false;
   if (parsed.configuration) {
     const { data: pc } = await supabase
       .from("product_configurations")
@@ -77,7 +78,9 @@ export async function POST(request: Request) {
     const full = configurationInputSchema.safeParse({
       productId,
       font: parsed.configuration.font ?? "Outfit",
-      palette: parsed.configuration.palette ?? [{ hex: "#F5F5F0" }],
+      palette: parsed.configuration.palette ?? [
+        { hex: "#F5F5F0", filamentName: "White" },
+      ],
       size: parsed.configuration.size ?? {
         widthMm: 60,
         heightMm: 60,
@@ -94,7 +97,7 @@ export async function POST(request: Request) {
       text: parsed.configuration.text ?? "",
       notes: parsed.configuration.notes ?? "",
       discountCode: parsed.discountCode,
-      complexity: parsed.complexity,
+      complexity: false,
     });
 
     if (full.success) {
@@ -112,7 +115,6 @@ export async function POST(request: Request) {
           { status: 400 },
         );
       }
-      complexity = validated.complexity;
     }
   }
 

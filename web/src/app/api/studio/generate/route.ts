@@ -14,7 +14,7 @@ const bodySchema = z.object({
   prompt: z.string().min(3).max(2000),
   style: z.enum(STUDIO_STYLES),
   designId: z.string().uuid().optional().nullable(),
-  maxColors: z.number().int().min(1).max(8).optional(),
+  maxColors: z.number().int().min(1).max(4).optional(),
 });
 
 export async function POST(request: Request) {

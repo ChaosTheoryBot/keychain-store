@@ -347,6 +347,7 @@ def place_ring_boss(
     hole_diameter_mm: float,
     min_wall_mm: float,
     boss_extra_mm: float = 0.0,
+    x_bias: float = 0.0,
 ) -> tuple[Polygon, HoleSpec, Polygon]:
     """Add a printable ring tab at the top of the outline and return hole spec.
 
@@ -355,7 +356,7 @@ def place_ring_boss(
     unions the boss into the body.
 
     Boss outer diameter is at least ``hole_diameter_mm + 2 * min_wall_mm``
-    (e.g. 5 mm hole + 3 mm wall → ≥ 11 mm OD).
+    (e.g. 5 mm hole + 3 mm wall → ≥ 11 mm OD). ``x_bias`` (-1…+1) prefers left/right.
     """
     if body.is_empty or body.geom_type != "Polygon":
         raise SilhouetteError("cannot place ring boss on empty/non-polygon body")
@@ -389,7 +390,9 @@ def place_ring_boss(
     candidates = [c for c in coords if c[1] >= top_band] or coords
 
     cx_body = (body.bounds[0] + body.bounds[2]) / 2.0
-    candidates.sort(key=lambda c: (abs(c[0] - cx_body), -c[1]))
+    half_w = max((body.bounds[2] - body.bounds[0]) / 2.0, 1e-6)
+    prefer_x = cx_body + max(-1.0, min(1.0, x_bias)) * half_w * 0.45
+    candidates.sort(key=lambda c: (abs(c[0] - prefer_x), -c[1]))
 
     best: tuple[Polygon, HoleSpec, Polygon, float] | None = None
     centroid = body.centroid
@@ -412,7 +415,7 @@ def place_ring_boss(
                 merged = max(merged.geoms, key=lambda g: g.area)
             if not wall_ok(merged, hx, hy):
                 continue
-            score = hy - 0.15 * abs(hx - cx_body)
+            score = hy - 0.15 * abs(hx - prefer_x)
             hole_spec = HoleSpec(
                 x_mm=float(hx), y_mm=float(hy), diameter_mm=hole_diameter_mm
             )
@@ -568,6 +571,7 @@ def build_silhouette_from_mask(
     tolerances: Tolerances,
     auto_ring: bool = True,
     hole_override: HoleSpec | None = None,
+    ring_x_bias: float = 0.0,
 ) -> SilhouetteResult:
     """Full pipeline: mask → fitted subject → bordered body → ring boss.
 
@@ -612,6 +616,7 @@ def build_silhouette_from_mask(
                 body,
                 hole_diameter_mm=hole_diameter_mm,
                 min_wall_mm=tolerances.min_wall_mm,
+                x_bias=ring_x_bias,
             )
         elif hole_override is not None:
             hole = hole_override

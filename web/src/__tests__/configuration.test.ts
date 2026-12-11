@@ -12,8 +12,8 @@ function base(overrides: Partial<ConfigurationInput> = {}): ConfigurationInput {
   return {
     productId: DEFAULT_PRODUCT_ID,
     font: "Outfit",
-    palette: [{ hex: "#F5F5F0" }],
-    size: { widthMm: 40, heightMm: 40, thicknessMm: 3 },
+    palette: [{ hex: "#F5F5F0", filamentName: "White" }],
+    size: { widthMm: 40, heightMm: 40, thicknessMm: 4 },
     shape: "rounded_rect",
     holePlacement: "top_center",
     quantity: 1,
@@ -51,17 +51,30 @@ describe("configuration validation", () => {
     const result = validateConfiguration(
       base({
         palette: [
-          { hex: "#111111" },
-          { hex: "#222222" },
-          { hex: "#333333" },
-          { hex: "#444444" },
-          { hex: "#555555" },
+          { hex: "#1A1A1A", filamentName: "Black" },
+          { hex: "#F5F5F0", filamentName: "White" },
+          { hex: "#1B2A4A", filamentName: "Navy" },
+          { hex: "#2563EB", filamentName: "Blue" },
+          { hex: "#DC2626", filamentName: "Red" },
         ],
       }),
       FALLBACK_CONSTRAINTS,
     );
     expect(result.ok).toBe(false);
     expect(result.issues.some((i) => i.code === "too_many_colors")).toBe(true);
+  });
+
+  it("rejects colors outside the owner filament inventory", () => {
+    const result = validateConfiguration(
+      base({
+        palette: [{ hex: "#00FF00", filamentName: "Neon Green" }],
+      }),
+      FALLBACK_CONSTRAINTS,
+    );
+    expect(result.ok).toBe(false);
+    expect(
+      result.issues.some((i) => i.code === "filament_not_in_inventory"),
+    ).toBe(true);
   });
 
   it("requires HTTPS NFC URL when enabled", () => {
@@ -82,14 +95,20 @@ describe("configuration validation", () => {
     expect(result.issues.some((i) => i.code.startsWith("nfc_url"))).toBe(true);
   });
 
-  it("infers complexity from palette length", () => {
+  it("never adds multicolor complexity surcharge from palette length", () => {
     const result = validateConfiguration(
       base({
-        palette: [{ hex: "#111111" }, { hex: "#222222" }, { hex: "#333333" }],
+        palette: [
+          { hex: "#1A1A1A", filamentName: "Black" },
+          { hex: "#F5F5F0", filamentName: "White" },
+          { hex: "#DC2626", filamentName: "Red" },
+          { hex: "#2563EB", filamentName: "Blue" },
+        ],
+        size: { widthMm: 40, heightMm: 40, thicknessMm: 4 },
       }),
       FALLBACK_CONSTRAINTS,
     );
     expect(result.ok).toBe(true);
-    expect(result.complexity).toBe(true);
+    expect(result.complexity).toBe(false);
   });
 });

@@ -1,0 +1,47 @@
+import { describe, expect, it } from "vitest";
+import {
+  FILAMENT_INVENTORY,
+  findFilamentByHex,
+  isAllowedFilamentHex,
+  isAllowedFilamentName,
+} from "@/config/filament-inventory";
+import { DEFAULT_FILAMENT_INVENTORY } from "@/lib/studio/default-filaments";
+import { AMS_MAX_FILAMENT_COLORS } from "@/config/print-defaults";
+
+describe("owner filament inventory", () => {
+  it("lists exactly eight stocked colors", () => {
+    expect(FILAMENT_INVENTORY).toHaveLength(8);
+    expect(FILAMENT_INVENTORY.map((f) => f.name)).toEqual([
+      "Black",
+      "White",
+      "Navy",
+      "Blue",
+      "Red",
+      "Yellow",
+      "Purple",
+      "Gray",
+    ]);
+  });
+
+  it("exposes hex + name for preview and 3MF mapping", () => {
+    for (const sku of FILAMENT_INVENTORY) {
+      expect(sku.hex).toMatch(/^#[0-9A-F]{6}$/i);
+      expect(sku.name.length).toBeGreaterThan(0);
+      expect(findFilamentByHex(sku.hex)?.id).toBe(sku.id);
+      expect(isAllowedFilamentHex(sku.hex)).toBe(true);
+      expect(isAllowedFilamentName(sku.name)).toBe(true);
+    }
+  });
+
+  it("mirrors into the studio default inventory used for AI quantization", () => {
+    expect(DEFAULT_FILAMENT_INVENTORY).toHaveLength(8);
+    expect(DEFAULT_FILAMENT_INVENTORY.map((f) => f.colorName)).toEqual(
+      FILAMENT_INVENTORY.map((f) => f.name),
+    );
+  });
+
+  it("keeps AMS max at 4 distinct colors per keychain", () => {
+    expect(AMS_MAX_FILAMENT_COLORS).toBe(4);
+    expect(FILAMENT_INVENTORY.length).toBeGreaterThan(AMS_MAX_FILAMENT_COLORS);
+  });
+});
