@@ -314,7 +314,7 @@ def render_one(logo: Path, out_dir: Path) -> tuple[Path, list[dict]]:
         bounds_mm=model.bounds_mm,
     )
     # Top-down first so letterforms/logos read clearly; then ¾ and side.
-    view_top = _rasterize_meshes(render_model, size=420, elev_deg=88, azim_deg=-90)
+    view_top = _rasterize_meshes(render_model, size=420, elev_deg=89, azim_deg=0)
     view_a = _rasterize_meshes(render_model, size=420, elev_deg=32, azim_deg=-52)
     view_b = _rasterize_meshes(render_model, size=420, elev_deg=14, azim_deg=50)
     gap = 8
