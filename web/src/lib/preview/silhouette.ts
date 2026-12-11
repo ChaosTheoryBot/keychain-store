@@ -11,6 +11,7 @@ import { buildFilledSubjectMask } from "@/lib/image-pipeline/subject-mask";
 import {
   DEFAULT_CHORD_TOLERANCE_MM,
   densifyChordTolerance,
+  densifyMaxEdge,
   smoothContourFromMask,
   type Point2 as ContourPoint,
 } from "@/lib/preview/contour-smooth";
@@ -146,9 +147,13 @@ export function extractSilhouetteFromRgba(
 
   // Outward border via naive normal offset (approx), then re-densify in mm
   // so the extruded preview keeps ~0.035 mm chord budget after offset growth.
-  const bordered = densifyChordTolerance(
-    offsetRing(exterior, borderMm),
-    DEFAULT_CHORD_TOLERANCE_MM,
+  const bordered = densifyMaxEdge(
+    densifyChordTolerance(
+      offsetRing(exterior, borderMm),
+      DEFAULT_CHORD_TOLERANCE_MM,
+    ),
+    // ~0.8 mm max edge ⇒ circle sagitta ≪ 0.05 mm at keychain size
+    0.8,
   );
 
   let minX = Infinity;

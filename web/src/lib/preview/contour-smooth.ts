@@ -526,6 +526,63 @@ export function maxChordDeviationFromCircle(
   return maxDev;
 }
 
+/**
+ * Force max edge length (same units). Centroid-arc densify can leave long
+ * edges on non-circular badges (ring tabs); those become visible wall flats.
+ */
+export function densifyMaxEdge(points: Point2[], maxEdge: number): Point2[] {
+  if (points.length < 3 || maxEdge <= 0) return points;
+  let ring = points.slice();
+  if (
+    ring.length > 2 &&
+    Math.hypot(
+      ring[0]!.x - ring[ring.length - 1]!.x,
+      ring[0]!.y - ring[ring.length - 1]!.y,
+    ) < 1e-9
+  ) {
+    ring = ring.slice(0, -1);
+  }
+  const out: Point2[] = [];
+  const n = ring.length;
+  for (let i = 0; i < n; i++) {
+    const a = ring[i]!;
+    const b = ring[(i + 1) % n]!;
+    out.push(a);
+    const dist = Math.hypot(b.x - a.x, b.y - a.y);
+    if (dist <= maxEdge) continue;
+    const steps = Math.ceil(dist / maxEdge);
+    for (let s = 1; s < steps; s++) {
+      const t = s / steps;
+      out.push({ x: a.x + (b.x - a.x) * t, y: a.y + (b.y - a.y) * t });
+    }
+  }
+  return out;
+}
+
+/** 3×3 majority filter — reduces binary staircase before contouring. */
+export function majorityFilterMask(
+  mask: Uint8Array,
+  width: number,
+  height: number,
+): Uint8Array {
+  const out = new Uint8Array(mask.length);
+  for (let y = 0; y < height; y++) {
+    for (let x = 0; x < width; x++) {
+      let sum = 0;
+      for (let dy = -1; dy <= 1; dy++) {
+        for (let dx = -1; dx <= 1; dx++) {
+          const xx = x + dx;
+          const yy = y + dy;
+          if (xx < 0 || yy < 0 || xx >= width || yy >= height) continue;
+          sum += mask[yy * width + xx] ? 1 : 0;
+        }
+      }
+      out[y * width + x] = sum >= 5 ? 1 : 0;
+    }
+  }
+  return out;
+}
+
 /** Full pipeline: mask → smooth fine polyline in pixel space. */
 export function smoothContourFromMask(
   mask: Uint8Array,
@@ -533,17 +590,21 @@ export function smoothContourFromMask(
   height: number,
   chordTolPx: number,
 ): Point2[] | null {
-  // Radial subpixel (720) for outer silhouettes — avoids marching-squares
-  // staircases on round badges. Fall back to marching squares for odd masks.
+  const cleaned = majorityFilterMask(mask, width, height);
+  // Marching squares first — handles ring tabs / non-star-convex badges.
+  // Radial is a fallback for thin masks where MS fails.
   let ring =
-    radialSubpixelContour(mask, width, height, 720) ??
-    marchingSquaresContour(mask, width, height);
+    marchingSquaresContour(cleaned, width, height) ??
+    radialSubpixelContour(cleaned, width, height, 720);
   if (!ring || ring.length < 12) return null;
-  ring = chaikinSmooth(ring, 2, 0.25);
-  ring = gaussianRingSmooth(ring, 1, 0.25);
+  ring = chaikinSmooth(ring, 3, 0.2);
+  ring = gaussianRingSmooth(ring, 2, 0.2);
   const tol = Math.max(0.15, chordTolPx);
   // Thin Chaikin surplus with fine RDP (chord budget), then densify any gaps.
   ring = simplifyRdp(ring, tol);
   ring = densifyChordTolerance(ring, tol);
+  // Hard cap edge length so ExtrudeGeometry walls never show coarse flats.
+  // ~0.8 px (or ~0.8 mm after scale) keeps sagitta ≪ 0.05 mm without 4k verts.
+  ring = densifyMaxEdge(ring, Math.max(tol * 4, 0.8));
   return ring;
 }
