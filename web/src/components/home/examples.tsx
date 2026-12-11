@@ -3,16 +3,18 @@
  */
 const examples = [
   {
-    title: "Pet portrait → cartoon",
-    detail: "Photo simplified to bold shapes, 3–4 mapped filament colors.",
+    title: "Company logo → keychain",
+    detail:
+      "Uploaded mark restyled flat and bold, then auto-converted with silhouette, ring, and ≤4 filament colors.",
   },
   {
-    title: "Logo → raised mark",
-    detail: "Clean edges, limited palette, printable line thickness.",
+    title: "Prompted subject → charm",
+    detail:
+      "Describe any mascot, pet, or icon — we generate a clean silhouette, not a fixed default shape.",
   },
   {
-    title: "Text-only charm",
-    detail: "Custom lettering with supported fonts and hole placement.",
+    title: "Name text + colors",
+    detail: "Add short lettering and remap swatches from our 8 stocked filaments.",
   },
 ] as const;
 

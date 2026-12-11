@@ -21,7 +21,12 @@ describe("brand config", () => {
   });
 
   it("validates supported input modes", () => {
-    expect(isSupportedInputMode("AI text prompt")).toBe(true);
+    expect(isSupportedInputMode("Company logo upload (any brand mark)")).toBe(
+      true,
+    );
+    expect(
+      isSupportedInputMode("AI text prompt (any subject you describe)"),
+    ).toBe(true);
     expect(isSupportedInputMode("telepathy")).toBe(false);
   });
 

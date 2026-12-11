@@ -8,8 +8,9 @@ export function Capabilities() {
           Designed for manufacturing
         </h2>
         <p className="mt-3 max-w-2xl text-muted">
-          AI artwork is simplified for clean silhouettes, limited colors, and
-          printable geometry — never sent raw to the printer.
+          Any company logo or subject — uploaded or prompted — is restyled flat,
+          quantized to our filament palette (≤4 colors), and converted to a
+          printable silhouette. Never sent raw to the printer.
         </p>
 
         <div className="mt-12 grid gap-8 lg:grid-cols-2">

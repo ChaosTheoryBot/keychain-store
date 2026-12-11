@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import {
-  demoAppleSilhouette,
+  demoNeutralSilhouette,
   extractSilhouetteFromRgba,
 } from "@/lib/preview/silhouette";
 
@@ -45,9 +45,10 @@ describe("silhouette preview extraction", () => {
     expect(path!.hole.radiusMm).toBe(2.5);
   });
 
-  it("provides a demo apple silhouette for empty studio state", () => {
-    const demo = demoAppleSilhouette(60);
+  it("provides a neutral demo silhouette for empty studio state (not apple)", () => {
+    const demo = demoNeutralSilhouette(60);
     expect(demo.exterior.length).toBeGreaterThan(10);
     expect(demo.hole.radiusMm).toBe(2.5);
+    expect(demo.widthMm).toBe(60);
   });
 });

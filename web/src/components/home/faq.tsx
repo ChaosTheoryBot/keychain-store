@@ -1,7 +1,7 @@
 const faqs = [
   {
     q: "Do I need 3D printing experience?",
-    a: "No. You upload a photo or describe an idea; we handle simplification, geometry, and manufacturing.",
+    a: "No. Upload your company logo or describe what you want; we handle restyling, simplification, geometry, and manufacturing.",
   },
   {
     q: "How many colors can I use?",

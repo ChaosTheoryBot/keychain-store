@@ -7,7 +7,7 @@ import { KeychainMesh, type PreviewColor } from "@/components/preview/keychain-m
 import { studioConfig } from "@/config/studio";
 import { PRINT_DEFAULTS, AMS_MAX_FILAMENT_COLORS } from "@/config/print-defaults";
 import {
-  demoAppleSilhouette,
+  demoNeutralSilhouette,
   extractSilhouetteFromImageUrl,
   type SilhouettePath,
 } from "@/lib/preview/silhouette";
@@ -44,7 +44,7 @@ export function KeychainPreview({
 }: Props) {
   const [face, setFace] = useState<1 | -1>(1);
   const [silhouette, setSilhouette] = useState<SilhouettePath | null>(() =>
-    demoAppleSilhouette(widthMm),
+    demoNeutralSilhouette(widthMm),
   );
   const [silError, setSilError] = useState<string | null>(null);
 
@@ -62,7 +62,7 @@ export function KeychainPreview({
     async function run() {
       setSilError(null);
       if (!artworkUrl) {
-        setSilhouette(demoAppleSilhouette(clamped));
+        setSilhouette(demoNeutralSilhouette(clamped));
         return;
       }
       try {
@@ -79,12 +79,12 @@ export function KeychainPreview({
           setSilhouette(path);
         } else {
           setSilError("Could not read a clear subject outline from artwork.");
-          setSilhouette(demoAppleSilhouette(clamped));
+          setSilhouette(demoNeutralSilhouette(clamped));
         }
       } catch {
         if (!cancelled) {
           setSilError("Artwork silhouette unavailable — showing demo shape.");
-          setSilhouette(demoAppleSilhouette(clamped));
+          setSilhouette(demoNeutralSilhouette(clamped));
         }
       }
     }

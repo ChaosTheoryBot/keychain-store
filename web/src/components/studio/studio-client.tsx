@@ -214,11 +214,12 @@ export function StudioClient({ signedIn, userEmail }: Props) {
           Design your image
         </h1>
         <p className="mt-3 max-w-xl text-muted">
-          Describe an idea or upload a logo. Our AI creates a flat, bold,
-          few-color illustration. Iterate until you love the{" "}
-          <span className="font-medium text-charcoal">image</span> — then we
-          automatically convert it into a printable keychain (max{" "}
-          {AMS_MAX_FILAMENT_COLORS} AMS colors total).
+          Upload your company logo or describe what you want. Our AI creates a
+          flat, bold, few-color illustration of{" "}
+          <span className="font-medium text-charcoal">your</span> subject —
+          any brand mark, mascot, pet, or idea. Iterate until you love the
+          image, then we automatically convert it into a printable keychain
+          (max {AMS_MAX_FILAMENT_COLORS} AMS colors total).
         </p>
 
         {!signedIn ? (
@@ -262,10 +263,11 @@ export function StudioClient({ signedIn, userEmail }: Props) {
             onChange={(e) => setPrompt(e.target.value)}
             rows={3}
             className="mt-2 w-full rounded-xl border border-border bg-background-elevated px-3 py-2.5 text-sm outline-none ring-accent focus:ring-2"
-            placeholder="Describe your keychain idea…"
+            placeholder="Upload your company logo or describe what you want…"
           />
           <span className="mt-1 block text-xs text-soft-gray">
-            We wrap prompts for flat, bold, ≤{AMS_MAX_FILAMENT_COLORS}-color,
+            With a logo upload, we restyle that mark faithfully. Prompts are
+            wrapped for flat, bold, ≤{AMS_MAX_FILAMENT_COLORS}-color,
             clean-silhouette art that converts well.
           </span>
         </label>
@@ -291,7 +293,7 @@ export function StudioClient({ signedIn, userEmail }: Props) {
         </div>
 
         <label className="mt-5 block text-sm font-medium text-charcoal">
-          Upload logo or photo (optional — AI restyles it)
+          Upload company logo or artwork (optional)
           <input
             type="file"
             accept="image/png,image/jpeg,image/webp"
@@ -299,8 +301,11 @@ export function StudioClient({ signedIn, userEmail }: Props) {
             onChange={(e) => setFile(e.target.files?.[0] ?? null)}
           />
           <span className="mt-1 block text-xs text-soft-gray">
-            PNG, JPEG, or WebP · max {studioConfig.uploads.maxBytes / (1024 * 1024)}{" "}
-            MB · orientation auto-corrected
+            AI restyles your upload into flat printable art — same subject, not
+            a new one. Then approve runs background removal, ≤
+            {AMS_MAX_FILAMENT_COLORS} colors from our filament palette,
+            silhouette, ring, and name text. PNG, JPEG, or WebP · max{" "}
+            {studioConfig.uploads.maxBytes / (1024 * 1024)} MB
           </span>
         </label>
 

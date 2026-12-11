@@ -2,7 +2,7 @@ const steps = [
   {
     n: "1",
     title: "Create",
-    body: "Upload a photo or describe your idea.",
+    body: "Upload your company logo or describe what you want.",
   },
   {
     n: "2",
