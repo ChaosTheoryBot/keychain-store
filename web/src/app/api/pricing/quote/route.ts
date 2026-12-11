@@ -80,10 +80,10 @@ export async function POST(request: Request) {
       palette: parsed.configuration.palette ?? [{ hex: "#F5F5F0" }],
       size: parsed.configuration.size ?? {
         widthMm: 60,
-        heightMm: 40,
-        thicknessMm: 3,
+        heightMm: 60,
+        thicknessMm: 4,
       },
-      shape: parsed.configuration.shape ?? "rounded_rect",
+      shape: parsed.configuration.shape ?? "silhouette",
       holePlacement: parsed.configuration.holePlacement ?? "top_center",
       quantity: parsed.quantity,
       nfc: parsed.configuration.nfc ?? {
