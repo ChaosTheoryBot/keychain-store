@@ -14,8 +14,9 @@ function base(overrides: Partial<ConfigurationInput> = {}): ConfigurationInput {
     font: "Outfit",
     palette: [{ hex: "#F5F5F0", filamentName: "White" }],
     size: { widthMm: 40, heightMm: 40, thicknessMm: 4 },
-    shape: "rounded_rect",
-    holePlacement: "top_center",
+    shape: "shape",
+    holePlacement: "top",
+    cornerRoundness: 0.35,
     quantity: 1,
     nfc: { enabled: false, targetUrl: null, mountType: "none" },
     text: "",
@@ -32,13 +33,28 @@ describe("configuration validation", () => {
   it("accepts a supported configuration and snapshots it", () => {
     const result = validateConfiguration(base(), FALLBACK_CONSTRAINTS);
     expect(result.ok).toBe(true);
-    expect(result.snapshot.shape).toBe("rounded_rect");
+    expect(result.snapshot.shape).toBe("shape");
+    expect(result.snapshot.cornerRoundness).toBe(0.35);
     expect(result.snapshot.quantity).toBe(1);
   });
 
-  it("blocks unsupported hole placement for circle", () => {
+  it("accepts loop sides for shape/contour and persists corner roundness", () => {
     const result = validateConfiguration(
-      base({ shape: "circle", holePlacement: "top_left" }),
+      base({
+        shape: "shape",
+        holePlacement: "left",
+        cornerRoundness: 0.8,
+      }),
+      FALLBACK_CONSTRAINTS,
+    );
+    expect(result.ok).toBe(true);
+    expect(result.snapshot.holePlacement).toBe("left");
+    expect(result.snapshot.cornerRoundness).toBe(0.8);
+  });
+
+  it("blocks unsupported hole placement strings", () => {
+    const result = validateConfiguration(
+      base({ shape: "contour", holePlacement: "diagonal" }),
       FALLBACK_CONSTRAINTS,
     );
     expect(result.ok).toBe(false);

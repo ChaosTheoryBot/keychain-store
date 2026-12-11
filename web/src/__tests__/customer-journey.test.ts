@@ -148,7 +148,7 @@ describe("customer journey (mocked Stripe + OpenAI)", () => {
       expect(gen.generator).toBeInstanceOf(DevOnlyMockImageGenerator);
       const image = await gen.generator.generate({
         prompt: "cartoon golden retriever keychain",
-        style: "Cartoon",
+        style: "Clean logo",
         requestId: "journey-test-1",
       });
       expect(image.provider).toBe("dev_only_mock");

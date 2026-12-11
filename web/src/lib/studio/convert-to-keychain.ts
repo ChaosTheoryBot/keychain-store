@@ -44,8 +44,9 @@ export type KeychainConversion = {
     artworkHeightMm: number;
     borderMm: number;
     holeDiameterMm: number;
-    holePlacement: "top_center" | "top_left" | "top_right";
-    shape: "silhouette";
+    holePlacement: "top" | "left" | "right" | "bottom";
+    shape: "contour" | "shape";
+    cornerRoundness: number;
   };
   /** Snapshot stored on the design for configure + manufacturing. */
   snapshot: Record<string, unknown>;
@@ -79,12 +80,13 @@ export function convertApprovedImageToKeychain(
     ),
     borderMm: clampBorderMm(PRINT_DEFAULTS.borderMm),
     holeDiameterMm: clampHoleDiameterMm(PRINT_DEFAULTS.holeDiameterMm),
-    holePlacement: "top_center" as const,
-    shape: "silhouette" as const,
+    holePlacement: "top" as const,
+    shape: "contour" as const,
+    cornerRoundness: 0.35,
   };
 
   const snapshot = {
-    conversionVersion: 1,
+    conversionVersion: 2,
     convertedAt: new Date().toISOString(),
     maxColors: prepared.maxColors,
     backgroundRemoved: prepared.backgroundRemoved,
@@ -103,6 +105,7 @@ export function convertApprovedImageToKeychain(
     holeDiameterMm: print.holeDiameterMm,
     holePlacement: print.holePlacement,
     shape: print.shape,
+    cornerRoundness: print.cornerRoundness,
     warnings: prepared.warnings,
   };
 

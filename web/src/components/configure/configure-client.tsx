@@ -5,9 +5,11 @@ import Link from "next/link";
 import dynamic from "next/dynamic";
 import {
   DEFAULT_PRODUCT_ID,
+  DEFAULT_CORNER_ROUNDNESS,
   FONT_OPTIONS,
   HOLE_PLACEMENT_OPTIONS,
   NFC_MOUNT_OPTIONS,
+  SHAPE_OPTIONS,
   FALLBACK_CONSTRAINTS,
 } from "@/config/product";
 import {
@@ -90,15 +92,39 @@ export function ConfigureClient({
     size?: { widthMm: number; heightMm: number; thicknessMm: number };
     shape?: string;
     holePlacement?: string;
+    cornerRoundness?: number;
     quantity?: number;
     nfc?: { enabled?: boolean; targetUrl?: string | null; mountType?: string };
     notes?: string;
   };
 
+  const initialShape =
+    reorder.shape === "shape" ||
+    reorder.shape === "rounded_rect" ||
+    reorder.shape === "circle" ||
+    reorder.shape === "tag"
+      ? "shape"
+      : "contour";
+
   const [text, setText] = useState(reorder.text ?? "");
   const [font, setFont] = useState(reorder.font ?? "Outfit");
+  const [shape, setShape] = useState<"contour" | "shape">(initialShape);
+  const [cornerRoundness, setCornerRoundness] = useState(
+    typeof reorder.cornerRoundness === "number"
+      ? Math.min(1, Math.max(0, reorder.cornerRoundness))
+      : reorder.shape === "circle"
+        ? 1
+        : DEFAULT_CORNER_ROUNDNESS,
+  );
+  const normalizeHole = (raw: string | undefined): string => {
+    const key = (raw ?? "top").toLowerCase().replace(/[\s-]/g, "_");
+    if (key === "left" || key === "left_center") return "left";
+    if (key === "right" || key === "right_center") return "right";
+    if (key === "bottom" || key === "bottom_center") return "bottom";
+    return "top";
+  };
   const [holePlacement, setHolePlacement] = useState(
-    reorder.holePlacement ?? "top_center",
+    normalizeHole(reorder.holePlacement),
   );
   const [widthMm, setWidthMm] = useState(
     reorder.size?.widthMm ?? PRINT_DEFAULTS.widthMm,
@@ -135,18 +161,14 @@ export function ConfigureClient({
   const [checkoutBusy, setCheckoutBusy] = useState(false);
   const [artworkUrl, setArtworkUrl] = useState<string | null>(null);
 
-  const shape = "silhouette";
   const allowedHoles =
-    FALLBACK_CONSTRAINTS.allowed_hole_placements.silhouette ?? [
-      "top_center",
-      "top_left",
-      "top_right",
-    ];
-  const effectiveHolePlacement: "top_center" | "top_left" | "top_right" = (
+    FALLBACK_CONSTRAINTS.allowed_hole_placements[shape] ??
+    (["top", "left", "right", "bottom"] as const);
+  const effectiveHolePlacement = (
     allowedHoles as readonly string[]
   ).includes(holePlacement)
-    ? (holePlacement as "top_center" | "top_left" | "top_right")
-    : "top_center";
+    ? holePlacement
+    : "top";
 
   useEffect(() => {
     if (!designId || !signedIn) return;
@@ -196,6 +218,7 @@ export function ConfigureClient({
       size: { widthMm, heightMm, thicknessMm },
       shape,
       holePlacement: effectiveHolePlacement,
+      cornerRoundness,
       holeDiameterMm: PRINT_DEFAULTS.holeDiameterMm,
       borderMm: PRINT_DEFAULTS.borderMm,
       artworkHeightMm: PRINT_DEFAULTS.artworkHeightMm,
@@ -217,6 +240,8 @@ export function ConfigureClient({
       widthMm,
       heightMm,
       thicknessMm,
+      shape,
+      cornerRoundness,
       effectiveHolePlacement,
       quantity,
       nfcEnabled,
@@ -415,12 +440,54 @@ export function ConfigureClient({
         </label>
 
         <fieldset className="mt-6">
+          <legend className="text-sm font-medium text-charcoal">Shape</legend>
+          <p className="mt-1 text-xs text-soft-gray">
+            Contour die-cuts around your artwork. Shape uses a rounded plate
+            sized from the logo with a live corner slider.
+          </p>
+          <div className="mt-2 flex flex-wrap gap-2">
+            {SHAPE_OPTIONS.map((s) => (
+              <button
+                key={s.id}
+                type="button"
+                onClick={() => setShape(s.id)}
+                className={`rounded-full px-3 py-1.5 text-xs font-semibold transition ${
+                  shape === s.id
+                    ? "bg-accent text-white"
+                    : "border border-border bg-background-elevated text-charcoal"
+                }`}
+              >
+                {s.label}
+              </button>
+            ))}
+          </div>
+        </fieldset>
+
+        {shape === "shape" ? (
+          <label className="mt-6 block text-sm font-medium text-charcoal">
+            Corner roundness ({Math.round(cornerRoundness * 100)}%)
+            <input
+              type="range"
+              min={0}
+              max={100}
+              value={Math.round(cornerRoundness * 100)}
+              onChange={(e) => setCornerRoundness(Number(e.target.value) / 100)}
+              className="mt-2 w-full accent-[var(--accent)]"
+            />
+            <span className="text-xs text-soft-gray">
+              0 = square · 100 = pill (or circle when the plate is square).
+              Preview updates live without regenerating artwork.
+            </span>
+          </label>
+        ) : null}
+
+        <fieldset className="mt-6">
           <legend className="text-sm font-medium text-charcoal">
-            Ring position
+            Loop side
           </legend>
           <div className="mt-2 flex flex-wrap gap-2">
             {HOLE_PLACEMENT_OPTIONS.filter((h) =>
-              allowedHoles.includes(h.id),
+              (allowedHoles as readonly string[]).includes(h.id),
             ).map((h) => (
               <button
                 key={h.id}
@@ -526,9 +593,9 @@ export function ConfigureClient({
           thicknessMm={thicknessMm}
           holeDiameterMm={PRINT_DEFAULTS.holeDiameterMm}
           borderMm={PRINT_DEFAULTS.borderMm}
-          holePlacement={
-            effectiveHolePlacement as "top_center" | "top_left" | "top_right"
-          }
+          holePlacement={effectiveHolePlacement}
+          shape={shape}
+          cornerRoundness={cornerRoundness}
           artworkUrl={artworkUrl}
           nameText={text || undefined}
         />

@@ -1,0 +1,492 @@
+/**
+ * Preview plate geometry: rounded-rectangle Shape mode + integrated ring tab.
+ * The ring hole must always sit inside the exterior (boss overlaps the plate)
+ * so ExtrudeGeometry never produces a floating torus.
+ */
+
+export type Point2 = { x: number; y: number };
+
+export type LoopSide = "top" | "left" | "right" | "bottom";
+
+export type ShapeMode = "contour" | "shape";
+
+export type PlatePath = {
+  exterior: Point2[];
+  holes: Point2[][];
+  widthMm: number;
+  heightMm: number;
+  hole: { x: number; y: number; radiusMm: number };
+  cornerRadiusMm: number;
+  loopSide: LoopSide;
+  shapeMode: ShapeMode;
+  /** True when corner rounding may clip logo corners at current margin. */
+  artCornerClipWarning: boolean;
+  /** Safe half-extents for centered artwork (inside plate, clear of corners/ring). */
+  artSafeHalfW: number;
+  artSafeHalfH: number;
+};
+
+export const MIN_PRINTABLE_CORNER_RADIUS_MM = 0.4;
+export const DEFAULT_CORNER_ROUNDNESS = 0.35;
+export const DEFAULT_PLATE_MARGIN_MM = 3;
+
+/** Map legacy hole placements → loop side. */
+export function normalizeLoopSide(placement: string | undefined | null): LoopSide {
+  const key = (placement ?? "top").toLowerCase().replace(/[\s-]/g, "_");
+  if (key === "left" || key === "left_center" || key === "middle_left") return "left";
+  if (key === "right" || key === "right_center" || key === "middle_right") return "right";
+  if (key === "bottom" || key === "bottom_center" || key === "bottom_middle") {
+    return "bottom";
+  }
+  // top_center / top_left / top_right / top → top (corners still use top edge)
+  return "top";
+}
+
+export function normalizeShapeMode(shape: string | undefined | null): ShapeMode {
+  const key = (shape ?? "contour").toLowerCase().replace(/[\s-]/g, "_");
+  if (
+    key === "shape" ||
+    key === "rounded_rect" ||
+    key === "rounded_rectangle" ||
+    key === "rectangle" ||
+    key === "rect" ||
+    key === "circle" ||
+    key === "tag" ||
+    key === "square"
+  ) {
+    return "shape";
+  }
+  return "contour";
+}
+
+/** Roundness 0 → min printable (or sharp), 1 → half shorter side (pill / circle). */
+export function cornerRadiusFromRoundness(
+  widthMm: number,
+  heightMm: number,
+  roundness: number,
+  minRadiusMm = MIN_PRINTABLE_CORNER_RADIUS_MM,
+): number {
+  const t = Math.min(1, Math.max(0, roundness));
+  const maxR = Math.min(widthMm, heightMm) / 2;
+  const minR = Math.min(minRadiusMm, maxR);
+  // Allow visually sharp at 0: use 0 when roundness is exactly 0
+  if (t <= 1e-6) return 0;
+  return minR + t * (maxR - minR);
+}
+
+/** How far inward from a rounded corner the inscribed content must sit. */
+export function cornerInsetForArt(radiusMm: number): number {
+  if (radiusMm <= 0) return 0;
+  // Distance from corner of AABB to the rounded arc along the diagonal projection
+  return radiusMm * (1 - Math.SQRT1_2);
+}
+
+/**
+ * True arc rounded rectangle (tangent-continuous quarter-circles).
+ * Centered at origin; Y up. CCW winding.
+ */
+export function buildRoundedRectExterior(
+  widthMm: number,
+  heightMm: number,
+  radiusMm: number,
+  segmentsPerCorner = 16,
+): Point2[] {
+  const hw = widthMm / 2;
+  const hh = heightMm / 2;
+  const r = Math.min(Math.max(0, radiusMm), hw, hh);
+  const pts: Point2[] = [];
+  const segs = Math.max(4, Math.round(segmentsPerCorner));
+
+  const corners: Array<{ cx: number; cy: number; a0: number; a1: number }> = [
+    { cx: hw - r, cy: -hh + r, a0: -Math.PI / 2, a1: 0 }, // BR
+    { cx: hw - r, cy: hh - r, a0: 0, a1: Math.PI / 2 }, // TR
+    { cx: -hw + r, cy: hh - r, a0: Math.PI / 2, a1: Math.PI }, // TL
+    { cx: -hw + r, cy: -hh + r, a0: Math.PI, a1: (3 * Math.PI) / 2 }, // BL
+  ];
+
+  if (r < 1e-6) {
+    return [
+      { x: hw, y: -hh },
+      { x: hw, y: hh },
+      { x: -hw, y: hh },
+      { x: -hw, y: -hh },
+      { x: hw, y: -hh },
+    ];
+  }
+
+  for (const c of corners) {
+    for (let i = 0; i <= segs; i++) {
+      const t = i / segs;
+      const a = c.a0 + (c.a1 - c.a0) * t;
+      pts.push({ x: c.cx + r * Math.cos(a), y: c.cy + r * Math.sin(a) });
+    }
+  }
+  // Close
+  const first = pts[0]!;
+  pts.push({ x: first.x, y: first.y });
+  return pts;
+}
+
+/** Soft organic contour placeholder (squircle-ish blob) — not a logo subject. */
+export function buildContourPlaceholderExterior(sizeMm: number, n = 64): Point2[] {
+  const s = sizeMm / 2;
+  const exterior: Point2[] = [];
+  for (let i = 0; i < n; i++) {
+    const t = (i / n) * Math.PI * 2;
+    const sx = Math.abs(Math.cos(t));
+    const sy = Math.abs(Math.sin(t));
+    const r = s * (0.78 / Math.max(0.55, Math.pow(sx ** 4 + sy ** 4, 0.25)));
+    exterior.push({
+      x: r * Math.cos(t) * 0.9,
+      y: r * Math.sin(t) * 0.9,
+    });
+  }
+  const first = exterior[0]!;
+  exterior.push({ x: first.x, y: first.y });
+  return exterior;
+}
+
+function pointInPoly(pt: Point2, poly: Point2[]): boolean {
+  // Ray cast; poly may be closed
+  let inside = false;
+  const n = poly.length;
+  for (let i = 0, j = n - 1; i < n; j = i++) {
+    const pi = poly[i]!;
+    const pj = poly[j]!;
+    const intersect =
+      pi.y > pt.y !== pj.y > pt.y &&
+      pt.x <
+        ((pj.x - pi.x) * (pt.y - pi.y)) / (pj.y - pi.y + 1e-12) + pi.x;
+    if (intersect) inside = !inside;
+  }
+  return inside;
+}
+
+function distPoint(a: Point2, b: Point2): number {
+  return Math.hypot(a.x - b.x, a.y - b.y);
+}
+
+function boundsOf(pts: Point2[]): {
+  minX: number;
+  maxX: number;
+  minY: number;
+  maxY: number;
+} {
+  let minX = Infinity;
+  let maxX = -Infinity;
+  let minY = Infinity;
+  let maxY = -Infinity;
+  for (const p of pts) {
+    minX = Math.min(minX, p.x);
+    maxX = Math.max(maxX, p.x);
+    minY = Math.min(minY, p.y);
+    maxY = Math.max(maxY, p.y);
+  }
+  return { minX, maxX, minY, maxY };
+}
+
+function recenter(pts: Point2[]): { pts: Point2[]; widthMm: number; heightMm: number } {
+  const b = boundsOf(pts);
+  const ox = -(b.minX + b.maxX) / 2;
+  const oy = -(b.minY + b.maxY) / 2;
+  const shifted = pts.map((p) => ({ x: p.x + ox, y: p.y + oy }));
+  return {
+    pts: shifted,
+    widthMm: b.maxX - b.minX,
+    heightMm: b.maxY - b.minY,
+  };
+}
+
+/**
+ * Union body exterior with a circular boss and place the hole inside the boss.
+ * Hole center is always ≥ wallMm inside the merged exterior.
+ */
+export function attachIntegratedRing(
+  bodyExterior: Point2[],
+  loopSide: LoopSide,
+  holeDiameterMm: number,
+  wallMm: number,
+  bossSegments = 48,
+): {
+  exterior: Point2[];
+  hole: { x: number; y: number; radiusMm: number };
+  widthMm: number;
+  heightMm: number;
+} {
+  const holeR = holeDiameterMm / 2;
+  const bossR = holeR + wallMm + 0.25;
+  const body = bodyExterior[0] &&
+    distPoint(bodyExterior[0], bodyExterior[bodyExterior.length - 1]!) < 1e-6
+      ? bodyExterior.slice(0, -1)
+      : bodyExterior.slice();
+
+  const b = boundsOf(body);
+  const cx = (b.minX + b.maxX) / 2;
+  const cy = (b.minY + b.maxY) / 2;
+  // Protrude so ~55% of boss sits outside the AABB edge; still overlaps plate
+  const protrude = bossR * 0.55;
+
+  let hx = cx;
+  let hy = cy;
+  if (loopSide === "top") {
+    hx = cx;
+    hy = b.maxY + protrude;
+  } else if (loopSide === "bottom") {
+    hx = cx;
+    hy = b.minY - protrude;
+  } else if (loopSide === "left") {
+    hx = b.minX - protrude;
+    hy = cy;
+  } else {
+    hx = b.maxX + protrude;
+    hy = cy;
+  }
+
+  // Ensure hole is inside body∪boss: boss always contains hole by construction;
+  // verify wall to boss exterior = wallMm + 0.25 ≥ wallMm.
+  const hole = { x: hx, y: hy, radiusMm: holeR };
+
+  // Sample boss circle
+  const bossPts: Point2[] = [];
+  for (let i = 0; i < bossSegments; i++) {
+    const a = (i / bossSegments) * Math.PI * 2;
+    bossPts.push({ x: hx + bossR * Math.cos(a), y: hy + bossR * Math.sin(a) });
+  }
+
+  // Merge boundary: keep body points outside boss; keep boss points outside body;
+  // order by angle around combined centroid (star-ish — body+overlapping boss is OK).
+  const keptBody = body.filter((p) => distPoint(p, hole) >= bossR - 1e-3);
+  const keptBoss = bossPts.filter((p) => !pointInPoly(p, body));
+  const merged = keptBody.concat(keptBoss);
+  if (merged.length < 8) {
+    // Fallback: full boss + body (convex-ish hull by angle)
+    merged.length = 0;
+    merged.push(...body, ...bossPts);
+  }
+
+  const midX =
+    merged.reduce((s, p) => s + p.x, 0) / Math.max(merged.length, 1);
+  const midY =
+    merged.reduce((s, p) => s + p.y, 0) / Math.max(merged.length, 1);
+  merged.sort(
+    (a, b) => Math.atan2(a.y - midY, a.x - midX) - Math.atan2(b.y - midY, b.x - midX),
+  );
+  const first = merged[0]!;
+  const exterior = merged.concat([{ x: first.x, y: first.y }]);
+
+  // Verify hole is inside exterior; if not, push further out and rebuild once
+  if (!pointInPoly(hole, exterior)) {
+    if (loopSide === "top") hy = b.maxY + bossR * 0.75;
+    else if (loopSide === "bottom") hy = b.minY - bossR * 0.75;
+    else if (loopSide === "left") hx = b.minX - bossR * 0.75;
+    else hx = b.maxX + bossR * 0.75;
+    hole.x = hx;
+    hole.y = hy;
+    const boss2: Point2[] = [];
+    for (let i = 0; i < bossSegments; i++) {
+      const a = (i / bossSegments) * Math.PI * 2;
+      boss2.push({ x: hx + bossR * Math.cos(a), y: hy + bossR * Math.sin(a) });
+    }
+    const keptBody2 = body.filter((p) => distPoint(p, hole) >= bossR - 1e-3);
+    const keptBoss2 = boss2.filter((p) => !pointInPoly(p, body));
+    const m2 = keptBody2.concat(keptBoss2);
+    const mx = m2.reduce((s, p) => s + p.x, 0) / Math.max(m2.length, 1);
+    const my = m2.reduce((s, p) => s + p.y, 0) / Math.max(m2.length, 1);
+    m2.sort(
+      (a, b) => Math.atan2(a.y - my, a.x - mx) - Math.atan2(b.y - my, b.x - mx),
+    );
+    const f2 = m2[0]!;
+    const ext2 = m2.concat([{ x: f2.x, y: f2.y }]);
+    const recentered = recenter(ext2);
+    // Shift hole with recenter
+    const bb = boundsOf(ext2);
+    const ox = -(bb.minX + bb.maxX) / 2;
+    const oy = -(bb.minY + bb.maxY) / 2;
+    return {
+      exterior: recentered.pts,
+      hole: { x: hole.x + ox, y: hole.y + oy, radiusMm: holeR },
+      widthMm: recentered.widthMm,
+      heightMm: recentered.heightMm,
+    };
+  }
+
+  const recentered = recenter(exterior);
+  const bb = boundsOf(exterior);
+  const ox = -(bb.minX + bb.maxX) / 2;
+  const oy = -(bb.minY + bb.maxY) / 2;
+  return {
+    exterior: recentered.pts,
+    hole: { x: hole.x + ox, y: hole.y + oy, radiusMm: holeR },
+    widthMm: recentered.widthMm,
+    heightMm: recentered.heightMm,
+  };
+}
+
+/** Distance from hole center to exterior (min to edges). Approximate via samples. */
+export function minWallAroundHole(
+  exterior: Point2[],
+  hole: { x: number; y: number; radiusMm: number },
+): number {
+  let minD = Infinity;
+  for (let i = 0; i < exterior.length - 1; i++) {
+    const a = exterior[i]!;
+    const b = exterior[i + 1]!;
+    // Distance from point to segment
+    const dx = b.x - a.x;
+    const dy = b.y - a.y;
+    const len2 = dx * dx + dy * dy || 1;
+    let t = ((hole.x - a.x) * dx + (hole.y - a.y) * dy) / len2;
+    t = Math.max(0, Math.min(1, t));
+    const px = a.x + t * dx;
+    const py = a.y + t * dy;
+    minD = Math.min(minD, Math.hypot(hole.x - px, hole.y - py));
+  }
+  return minD - hole.radiusMm;
+}
+
+/**
+ * Build a Shape-mode plate (auto-sized rounded rect) with integrated ring.
+ * Roundness updates live — no artwork regeneration needed.
+ */
+export function buildShapePlate(opts: {
+  widthMm: number;
+  heightMm: number;
+  roundness: number;
+  loopSide: LoopSide | string;
+  holeDiameterMm?: number;
+  wallMm?: number;
+  /** Logo half-extents before margin (for clip warning). */
+  artHalfW?: number;
+  artHalfH?: number;
+  marginMm?: number;
+}): PlatePath {
+  const loopSide = normalizeLoopSide(
+    typeof opts.loopSide === "string" ? opts.loopSide : opts.loopSide,
+  );
+  const holeDiameterMm = opts.holeDiameterMm ?? 5;
+  const wallMm = opts.wallMm ?? 3;
+  const marginMm = opts.marginMm ?? DEFAULT_PLATE_MARGIN_MM;
+
+  let widthMm = Math.max(18, opts.widthMm);
+  let heightMm = Math.max(18, opts.heightMm);
+  const radius = cornerRadiusFromRoundness(widthMm, heightMm, opts.roundness);
+  const inset = cornerInsetForArt(radius);
+
+  // Auto-grow plate so artwork + margin stay inside rounded corners
+  const artHalfW = opts.artHalfW;
+  const artHalfH = opts.artHalfH;
+  let artCornerClipWarning = false;
+  if (artHalfW != null && artHalfH != null) {
+    const needW = artHalfW * 2 + marginMm * 2 + inset * 2;
+    const needH = artHalfH * 2 + marginMm * 2 + inset * 2;
+    if (needW > widthMm || needH > heightMm) {
+      widthMm = Math.max(widthMm, needW);
+      heightMm = Math.max(heightMm, needH);
+    }
+    // Warn if art corners would still sit past the rounded corner arc
+    const safeHalfW = widthMm / 2 - inset - marginMm * 0.25;
+    const safeHalfH = heightMm / 2 - inset - marginMm * 0.25;
+    if (artHalfW > safeHalfW || artHalfH > safeHalfH) {
+      artCornerClipWarning = true;
+    }
+  }
+
+  const body = buildRoundedRectExterior(widthMm, heightMm, radius);
+  const attached = attachIntegratedRing(body, loopSide, holeDiameterMm, wallMm);
+
+  const artSafeHalfW = attached.widthMm / 2 - inset - wallMm * 0.15;
+  const artSafeHalfH = attached.heightMm / 2 - inset - wallMm * 0.15;
+
+  return {
+    exterior: attached.exterior,
+    holes: [],
+    widthMm: attached.widthMm,
+    heightMm: attached.heightMm,
+    hole: attached.hole,
+    cornerRadiusMm: radius,
+    loopSide,
+    shapeMode: "shape",
+    artCornerClipWarning,
+    artSafeHalfW: Math.max(1, artSafeHalfW),
+    artSafeHalfH: Math.max(1, artSafeHalfH),
+  };
+}
+
+/**
+ * Empty-state / placeholder plate for Contour or Shape mode.
+ * Always includes an integrated ring tab — never a floating hole.
+ */
+export function buildEmptyStatePlate(opts: {
+  mode: ShapeMode;
+  /** For shape mode: 0 = square, 1 = circle (when box is square). */
+  roundness?: number;
+  loopSide?: LoopSide | string;
+  sizeMm?: number;
+  widthMm?: number;
+  heightMm?: number;
+  holeDiameterMm?: number;
+  wallMm?: number;
+}): PlatePath {
+  const sizeMm = opts.sizeMm ?? 48;
+  const widthMm = opts.widthMm ?? sizeMm;
+  const heightMm = opts.heightMm ?? sizeMm;
+  const loopSide = normalizeLoopSide(opts.loopSide ?? "top");
+  const holeDiameterMm = opts.holeDiameterMm ?? 5;
+  const wallMm = opts.wallMm ?? 3;
+  const roundness = opts.roundness ?? DEFAULT_CORNER_ROUNDNESS;
+
+  if (opts.mode === "shape") {
+    return buildShapePlate({
+      widthMm,
+      heightMm,
+      roundness,
+      loopSide,
+      holeDiameterMm,
+      wallMm,
+    });
+  }
+
+  // Contour placeholder: soft blob + integrated ring
+  const body = buildContourPlaceholderExterior(Math.min(widthMm, heightMm));
+  const attached = attachIntegratedRing(body, loopSide, holeDiameterMm, wallMm);
+  return {
+    exterior: attached.exterior,
+    holes: [],
+    widthMm: attached.widthMm,
+    heightMm: attached.heightMm,
+    hole: attached.hole,
+    cornerRadiusMm: 0,
+    loopSide,
+    shapeMode: "contour",
+    artCornerClipWarning: false,
+    artSafeHalfW: attached.widthMm * 0.35,
+    artSafeHalfH: attached.heightMm * 0.35,
+  };
+}
+
+/** Assert hole is contained in exterior with positive wall — for tests. */
+export function holeIsIntegrated(
+  plate: { exterior: Point2[]; hole: { x: number; y: number; radiusMm: number } },
+  minWallMm = 2.4,
+): { ok: boolean; wallMm: number; holeInside: boolean } {
+  const holeInside = pointInPoly(plate.hole, plate.exterior);
+  // Sample points on hole circumference — all must be inside exterior
+  let rimOk = true;
+  for (let i = 0; i < 24; i++) {
+    const a = (i / 24) * Math.PI * 2;
+    const p = {
+      x: plate.hole.x + plate.hole.radiusMm * Math.cos(a),
+      y: plate.hole.y + plate.hole.radiusMm * Math.sin(a),
+    };
+    if (!pointInPoly(p, plate.exterior)) {
+      rimOk = false;
+      break;
+    }
+  }
+  const wallMm = minWallAroundHole(plate.exterior, plate.hole);
+  return {
+    ok: holeInside && rimOk && wallMm >= minWallMm - 0.15,
+    wallMm,
+    holeInside: holeInside && rimOk,
+  };
+}

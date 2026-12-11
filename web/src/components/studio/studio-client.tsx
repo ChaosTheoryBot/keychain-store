@@ -2,7 +2,12 @@
 
 import { useCallback, useEffect, useState } from "react";
 import dynamic from "next/dynamic";
-import { STUDIO_STYLES, type StudioStyle, studioConfig } from "@/config/studio";
+import {
+  DEFAULT_STUDIO_STYLE,
+  STUDIO_STYLES,
+  type StudioStyle,
+  studioConfig,
+} from "@/config/studio";
 import { AMS_MAX_FILAMENT_COLORS } from "@/config/print-defaults";
 import { brand } from "@/config/brand";
 import {
@@ -67,7 +72,7 @@ export function StudioClient({ signedIn, userEmail }: Props) {
   // Empty by default — never prefill an example as the real value.
   const [prompt, setPrompt] = useState("");
   const [promptFocused, setPromptFocused] = useState(false);
-  const [style, setStyle] = useState<StudioStyle>("Cartoon");
+  const [style, setStyle] = useState<StudioStyle>(DEFAULT_STUDIO_STYLE);
   const [maxColors, setMaxColors] = useState<number>(AMS_MAX_FILAMENT_COLORS);
   const [amsCeiling, setAmsCeiling] = useState<number>(AMS_MAX_FILAMENT_COLORS);
   const [allowExtraFilaments, setAllowExtraFilaments] = useState(false);
@@ -308,6 +313,11 @@ export function StudioClient({ signedIn, userEmail }: Props) {
 
         <div className="mt-5">
           <p className="text-sm font-medium text-charcoal">Style</p>
+          <p className="mt-1 text-xs text-soft-gray">
+            Professional print presets for keychain production. Every option
+            stays flat, solid-color, and die-cut friendly. Want a cartoonier
+            look? Say so in your prompt — we honor that within print rules.
+          </p>
           <div className="mt-2 flex flex-wrap gap-2">
             {STUDIO_STYLES.map((s) => (
               <button

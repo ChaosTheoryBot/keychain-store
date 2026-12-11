@@ -52,7 +52,9 @@ describe("automatic image-to-keychain conversion", () => {
     expect(result.colors.length).toBeLessThanOrEqual(AMS_MAX_FILAMENT_COLORS);
     expect(result.maxColors).toBeLessThanOrEqual(AMS_MAX_FILAMENT_COLORS);
     expect(result.backgroundRemoved).toBe(true);
-    expect(result.print.shape).toBe("silhouette");
+    expect(result.print.shape).toBe("contour");
+    expect(result.print.holePlacement).toBe("top");
+    expect(result.print.cornerRoundness).toBe(0.35);
     expect(result.snapshot.maxColors).toBe(AMS_MAX_FILAMENT_COLORS);
     expect(result.png.byteLength).toBeGreaterThan(0);
     // Every mapped color must be an owner inventory filament.

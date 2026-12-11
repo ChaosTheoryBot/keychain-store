@@ -15,6 +15,11 @@ import {
   smoothContourFromMask,
   type Point2 as ContourPoint,
 } from "@/lib/preview/contour-smooth";
+import {
+  attachIntegratedRing,
+  buildEmptyStatePlate,
+  normalizeLoopSide,
+} from "@/lib/preview/plate-geometry";
 
 export type Point2 = ContourPoint;
 
@@ -105,7 +110,15 @@ function toCenteredMm(
 /**
  * Extract a printable silhouette path from an ImageData / RGBA buffer.
  */
-export type HolePlacement = "top_center" | "top_left" | "top_right";
+export type HolePlacement =
+  | "top"
+  | "left"
+  | "right"
+  | "bottom"
+  | "top_center"
+  | "top_left"
+  | "top_right"
+  | "bottom_center";
 
 export function extractSilhouetteFromRgba(
   rgba: Uint8ClampedArray | Uint8Array,
@@ -116,7 +129,7 @@ export function extractSilhouetteFromRgba(
   holeDiameterMm = 5,
   borderMm = 3,
   ringWallMm = 3,
-  holePlacement: HolePlacement = "top_center",
+  holePlacement: HolePlacement = "top",
 ): SilhouettePath | null {
   // Light opaque backgrounds (AI gray) must be stripped before alpha-only mask.
   const bytes = new Uint8Array(rgba);
@@ -174,31 +187,20 @@ export function extractSilhouetteFromRgba(
   const body = shift(bordered);
   const bodyHoles = holes.map(shift);
 
-  // Ring hole near top; wall ≥ ringWallMm; optional left/right bias
-  const holeR = holeDiameterMm / 2;
-  const wall = ringWallMm;
-  const topY = Math.max(...body.map((p) => p.y));
-  const halfW = w / 2;
-  const xBias =
-    holePlacement === "top_left"
-      ? -halfW * 0.28
-      : holePlacement === "top_right"
-        ? halfW * 0.28
-        : 0;
-  const hole = {
-    x: xBias,
-    y: topY - wall - holeR * 0.2,
-    radiusMm: holeR,
-  };
-  // Nudge hole upward into a boss feel — keep inside top band
-  hole.y = Math.min(hole.y, topY - wall * 0.5);
+  // Integrated ring tab on the chosen loop side (never a floating hole).
+  const attached = attachIntegratedRing(
+    body,
+    normalizeLoopSide(holePlacement),
+    holeDiameterMm,
+    ringWallMm,
+  );
 
   return {
-    exterior: body,
+    exterior: attached.exterior,
     holes: bodyHoles,
-    widthMm: w,
-    heightMm: h,
-    hole,
+    widthMm: attached.widthMm,
+    heightMm: attached.heightMm,
+    hole: attached.hole,
   };
 }
 
@@ -241,7 +243,7 @@ export async function extractSilhouetteFromImageUrl(
   targetHeightMm: number,
   holeDiameterMm = 5,
   borderMm = 3,
-  holePlacement: HolePlacement = "top_center",
+  holePlacement: HolePlacement = "top",
   ringWallMm = 3,
 ): Promise<SilhouettePath | null> {
   const img = await loadImage(url);
@@ -282,30 +284,32 @@ function loadImage(url: string): Promise<HTMLImageElement> {
 }
 
 /**
- * Neutral rounded-tag silhouette for empty studio/configure previews.
+ * Neutral empty-state silhouette for studio/configure previews.
+ * Integrated ring tab is always attached — never a floating hole.
  * Not a product subject — real shapes come from the customer's logo or artwork.
- * (Apple/heart/star fixtures stay in manufacturing tests only.)
  */
-export function demoNeutralSilhouette(sizeMm: number): SilhouettePath {
-  const s = sizeMm / 2;
-  const exterior: Point2[] = [];
-  // Soft rounded rectangle / tag — subject-agnostic placeholder.
-  for (let i = 0; i < 48; i++) {
-    const t = (i / 48) * Math.PI * 2;
-    const sx = Math.abs(Math.cos(t));
-    const sy = Math.abs(Math.sin(t));
-    const r = s * (0.72 / Math.max(0.55, Math.pow(sx ** 4 + sy ** 4, 0.25)));
-    exterior.push({
-      x: r * Math.cos(t) * 0.92,
-      y: r * Math.sin(t) * 0.92,
-    });
-  }
+export function demoNeutralSilhouette(
+  sizeMm: number,
+  opts?: {
+    mode?: "contour" | "shape";
+    roundness?: number;
+    loopSide?: string;
+  },
+): SilhouettePath {
+  const plate = buildEmptyStatePlate({
+    mode: opts?.mode ?? "contour",
+    roundness: opts?.roundness ?? 0.35,
+    loopSide: opts?.loopSide ?? "top",
+    sizeMm,
+    holeDiameterMm: 5,
+    wallMm: 3,
+  });
   return {
-    exterior,
-    holes: [],
-    widthMm: sizeMm,
-    heightMm: sizeMm,
-    hole: { x: 0, y: s * 0.88, radiusMm: 2.5 },
+    exterior: plate.exterior,
+    holes: plate.holes,
+    widthMm: plate.widthMm,
+    heightMm: plate.heightMm,
+    hole: plate.hole,
   };
 }
 
