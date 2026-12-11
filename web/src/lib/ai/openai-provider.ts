@@ -6,22 +6,37 @@ import type {
 } from "@/lib/ai/types";
 import { wrapManufacturablePrompt } from "@/lib/ai/prompt-wrap";
 import { studioConfig } from "@/config/studio";
+import {
+  isModelMissingError,
+  noImageModelAvailableMessage,
+  profileForImageModel,
+  resolveImageModelCandidates,
+  type ImageModelProfile,
+} from "@/lib/ai/openai-image-models";
 
 type ImagePayload = {
-  data?: Array<{ b64_json?: string | null; revised_prompt?: string | null }>;
+  data?: Array<{
+    b64_json?: string | null;
+    url?: string | null;
+    revised_prompt?: string | null;
+  }>;
 };
 
 export class OpenAIImageGenerator implements ImageGenerator {
   readonly id = "openai" as const;
   private readonly client: OpenAI;
-  private readonly model: string;
+  private readonly apiKey: string;
+  private readonly preferredModel: string | null;
+  /** Last model that successfully generated (for diagnostics; never a secret). */
+  lastUsedModel: string | null = null;
 
-  constructor(apiKey: string, model = "gpt-image-1") {
+  constructor(apiKey: string, preferredModel?: string | null) {
     if (!apiKey) {
       throw new Error("OpenAIImageGenerator requires a non-empty API key.");
     }
+    this.apiKey = apiKey;
     this.client = new OpenAI({ apiKey });
-    this.model = model;
+    this.preferredModel = preferredModel?.trim() || null;
   }
 
   async generate(
@@ -33,84 +48,171 @@ export class OpenAIImageGenerator implements ImageGenerator {
       hasSourceImage: Boolean(request.sourceImage),
       maxColors: request.maxColors,
     });
+    const wantsEdit = Boolean(request.sourceImage);
+    const candidates = await resolveImageModelCandidates(
+      this.client,
+      this.apiKey,
+      this.preferredModel,
+    );
 
+    const tried: string[] = [];
     let lastError: unknown;
-    const maxAttempts = studioConfig.limits.maxProviderRetries + 1;
 
-    for (let attempt = 1; attempt <= maxAttempts; attempt++) {
-      try {
-        if (request.sourceImage) {
-          return await this.edit(fullPrompt, request.sourceImage);
-        }
-        return await this.create(fullPrompt);
-      } catch (err) {
-        lastError = err;
-        if (attempt < maxAttempts && isRetryable(err)) {
-          await sleep(250 * attempt);
-          continue;
-        }
-        break;
+    for (const model of candidates) {
+      const profile = profileForImageModel(model);
+      if (wantsEdit && !profile.supportsEdit) {
+        // Skip DALL·E 3 for photo-edit; try next model.
+        continue;
       }
+
+      tried.push(model);
+      const maxAttempts = studioConfig.limits.maxProviderRetries + 1;
+
+      for (let attempt = 1; attempt <= maxAttempts; attempt++) {
+        try {
+          const result = wantsEdit
+            ? await this.edit(fullPrompt, request.sourceImage!, profile)
+            : await this.create(fullPrompt, profile);
+          this.lastUsedModel = profile.id;
+          return result;
+        } catch (err) {
+          lastError = err;
+          if (isModelMissingError(err)) {
+            // Try next model in the chain.
+            break;
+          }
+          if (attempt < maxAttempts && isRetryable(err)) {
+            await sleep(250 * attempt);
+            continue;
+          }
+          // Non-retryable, non-missing — stop the chain.
+          throw err instanceof Error
+            ? err
+            : new Error("OpenAI image generation failed");
+        }
+      }
+    }
+
+    if (wantsEdit && tried.length === 0) {
+      // Only edit-incapable models were candidates — fall back to generate-only.
+      for (const model of candidates) {
+        const profile = profileForImageModel(model);
+        tried.push(model);
+        try {
+          const result = await this.create(
+            `${fullPrompt}\n\n(Photo edit unavailable on this model; generate a manufacturable keychain from the description.)`,
+            profile,
+          );
+          this.lastUsedModel = profile.id;
+          return result;
+        } catch (err) {
+          lastError = err;
+          if (isModelMissingError(err)) continue;
+          throw err instanceof Error
+            ? err
+            : new Error("OpenAI image generation failed");
+        }
+      }
+    }
+
+    if (!lastError || isModelMissingError(lastError)) {
+      throw new Error(
+        noImageModelAvailableMessage(tried.length ? tried : candidates),
+      );
     }
 
     throw lastError instanceof Error
       ? lastError
-      : new Error("OpenAI image generation failed");
+      : new Error(noImageModelAvailableMessage(tried));
   }
 
-  private async create(prompt: string): Promise<ImageGenerationResult> {
-    const result = (await this.client.images.generate({
-      model: this.model,
+  private async create(
+    prompt: string,
+    profile: ImageModelProfile,
+  ): Promise<ImageGenerationResult> {
+    const body: Record<string, unknown> = {
+      model: profile.id,
       prompt,
-      size: "1024x1024",
-    })) as ImagePayload;
-
-    const first = result.data?.[0];
-    const b64 = first?.b64_json;
-    if (!b64) {
-      throw new Error("OpenAI returned no image data");
+      size: profile.size,
+      n: 1,
+    };
+    if (profile.needsResponseFormat) {
+      body.response_format = "b64_json";
+    }
+    // Opaque background for manufacturable prints; skip on DALL·E 3.
+    if (profile.supportsTransparent) {
+      body.background = "opaque";
     }
 
-    return {
-      bytes: Uint8Array.from(Buffer.from(b64, "base64")),
-      mimeType: "image/png",
-      model: this.model,
-      provider: "openai",
-      revisedPrompt: first.revised_prompt ?? undefined,
-      estimatedCostCents: studioConfig.limits.estimatedCostCentsPerGeneration,
-    };
+    const result = (await this.client.images.generate(
+      body as Parameters<OpenAI["images"]["generate"]>[0],
+    )) as ImagePayload;
+
+    return this.toResult(result, profile.id);
   }
 
   private async edit(
     prompt: string,
     source: { bytes: Uint8Array; mimeType: string },
+    profile: ImageModelProfile,
   ): Promise<ImageGenerationResult> {
     const file = new File([Buffer.from(source.bytes)], "source.png", {
       type: source.mimeType || "image/png",
     });
 
-    const result = (await this.client.images.edit({
-      model: this.model,
+    const body: Record<string, unknown> = {
+      model: profile.id,
       image: file,
       prompt,
-      size: "1024x1024",
-    })) as ImagePayload;
+      size: profile.size,
+      n: 1,
+    };
+    if (profile.needsResponseFormat) {
+      body.response_format = "b64_json";
+    }
 
+    const result = (await this.client.images.edit(
+      body as Parameters<OpenAI["images"]["edit"]>[0],
+    )) as ImagePayload;
+
+    return this.toResult(result, profile.id);
+  }
+
+  private async toResult(
+    result: ImagePayload,
+    model: string,
+  ): Promise<ImageGenerationResult> {
     const first = result.data?.[0];
-    const b64 = first?.b64_json;
-    if (!b64) {
-      throw new Error("OpenAI edit returned no image data");
+    if (!first) {
+      throw new Error("OpenAI returned no image data");
+    }
+
+    let bytes: Uint8Array;
+    if (first.b64_json) {
+      bytes = Uint8Array.from(Buffer.from(first.b64_json, "base64"));
+    } else if (first.url) {
+      bytes = await fetchImageBytes(first.url);
+    } else {
+      throw new Error("OpenAI returned neither b64_json nor url image data");
     }
 
     return {
-      bytes: Uint8Array.from(Buffer.from(b64, "base64")),
+      bytes,
       mimeType: "image/png",
-      model: this.model,
+      model,
       provider: "openai",
       revisedPrompt: first.revised_prompt ?? undefined,
       estimatedCostCents: studioConfig.limits.estimatedCostCentsPerGeneration,
     };
   }
+}
+
+async function fetchImageBytes(url: string): Promise<Uint8Array> {
+  const res = await fetch(url);
+  if (!res.ok) {
+    throw new Error(`Failed to download OpenAI image URL (${res.status})`);
+  }
+  return new Uint8Array(await res.arrayBuffer());
 }
 
 function isRetryable(err: unknown): boolean {

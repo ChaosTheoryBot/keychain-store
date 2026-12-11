@@ -29,7 +29,8 @@ export function resolveImageGenerator(): ImageGeneratorResolution {
   const apiKey = getOpenAIApiKey();
 
   if (apiKey) {
-    return { ok: true, generator: new OpenAIImageGenerator(apiKey) };
+    const preferred = process.env.OPENAI_IMAGE_MODEL?.trim() || null;
+    return { ok: true, generator: new OpenAIImageGenerator(apiKey, preferred) };
   }
 
   if (process.env.NODE_ENV === "production") {
