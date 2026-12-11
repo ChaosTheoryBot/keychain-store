@@ -75,8 +75,8 @@ def extract_silhouette_polygon(
     width_mm: float,
     height_mm: float,
     *,
-    simplify_mm: float = 0.12,
-    smooth_mm: float = 0.25,
+    simplify_mm: float = 0.04,
+    smooth_mm: float = 0.12,
     min_hole_area_mm2: float = 2.0,
     min_component_area_ratio: float = 0.08,
 ) -> tuple[Polygon, list[str]]:
@@ -589,7 +589,7 @@ def build_silhouette_from_mask(
         mask,
         width_mm=target_width_mm,
         height_mm=target_height_mm,
-        simplify_mm=0.12,
+        simplify_mm=0.04,
         smooth_mm=0.28,
     )
     holes_preserved = len(subject0.interiors)

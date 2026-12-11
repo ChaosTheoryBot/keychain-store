@@ -253,7 +253,7 @@ def text_polygons(spec: TextSpec, clip: Polygon | None = None) -> list[Polygon]:
     mask = np.array(img) > 128
     width_mm = tw / scale
     height_mm = th / scale
-    polys = masks_to_polygons(mask, width_mm, height_mm, simplify_mm=0.08)
+    polys = masks_to_polygons(mask, width_mm, height_mm, simplify_mm=0.035)
     shifted = []
     for p in polys:
         p2 = translate(p, xoff=spec.x_mm, yoff=spec.y_mm)
@@ -373,7 +373,7 @@ def generate_model(
         cy = (miny + maxy) / 2.0
 
         for i, layer in enumerate(artwork.layers):
-            polys = masks_to_polygons(layer.mask, w_mm, h_mm, simplify_mm=0.06)
+            polys = masks_to_polygons(layer.mask, w_mm, h_mm, simplify_mm=0.035)
             if not polys:
                 continue
             shifted = [translate(p, xoff=cx, yoff=cy) for p in polys]

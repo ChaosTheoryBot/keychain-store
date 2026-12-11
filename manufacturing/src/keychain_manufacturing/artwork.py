@@ -326,14 +326,18 @@ def masks_to_polygons(
     mask: np.ndarray,
     width_mm: float,
     height_mm: float,
-    simplify_mm: float = 0.05,
+    simplify_mm: float = 0.035,
 ) -> list:
-    """Convert a boolean mask to Shapely polygons in mm, centered at origin."""
+    """Convert a boolean mask to Shapely polygons in mm, centered at origin.
+
+    Uses full contours (CHAIN_APPROX_NONE) then a fine simplify (~0.02–0.05 mm)
+    so curved logos stay smooth instead of coarse polygons.
+    """
     from shapely.geometry import Polygon
     from shapely.ops import unary_union
 
     u8 = mask.astype(np.uint8) * 255
-    contours, hierarchy = cv2.findContours(u8, cv2.RETR_CCOMP, cv2.CHAIN_APPROX_SIMPLE)
+    contours, hierarchy = cv2.findContours(u8, cv2.RETR_CCOMP, cv2.CHAIN_APPROX_NONE)
     if not contours:
         return []
 

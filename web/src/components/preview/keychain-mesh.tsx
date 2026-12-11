@@ -23,7 +23,24 @@ type Props = {
   nameText?: string;
   /** Manufacturable artwork (transparent PNG) mapped onto the front face. */
   artworkUrl?: string | null;
+  /**
+   * Relief raise height in mm (Flat=0, Embossed≈0.6, Deep≈1.0).
+   * Preview-only; does not trigger AI regeneration.
+   */
+  artworkHeightMm?: number;
 };
+
+/** Bevel fraction of body thickness — must match ExtrudeGeometry options below. */
+export const BODY_BEVEL_THICKNESS_FRAC = 0.06;
+
+/**
+ * Z of the front face after ExtrudeGeometry({depth:t, bevelThickness}) + center().
+ * Artwork must sit strictly in front of this or depth-testing hides multicolor text.
+ */
+export function frontFaceZ(thicknessScene: number): number {
+  const bevel = thicknessScene * BODY_BEVEL_THICKNESS_FRAC;
+  return thicknessScene / 2 + bevel;
+}
 
 /**
  * Subject-shaped keychain preview matching manufacturing silhouette body.
@@ -39,11 +56,18 @@ export function KeychainMesh({
   silhouette,
   nameText,
   artworkUrl,
+  artworkHeightMm = 0.6,
 }: Props) {
   const scale = 0.01; // mm → scene units
   const w = widthMm * scale;
   const h = heightMm * scale;
   const t = thicknessMm * scale;
+  const bevel = t * BODY_BEVEL_THICKNESS_FRAC;
+  const raise = Math.max(0, artworkHeightMm) * scale;
+  // Thin color film when flat so AMS layers stay visible in the preview
+  const artDepth = raise > 1e-6 ? raise : Math.max(0.0008, 0.08 * scale);
+  // Extra epsilon so artwork never sits inside the beveled front face.
+  const artZ = frontFaceZ(t) + artDepth / 2 + 0.004;
 
   const shape = useMemo(() => {
     const s = new THREE.Shape();
@@ -76,14 +100,40 @@ export function KeychainMesh({
     const geo = new THREE.ExtrudeGeometry(shape, {
       depth: t,
       bevelEnabled: true,
-      bevelThickness: t * 0.06,
+      bevelThickness: bevel,
       bevelSize: Math.min(w, h) * 0.015,
-      bevelSegments: 2,
-      curveSegments: 16,
+      // More bevel segments + curve segments → smoother rim highlights
+      bevelSegments: 4,
+      curveSegments: 64,
+      steps: 1,
     });
     geo.center();
+    // Ensure smooth shading on the extruded walls (avoids faceted look)
+    geo.computeVertexNormals();
     return geo;
-  }, [shape, t, w, h]);
+  }, [shape, t, w, h, bevel]);
+
+  /**
+   * Artwork as a thin front plane (not ExtrudeGeometry).
+   * Extrude + UV mapping was failing to show multicolor lettering in WebGL
+   * (preview looked like a solid base-color body). A plane with the PNG
+   * (transparent outside the subject) sits just in front of the beveled face.
+   */
+  const artPlaneSize = useMemo(() => {
+    let minX = Infinity;
+    let maxX = -Infinity;
+    let minY = Infinity;
+    let maxY = -Infinity;
+    for (const p of silhouette.exterior) {
+      minX = Math.min(minX, p.x);
+      maxX = Math.max(maxX, p.x);
+      minY = Math.min(minY, p.y);
+      maxY = Math.max(maxY, p.y);
+    }
+    const pw = Math.max(1, maxX - minX) * scale;
+    const ph = Math.max(1, maxY - minY) * scale;
+    return { pw, ph };
+  }, [silhouette, scale]);
 
   const baseColor = colors[0]?.hex ?? "#F5F5F0";
   const textColor = colors[2]?.hex ?? colors[1]?.hex ?? "#1A1A1A";
@@ -95,47 +145,115 @@ export function KeychainMesh({
       return;
     }
     let cancelled = false;
-    const loader = new THREE.TextureLoader();
-    loader.setCrossOrigin("anonymous");
-    loader.load(
-      artworkUrl,
-      (tex) => {
-        if (cancelled) {
-          tex.dispose();
-          return;
+    let objectUrl: string | null = null;
+    let texToDispose: THREE.Texture | null = null;
+
+    function applyTex(tex: THREE.Texture) {
+      if (cancelled) {
+        tex.dispose();
+        return;
+      }
+      tex.colorSpace = THREE.SRGBColorSpace;
+      // ExtrudeGeometry front-cap UVs are Y-up from the shape; keep PNG top at top.
+      tex.flipY = true;
+      tex.generateMipmaps = true;
+      tex.minFilter = THREE.LinearMipmapLinearFilter;
+      tex.magFilter = THREE.LinearFilter;
+      tex.needsUpdate = true;
+      texToDispose = tex;
+      setArtTexture(tex);
+    }
+
+    async function loadViaBlob(url: string) {
+      const res = await fetch(url, { mode: "cors", credentials: "omit" });
+      if (!res.ok) throw new Error(`artwork fetch ${res.status}`);
+      const blob = await res.blob();
+      objectUrl = URL.createObjectURL(blob);
+      return loadViaImage(objectUrl);
+    }
+
+    function loadViaImage(url: string): Promise<void> {
+      return new Promise((resolve, reject) => {
+        const img = new Image();
+        img.crossOrigin = "anonymous";
+        img.onload = () => {
+          try {
+            // Canvas round-trip → CanvasTexture: works for data:/blob:/same-origin
+            // and avoids WebGL TextureLoader failures on some signed CDN URLs.
+            const canvas = document.createElement("canvas");
+            canvas.width = img.naturalWidth || img.width;
+            canvas.height = img.naturalHeight || img.height;
+            const ctx = canvas.getContext("2d");
+            if (!ctx) {
+              reject(new Error("no 2d context"));
+              return;
+            }
+            ctx.clearRect(0, 0, canvas.width, canvas.height);
+            ctx.drawImage(img, 0, 0);
+            const tex = new THREE.CanvasTexture(canvas);
+            applyTex(tex);
+            resolve();
+          } catch (e) {
+            reject(e);
+          }
+        };
+        img.onerror = () => reject(new Error("image decode failed"));
+        img.src = url;
+      });
+    }
+
+    async function load() {
+      try {
+        await loadViaBlob(artworkUrl!);
+      } catch {
+        try {
+          await loadViaImage(artworkUrl!);
+        } catch {
+          if (!cancelled) setArtTexture(null);
         }
-        tex.colorSpace = THREE.SRGBColorSpace;
-        tex.needsUpdate = true;
-        setArtTexture(tex);
-      },
-      undefined,
-      () => {
-        if (!cancelled) setArtTexture(null);
-      },
-    );
+      }
+    }
+
+    void load();
     return () => {
       cancelled = true;
+      if (objectUrl) URL.revokeObjectURL(objectUrl);
+      if (texToDispose) texToDispose.dispose();
     };
   }, [artworkUrl]);
-
-  const faceW = (silhouette.widthMm || widthMm) * scale * 0.92;
-  const faceH = (silhouette.heightMm || heightMm) * scale * 0.92;
 
   return (
     <group rotation={[face === -1 ? Math.PI : 0, 0, 0]}>
       <mesh geometry={geometry} castShadow receiveShadow>
         <meshStandardMaterial color={baseColor} roughness={0.55} metalness={0.05} />
       </mesh>
-      {/* Real artwork layers as a textured plane — never an opaque accent box. */}
+      {/*
+        Multicolor artwork MUST sit in front of the beveled body front face.
+        Previously z≈t/2 sat inside the bevel → depth test hid white lettering
+        and the preview looked like a solid base-color extrusion.
+      */}
       {artTexture ? (
-        <mesh position={[0, 0, t / 2 + 0.0015]} castShadow>
-          <planeGeometry args={[faceW, faceH]} />
-          <meshStandardMaterial
+        <mesh
+          position={[0, 0, artZ]}
+          castShadow
+          renderOrder={2}
+        >
+          <planeGeometry args={[artPlaneSize.pw, artPlaneSize.ph]} />
+          {/*
+            Unlit plane so white lettering stays bright. alphaTest cuts clear
+            PNG pixels; plane sits just in front of bevel frontFaceZ.
+          */}
+          <meshBasicMaterial
             map={artTexture}
             transparent
-            roughness={0.45}
-            metalness={0.02}
+            alphaTest={0.05}
             depthWrite={false}
+            depthTest
+            side={THREE.DoubleSide}
+            toneMapped={false}
+            polygonOffset
+            polygonOffsetFactor={-4}
+            polygonOffsetUnits={-4}
           />
         </mesh>
       ) : null}
@@ -144,7 +262,7 @@ export function KeychainMesh({
           text={nameText.trim().slice(0, 16)}
           color={textColor}
           y={-h * 0.22}
-          z={t / 2 + 0.006}
+          z={artZ + artDepth / 2 + 0.002}
           maxWidth={w * 0.7}
         />
       ) : null}
@@ -188,7 +306,7 @@ function NamePlate({
   const height = maxWidth / aspect;
 
   return (
-    <mesh position={[0, y, z]}>
+    <mesh position={[0, y, z]} renderOrder={3}>
       <planeGeometry args={[maxWidth, height]} />
       <meshStandardMaterial
         map={texture}
