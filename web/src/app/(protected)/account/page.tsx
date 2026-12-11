@@ -1,5 +1,4 @@
 import { redirect } from "next/navigation";
-import { signOut } from "@/lib/auth/actions";
 import { guardAccount } from "@/lib/auth/guards";
 import { getPublicSupabaseEnv } from "@/lib/env";
 import { createClient, getSessionUser } from "@/lib/supabase/server";
@@ -49,7 +48,7 @@ export default async function AccountPage() {
         orders={orders}
       />
       <div className="mx-auto max-w-3xl px-4 pb-16 sm:px-6">
-        <form action={signOut}>
+        <form action="/api/auth/signout" method="post">
           <button
             type="submit"
             className="rounded-full border border-border px-5 py-2.5 text-sm font-semibold text-charcoal transition hover:border-soft-gray"

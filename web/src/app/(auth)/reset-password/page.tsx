@@ -1,12 +1,11 @@
 import { AuthForm } from "@/components/ui/auth-form";
-import { updatePassword } from "@/lib/auth/actions";
 
 export default function ResetPasswordPage() {
   return (
     <AuthForm
       title="Choose a new password"
       subtitle="Use at least 8 characters."
-      action={updatePassword}
+      endpoint="/api/auth/update-password"
       submitLabel="Update password"
       fields={[
         {

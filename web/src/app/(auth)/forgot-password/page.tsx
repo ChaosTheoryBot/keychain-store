@@ -1,13 +1,12 @@
 import Link from "next/link";
 import { AuthForm } from "@/components/ui/auth-form";
-import { requestPasswordReset } from "@/lib/auth/actions";
 
 export default function ForgotPasswordPage() {
   return (
     <AuthForm
       title="Reset password"
       subtitle="We’ll email you a link to choose a new password."
-      action={requestPasswordReset}
+      endpoint="/api/auth/forgot-password"
       submitLabel="Send reset link"
       fields={[
         {

@@ -1,6 +1,5 @@
 import Link from "next/link";
 import { AuthForm } from "@/components/ui/auth-form";
-import { signIn } from "@/lib/auth/actions";
 import { safeRelativePath } from "@/lib/auth/redirect";
 
 type Props = {
@@ -14,7 +13,7 @@ export default async function LoginPage({ searchParams }: Props) {
     <AuthForm
       title="Sign in"
       subtitle="Welcome back. Your designs and orders stay private to your account."
-      action={signIn}
+      endpoint="/api/auth/login"
       submitLabel="Sign in"
       hiddenFields={{ next: safeRelativePath(next) }}
       fields={[

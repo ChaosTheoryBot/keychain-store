@@ -1,13 +1,12 @@
 import Link from "next/link";
 import { AuthForm } from "@/components/ui/auth-form";
-import { signUp } from "@/lib/auth/actions";
 
 export default function SignupPage() {
   return (
     <AuthForm
       title="Create your account"
       subtitle="Save designs, track orders, and come back anytime."
-      action={signUp}
+      endpoint="/api/auth/signup"
       submitLabel="Sign up"
       fields={[
         {
