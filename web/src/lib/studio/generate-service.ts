@@ -78,7 +78,10 @@ export async function runStudioGeneration(
     };
   }
 
-  const gate = await gateGeneration(supabase, input.userId, true);
+  const gate = await gateGeneration(supabase, input.userId, {
+    isAuthenticated: true,
+    role: input.user?.role ?? null,
+  });
   if (!gate.ok) {
     return {
       ok: false,

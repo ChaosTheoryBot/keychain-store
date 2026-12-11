@@ -18,6 +18,9 @@ export type RateLimitDecision =
 /**
  * Pure rate-limit / spend-cap decision (unit-testable).
  * Callers supply the usage snapshot from DB or memory store.
+ * Owners are exempt from daily count + spend caps; guests stay blocked;
+ * customers remain limited. Min-interval still applies to everyone signed in
+ * (anti double-submit).
  */
 export function evaluateGenerationLimits(
   snapshot: RateLimitSnapshot,
@@ -28,6 +31,8 @@ export function evaluateGenerationLimits(
     dailySpendCapCents?: number;
     estimatedCostCents?: number;
     isAuthenticated?: boolean;
+    /** When true (owner role), skip daily generation + spend caps. */
+    exemptDailyLimits?: boolean;
   },
 ): RateLimitDecision {
   const isAuthenticated = opts?.isAuthenticated ?? true;
@@ -49,8 +54,9 @@ export function evaluateGenerationLimits(
   const estimatedCostCents =
     opts?.estimatedCostCents ??
     studioConfig.limits.estimatedCostCentsPerGeneration;
+  const exemptDailyLimits = opts?.exemptDailyLimits === true;
 
-  if (snapshot.generationsToday >= generationsPerDay) {
+  if (!exemptDailyLimits && snapshot.generationsToday >= generationsPerDay) {
     return {
       allowed: false,
       code: "daily_limit",
@@ -58,7 +64,10 @@ export function evaluateGenerationLimits(
     };
   }
 
-  if (snapshot.spendCentsToday + estimatedCostCents > dailySpendCapCents) {
+  if (
+    !exemptDailyLimits &&
+    snapshot.spendCentsToday + estimatedCostCents > dailySpendCapCents
+  ) {
     return {
       allowed: false,
       code: "spend_cap",

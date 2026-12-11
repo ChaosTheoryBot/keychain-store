@@ -8,25 +8,49 @@ import {
   utcDayKey,
 } from "@/lib/studio/rate-limit";
 import { studioConfig } from "@/config/studio";
+import { isOwnerRole } from "@/lib/auth/roles";
+import { resolveGenerationsPerDay } from "@/lib/studio/studio-settings";
 
 export type UsageGateResult =
   | { ok: true; snapshot: RateLimitSnapshot }
   | { ok: false; decision: Extract<RateLimitDecision, { allowed: false }> };
 
+export type GateGenerationOpts = {
+  isAuthenticated?: boolean;
+  /** profiles.role — owners skip daily count + spend caps. */
+  role?: string | null;
+  /** Override generations/day (tests); otherwise DB/env. */
+  generationsPerDay?: number;
+};
+
 /**
  * Load today's usage from ai_generations (RLS: own rows) and apply limits.
+ * Guests blocked; customers limited; owners exempt from daily/spend caps.
  */
 export async function gateGeneration(
   supabase: SupabaseClient | null,
   userId: string,
-  isAuthenticated: boolean,
+  isAuthenticatedOrOpts: boolean | GateGenerationOpts = true,
 ): Promise<UsageGateResult> {
+  const opts: GateGenerationOpts =
+    typeof isAuthenticatedOrOpts === "boolean"
+      ? { isAuthenticated: isAuthenticatedOrOpts }
+      : isAuthenticatedOrOpts;
+  const isAuthenticated = opts.isAuthenticated ?? true;
+
   const snapshot = supabase
     ? await loadUsageFromDb(supabase, userId)
     : getMemoryUsageSnapshot(userId);
 
+  const limits =
+    opts.generationsPerDay != null
+      ? { generationsPerDay: opts.generationsPerDay, fromDatabase: false }
+      : await resolveGenerationsPerDay(supabase);
+
   const decision = evaluateGenerationLimits(snapshot, {
     isAuthenticated,
+    generationsPerDay: limits.generationsPerDay,
+    exemptDailyLimits: isOwnerRole(opts.role),
   });
 
   if (!decision.allowed) {

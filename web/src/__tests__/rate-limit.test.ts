@@ -29,6 +29,29 @@ describe("generation rate limits & spend cap", () => {
     if (!decision.allowed) expect(decision.code).toBe("daily_limit");
   });
 
+  it("exempts owners from daily generation + spend caps", () => {
+    const decision = evaluateGenerationLimits(
+      { generationsToday: 99, spendCentsToday: 9999, lastGenerationAt: null },
+      {
+        generationsPerDay: 10,
+        dailySpendCapCents: 200,
+        estimatedCostCents: 4,
+        isAuthenticated: true,
+        exemptDailyLimits: true,
+      },
+    );
+    expect(decision.allowed).toBe(true);
+  });
+
+  it("still blocks guests even when exempt flag is set", () => {
+    const decision = evaluateGenerationLimits(
+      { generationsToday: 0, spendCentsToday: 0, lastGenerationAt: null },
+      { isAuthenticated: false, exemptDailyLimits: true },
+    );
+    expect(decision.allowed).toBe(false);
+    if (!decision.allowed) expect(decision.code).toBe("anonymous_blocked");
+  });
+
   it("enforces spend cap", () => {
     const decision = evaluateGenerationLimits(
       { generationsToday: 1, spendCentsToday: 198, lastGenerationAt: null },

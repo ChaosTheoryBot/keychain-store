@@ -1,7 +1,15 @@
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, beforeEach } from "vitest";
 import { requireStudioUser, assertOwnsResource } from "@/lib/studio/authz";
 import { computeRequestHash } from "@/lib/studio/request-hash";
 import type { SessionUser } from "@/lib/auth/guards";
+import {
+  __resetMemoryUsageForTests,
+  evaluateGenerationLimits,
+  recordMemoryUsage,
+  getMemoryUsageSnapshot,
+} from "@/lib/studio/rate-limit";
+import { gateGeneration } from "@/lib/studio/usage";
+import { isOwnerRole } from "@/lib/auth/roles";
 
 const customer: SessionUser = {
   id: "user-1",
@@ -29,6 +37,45 @@ describe("studio authz", () => {
     expect(assertOwnsResource(customer, "user-1")).toBe(true);
     expect(assertOwnsResource(customer, "other")).toBe(false);
     expect(assertOwnsResource(owner, "other")).toBe(true);
+  });
+});
+
+describe("owner vs customer generation gate", () => {
+  beforeEach(() => {
+    __resetMemoryUsageForTests();
+  });
+
+  it("blocks customers at the daily limit and exempts owners", async () => {
+    expect(isOwnerRole(owner.role)).toBe(true);
+    expect(isOwnerRole(customer.role)).toBe(false);
+
+    const t0 = Date.now() - 60_000;
+    for (let i = 0; i < 10; i++) recordMemoryUsage(customer.id, 4, t0 + i);
+    expect(getMemoryUsageSnapshot(customer.id).generationsToday).toBe(10);
+
+    const customerGate = await gateGeneration(null, customer.id, {
+      isAuthenticated: true,
+      role: customer.role,
+      generationsPerDay: 10,
+    });
+    expect(customerGate.ok).toBe(false);
+    if (!customerGate.ok) expect(customerGate.decision.code).toBe("daily_limit");
+
+    for (let i = 0; i < 10; i++) recordMemoryUsage(owner.id, 4, t0 + i);
+    const ownerGate = await gateGeneration(null, owner.id, {
+      isAuthenticated: true,
+      role: owner.role,
+      generationsPerDay: 10,
+    });
+    expect(ownerGate.ok).toBe(true);
+  });
+
+  it("keeps guests blocked", () => {
+    const decision = evaluateGenerationLimits(
+      { generationsToday: 0, spendCentsToday: 0, lastGenerationAt: null },
+      { isAuthenticated: false },
+    );
+    expect(decision.allowed).toBe(false);
   });
 });
 
