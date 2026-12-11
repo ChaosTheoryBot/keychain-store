@@ -3,6 +3,8 @@
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useState, useTransition } from "react";
+import { createClient } from "@/lib/supabase/client";
+import { describeSupabaseNetworkError } from "@/lib/env";
 
 type Field = {
   name: string;
@@ -23,20 +25,99 @@ type Props = {
   subtitle?: string;
   fields: Field[];
   submitLabel: string;
-  /** Prefer API routes on Cursor Apps (avoids Server Action Origin/Host CSRF). */
-  endpoint: string;
+  /**
+   * Auth mode:
+   * - browser: call Supabase from the visitor's browser (preferred on Cursor
+   *   Apps — avoids host→Supabase egress and Server Action CSRF).
+   * - endpoint: POST to a same-origin /api/auth/* route (legacy / fallback).
+   */
+  mode?: "browser" | "endpoint";
+  /** Required when mode is "endpoint"; ignored for browser mode. */
+  endpoint?: string;
+  /** browser mode: which Supabase auth call to run. */
+  browserAction?: "signup" | "login" | "forgot-password" | "update-password";
   footer?: React.ReactNode;
   hiddenFields?: Record<string, string>;
 };
 
 const initial: AuthResult = { error: null, success: null };
 
+async function runBrowserAuth(
+  action: NonNullable<Props["browserAction"]>,
+  formData: FormData,
+): Promise<AuthResult> {
+  const supabase = createClient();
+  const email = String(formData.get("email") ?? "").trim();
+  const password = String(formData.get("password") ?? "");
+  const next = String(formData.get("next") ?? "/account");
+  const origin =
+    typeof window !== "undefined" ? window.location.origin : "";
+
+  if (action === "signup") {
+    if (!email || password.length < 8) {
+      return {
+        error: "Enter a valid email and a password of at least 8 characters.",
+        success: null,
+      };
+    }
+    const { error } = await supabase.auth.signUp({
+      email,
+      password,
+      options: { emailRedirectTo: `${origin}/auth/callback` },
+    });
+    if (error) return { error: error.message, success: null };
+    return {
+      error: null,
+      success: "Check your email to confirm your account, then sign in.",
+    };
+  }
+
+  if (action === "login") {
+    const { error } = await supabase.auth.signInWithPassword({
+      email,
+      password,
+    });
+    if (error) return { error: error.message, success: null };
+    const safeNext =
+      next.startsWith("/") && !next.startsWith("//") ? next : "/account";
+    return { error: null, success: null, redirectTo: safeNext };
+  }
+
+  if (action === "forgot-password") {
+    if (!email) return { error: "Enter your email address.", success: null };
+    const { error } = await supabase.auth.resetPasswordForEmail(email, {
+      redirectTo: `${origin}/auth/callback?next=/reset-password`,
+    });
+    if (error) return { error: error.message, success: null };
+    return {
+      error: null,
+      success: "If an account exists for that email, a reset link is on the way.",
+    };
+  }
+
+  if (action === "update-password") {
+    if (password.length < 8) {
+      return {
+        error: "Password must be at least 8 characters.",
+        success: null,
+      };
+    }
+    const { error } = await supabase.auth.updateUser({ password });
+    if (error) return { error: error.message, success: null };
+    return { error: null, success: "Password updated. You can continue." };
+  }
+
+  return { error: "Unknown auth action.", success: null };
+}
+
 export function AuthForm({
   title,
   subtitle,
   fields,
   submitLabel,
+  mode = "browser",
   endpoint,
+  browserAction = "login",
   footer,
   hiddenFields,
 }: Props) {
@@ -48,12 +129,24 @@ export function AuthForm({
     startTransition(async () => {
       setState(initial);
       try {
-        const res = await fetch(endpoint, {
-          method: "POST",
-          body: formData,
-          credentials: "same-origin",
-        });
-        const data = (await res.json()) as AuthResult;
+        let data: AuthResult;
+        if (mode === "browser") {
+          data = await runBrowserAuth(browserAction, formData);
+        } else {
+          if (!endpoint) {
+            setState({
+              error: "Auth endpoint is not configured.",
+              success: null,
+            });
+            return;
+          }
+          const res = await fetch(endpoint, {
+            method: "POST",
+            body: formData,
+            credentials: "same-origin",
+          });
+          data = (await res.json()) as AuthResult;
+        }
         if (data.redirectTo) {
           router.push(data.redirectTo);
           router.refresh();
@@ -64,9 +157,9 @@ export function AuthForm({
           success: data.success ?? null,
         });
         if (data.success) router.refresh();
-      } catch {
+      } catch (err) {
         setState({
-          error: "Something went wrong. Please try again.",
+          error: describeSupabaseNetworkError(err),
           success: null,
         });
       }

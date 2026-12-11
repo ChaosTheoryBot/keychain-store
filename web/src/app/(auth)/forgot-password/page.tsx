@@ -6,7 +6,7 @@ export default function ForgotPasswordPage() {
     <AuthForm
       title="Reset password"
       subtitle="We’ll email you a link to choose a new password."
-      endpoint="/api/auth/forgot-password"
+      browserAction="forgot-password"
       submitLabel="Send reset link"
       fields={[
         {

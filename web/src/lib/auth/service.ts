@@ -1,4 +1,8 @@
-import { getPublicSupabaseEnv, resolveSiteOrigin } from "@/lib/env";
+import {
+  describeSupabaseNetworkError,
+  getPublicSupabaseEnv,
+  resolveSiteOrigin,
+} from "@/lib/env";
 import { createClient } from "@/lib/supabase/server";
 import { safeRelativePath } from "@/lib/auth/redirect";
 
@@ -48,9 +52,7 @@ export async function performSignUp(
       success: "Check your email to confirm your account, then sign in.",
     };
   } catch (err) {
-    const message =
-      err instanceof Error ? err.message : "Sign up failed. Please try again.";
-    return { error: message, success: null };
+    return { error: describeSupabaseNetworkError(err), success: null };
   }
 }
 
@@ -73,9 +75,7 @@ export async function performSignIn(
 
     return { error: null, success: null, redirectTo: next };
   } catch (err) {
-    const message =
-      err instanceof Error ? err.message : "Sign in failed. Please try again.";
-    return { error: message, success: null };
+    return { error: describeSupabaseNetworkError(err), success: null };
   }
 }
 
@@ -100,11 +100,7 @@ export async function performPasswordReset(
       success: "If an account exists for that email, a reset link is on the way.",
     };
   } catch (err) {
-    const message =
-      err instanceof Error
-        ? err.message
-        : "Password reset failed. Please try again.";
-    return { error: message, success: null };
+    return { error: describeSupabaseNetworkError(err), success: null };
   }
 }
 
