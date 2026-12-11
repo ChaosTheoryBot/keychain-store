@@ -15,7 +15,10 @@ const BASE_MANUFACTURING_RULES = [
   "High contrast between regions; no gradients, soft shading, or photorealism.",
   "No tiny text, fine hairlines, busy textures, or photographic detail.",
   "Subject centered with clear outer boundary suitable for a cut outline.",
-  "Transparent or plain light background; subject must separate cleanly.",
+  "Solid plain light-gray or white background only — no shadows, no floor, no vignette.",
+  "Do NOT draw a keychain ring, split ring, metal hardware, hole, jump ring, or hanging loop — the manufacturing pipeline adds the ring separately.",
+  "Do NOT draw a thick decorative outer border meant to look like a finished keychain edge unless the user's logo already includes that border as part of the mark.",
+  "Keep lettering and banners as distinct solid color regions (do not merge text into the body color).",
   "Sufficient region thickness so each color area survives small-scale printing.",
 ].join(" ");
 
