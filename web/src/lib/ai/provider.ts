@@ -37,7 +37,7 @@ export function resolveImageGenerator(): ImageGeneratorResolution {
       ok: false,
       reason: "mock_blocked_in_production",
       message:
-        "OPENAI_API_KEY is required in production. The DEV_ONLY mock cannot run.",
+        "AI image generation needs OPENAI_API_KEY. Add it under Apps → App Secrets (https://cursor.com/dashboard/apps/security/secrets), then try Generate again — no republish needed.",
     };
   }
 
@@ -46,7 +46,7 @@ export function resolveImageGenerator(): ImageGeneratorResolution {
       ok: false,
       reason: "missing_openai_key",
       message:
-        "OPENAI_API_KEY is not set. For local development only, set ALLOW_DEV_ONLY_MOCKS=true to use the labeled DEV_ONLY mock.",
+        "OPENAI_API_KEY is not set. Add it in Apps → App Secrets for the live app, or for local dev only set ALLOW_DEV_ONLY_MOCKS=true to use the labeled DEV_ONLY mock.",
     };
   }
 
