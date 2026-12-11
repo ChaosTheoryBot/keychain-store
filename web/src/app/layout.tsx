@@ -26,7 +26,7 @@ export const metadata: Metadata = {
     template: `%s · ${brand.name}`,
   },
   description:
-    "Turn your favorite photos, artwork, and imagination into personalized 3D-printed keychains.",
+    "Upload your company logo or describe what you want — personalized 3D-printed keychains from any brand mark or subject.",
 };
 
 export default async function RootLayout({

@@ -1,6 +1,6 @@
 # MakerWorld-style flow: gap analysis
 
-Product flow (owner clarification): **AI designs an image** from a logo upload or text prompt → customer **iterates until happy with that image** → on approval the system **automatically** runs an image-to-keychain conversion (MakerWorld-like) → customer makes **a few simple adjustments** (colors, text, ring position, size) → live preview → checkout. We print; customers do not download DIY 3MF.
+Product flow (owner clarification): **AI designs an image** from a **company logo upload or text prompt** (any subject — apple was only an example) → customer **iterates until happy with that image** → on approval the system **automatically** runs an image-to-keychain conversion (MakerWorld-like) → customer makes **a few simple adjustments** (colors, text, ring position, size) → live preview → checkout. Logo uploads are restyled **faithfully** (same mark, not a new subject) and share the same conversion path. We print; customers do not download DIY 3MF.
 
 Behavior studied from public MakerLab / tutorial descriptions only. No proprietary code or assets copied.
 

@@ -17,14 +17,25 @@ describe("prompt wrapping for manufacturable AI images", () => {
     expect(steeringSummary).toMatch(/4/);
   });
 
-  it("uses logo-restyle mode when a source image is present", () => {
+  it("uses faithful logo-restyle mode when a source image is present", () => {
     const { wrapped } = wrapManufacturablePrompt({
       prompt: "make this logo chunky",
       style: "Bold outline",
       hasSourceImage: true,
     });
-    expect(wrapped).toMatch(/Restyle/i);
+    expect(wrapped).toMatch(/Faithfully restyle/i);
     expect(wrapped).toMatch(/logo/i);
+    expect(wrapped).toMatch(/do NOT invent a different subject/i);
+    expect(wrapped).not.toMatch(/Invent a single clear subject/i);
+  });
+
+  it("steers text-only prompts toward the user's subject, not a fixed default", () => {
+    const { wrapped } = wrapManufacturablePrompt({
+      prompt: "our acme rocket logo in blue and white",
+      style: "Minimal",
+    });
+    expect(wrapped).toMatch(/Follow the user's described subject exactly/i);
+    expect(wrapped).toContain("User request: our acme rocket logo in blue and white");
   });
 
   it("never allows more than the AMS hard limit of 4 total colors", () => {

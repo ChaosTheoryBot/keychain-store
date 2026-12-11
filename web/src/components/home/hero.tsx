@@ -16,8 +16,9 @@ export function Hero() {
             {brand.tagline}
           </p>
           <p className="animate-fade-up-delay-2 mt-5 max-w-xl text-lg leading-relaxed text-muted">
-            Turn your favorite photos, artwork, and imagination into personalized
-            3D-printed keychains.
+            Upload your company logo or describe what you want — any brand mark,
+            mascot, pet, or idea — and we turn it into a personalized 3D-printed
+            keychain.
           </p>
           <div className="animate-fade-up-delay-2 mt-8 flex flex-wrap gap-3">
             <Link

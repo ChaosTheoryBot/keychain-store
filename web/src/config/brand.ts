@@ -39,10 +39,10 @@ export const brand = {
     maxFilamentColors: 4,
     nozzlesMm: [0.2, 0.4] as const,
     inputModes: [
-      "AI text prompt",
-      "Photo upload",
-      "Logo / illustration upload",
-      "Text-based designs",
+      "Company logo upload (any brand mark)",
+      "AI text prompt (any subject you describe)",
+      "Photo / illustration upload",
+      "Name text on the keychain",
     ] as const,
     styles: [
       "Cartoon",

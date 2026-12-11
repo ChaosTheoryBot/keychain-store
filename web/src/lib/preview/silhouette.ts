@@ -393,34 +393,33 @@ function loadImage(url: string): Promise<HTMLImageElement> {
   });
 }
 
-/** Fallback apple-like path when no artwork is available yet. */
-export function demoAppleSilhouette(sizeMm: number): SilhouettePath {
+/**
+ * Neutral rounded-tag silhouette for empty studio/configure previews.
+ * Not a product subject — real shapes come from the customer's logo or artwork.
+ * (Apple/heart/star fixtures stay in manufacturing tests only.)
+ */
+export function demoNeutralSilhouette(sizeMm: number): SilhouettePath {
   const s = sizeMm / 2;
   const exterior: Point2[] = [];
+  // Soft rounded rectangle / tag — subject-agnostic placeholder.
   for (let i = 0; i < 48; i++) {
     const t = (i / 48) * Math.PI * 2;
-    // Soft apple-ish polar radius
-    const r =
-      s *
-      (0.78 +
-        0.08 * Math.cos(2 * t) -
-        0.06 * Math.cos(3 * t) +
-        0.04 * Math.sin(t));
-    exterior.push({ x: r * Math.sin(t), y: r * Math.cos(t) * 0.95 + s * 0.05 });
+    const sx = Math.abs(Math.cos(t));
+    const sy = Math.abs(Math.sin(t));
+    const r = s * (0.72 / Math.max(0.55, Math.pow(sx ** 4 + sy ** 4, 0.25)));
+    exterior.push({
+      x: r * Math.cos(t) * 0.92,
+      y: r * Math.sin(t) * 0.92,
+    });
   }
-  // Leaf bump near top
-  exterior.splice(
-    0,
-    0,
-    { x: 0.05 * s, y: 0.95 * s },
-    { x: 0.28 * s, y: 1.05 * s },
-    { x: 0.12 * s, y: 0.88 * s },
-  );
   return {
     exterior,
     holes: [],
     widthMm: sizeMm,
     heightMm: sizeMm,
-    hole: { x: 0, y: s * 0.92, radiusMm: 2.5 },
+    hole: { x: 0, y: s * 0.88, radiusMm: 2.5 },
   };
 }
+
+/** @deprecated Use demoNeutralSilhouette — kept as alias for any stray imports. */
+export const demoAppleSilhouette = demoNeutralSilhouette;

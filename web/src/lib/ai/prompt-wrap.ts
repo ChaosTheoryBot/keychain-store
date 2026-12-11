@@ -54,13 +54,15 @@ export function wrapManufacturablePrompt(input: PromptWrapInput): WrappedPrompt 
 
   const mode = input.hasSourceImage
     ? [
-        "Restyle the provided logo or image into a manufacturable keychain illustration.",
-        "Preserve the recognizable subject/brand shapes; simplify ruthlessly.",
-        "Do not copy photographic detail — rebuild as flat graphic shapes.",
+        "Faithfully restyle the PROVIDED logo or image into a manufacturable keychain illustration.",
+        "Keep the same subject, brand mark, letterforms, and layout — do NOT invent a different subject (no apple, animal, or unrelated icon unless it is clearly in the source).",
+        "Simplify ruthlessly into flat graphic shapes while remaining recognizable as the uploaded artwork.",
+        "Do not copy photographic noise or gradients — rebuild as solid fills and crisp outlines.",
       ].join(" ")
     : [
         "Create an original manufacturable keychain illustration from the user request.",
-        "Invent a single clear subject suitable for a charm silhouette.",
+        "Follow the user's described subject exactly (any company logo, mascot, pet, icon, or idea — not a fixed default subject).",
+        "Invent only what the user asked for; one clear subject suitable for a charm silhouette.",
       ].join(" ");
 
   const wrapped = [
