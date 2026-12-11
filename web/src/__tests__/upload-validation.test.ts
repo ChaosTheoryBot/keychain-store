@@ -49,7 +49,9 @@ describe("upload validation", () => {
   it("validates dimension bounds", () => {
     expect(validateDimensions(32, 32)?.code).toBe("dimensions");
     expect(validateDimensions(128, 128)).toBeNull();
-    expect(validateDimensions(5000, 5000)?.code).toBe("dimensions");
+    // Over max edge but under pixel budget → dimensions (not too_many_pixels).
+    expect(validateDimensions(5000, 100)?.code).toBe("dimensions");
+    expect(validateDimensions(5000, 5000)?.code).toBe("too_many_pixels");
   });
 
   it("applies EXIF orientation 6 (rotate 90 CW)", () => {

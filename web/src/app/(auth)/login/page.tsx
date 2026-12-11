@@ -1,6 +1,7 @@
 import Link from "next/link";
 import { AuthForm } from "@/components/ui/auth-form";
 import { signIn } from "@/lib/auth/actions";
+import { safeRelativePath } from "@/lib/auth/redirect";
 
 type Props = {
   searchParams: Promise<{ next?: string }>;
@@ -15,7 +16,7 @@ export default async function LoginPage({ searchParams }: Props) {
       subtitle="Welcome back. Your designs and orders stay private to your account."
       action={signIn}
       submitLabel="Sign in"
-      hiddenFields={{ next: next && next.startsWith("/") ? next : "/account" }}
+      hiddenFields={{ next: safeRelativePath(next) }}
       fields={[
         {
           name: "email",

@@ -4,6 +4,7 @@ import { headers } from "next/headers";
 import { redirect } from "next/navigation";
 import { getPublicSupabaseEnv, resolveSiteOrigin } from "@/lib/env";
 import { createClient } from "@/lib/supabase/server";
+import { safeRelativePath } from "@/lib/auth/redirect";
 
 export type AuthActionState = {
   error: string | null;
@@ -59,13 +60,13 @@ export async function signIn(
 
   const email = String(formData.get("email") ?? "").trim();
   const password = String(formData.get("password") ?? "");
-  const next = String(formData.get("next") ?? "/account");
+  const next = safeRelativePath(String(formData.get("next") ?? "/account"));
 
   const supabase = await createClient();
   const { error } = await supabase.auth.signInWithPassword({ email, password });
   if (error) return { error: error.message, success: null };
 
-  redirect(next.startsWith("/") ? next : "/account");
+  redirect(next);
 }
 
 export async function signOut(): Promise<void> {

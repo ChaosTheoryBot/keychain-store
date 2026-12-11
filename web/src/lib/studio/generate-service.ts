@@ -9,6 +9,7 @@ import {
   checksumBytes,
   computeRequestHash,
 } from "@/lib/studio/request-hash";
+import { requireOwnedDesign } from "@/lib/studio/authz";
 import {
   findDuplicateInFlight,
   gateGeneration,
@@ -21,9 +22,12 @@ import {
 } from "@/lib/storage/signed-url";
 import { DEFAULT_FILAMENT_INVENTORY } from "@/lib/studio/default-filaments";
 import { PNG } from "pngjs";
+import type { SessionUser } from "@/lib/auth/guards";
 
 export type GenerateInput = {
   userId: string;
+  /** Role-aware caller for server-side design ownership checks. */
+  user?: SessionUser | null;
   prompt: string;
   style: StudioStyle;
   designId?: string | null;
@@ -169,11 +173,45 @@ export async function runStudioGeneration(
       }
       designId = design.id as string;
     } else {
-      await supabase
+      // Explicit ownership check — do not rely on RLS alone.
+      const caller: SessionUser = input.user ?? {
+        id: input.userId,
+        email: "",
+        role: "customer",
+      };
+      const { data: existing } = await supabase
+        .from("designs")
+        .select("id, user_id")
+        .eq("id", designId)
+        .maybeSingle();
+      const owned = requireOwnedDesign(caller, existing as {
+        id: string;
+        user_id: string | null;
+      } | null);
+      if (!owned.ok) {
+        return {
+          ok: false,
+          status: owned.status,
+          code: owned.code,
+          message: owned.message,
+        };
+      }
+
+      const { data: updated, error: updateErr } = await supabase
         .from("designs")
         .update({ status: "generating", prompt })
         .eq("id", designId)
-        .eq("user_id", input.userId);
+        .eq("user_id", input.userId)
+        .select("id")
+        .maybeSingle();
+      if (updateErr || !updated) {
+        return {
+          ok: false,
+          status: 404,
+          code: "not_found",
+          message: "Design not found.",
+        };
+      }
     }
 
     const { data: gen, error: genErr } = await supabase
@@ -308,7 +346,8 @@ export async function runStudioGeneration(
             latestAssetId: asset.id,
           },
         })
-        .eq("id", designId);
+        .eq("id", designId)
+        .eq("user_id", input.userId);
 
       const signed = await createSignedUrl(
         supabase,

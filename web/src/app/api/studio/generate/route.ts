@@ -79,6 +79,7 @@ export async function POST(request: Request) {
 
   const result = await runStudioGeneration(supabase, {
     userId: authz.user.id,
+    user: authz.user,
     prompt,
     style,
     designId,

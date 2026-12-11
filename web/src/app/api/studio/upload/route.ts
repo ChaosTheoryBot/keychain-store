@@ -1,6 +1,6 @@
 import { NextResponse } from "next/server";
 import { studioConfig } from "@/config/studio";
-import { requireStudioUser } from "@/lib/studio/authz";
+import { requireOwnedDesign, requireStudioUser } from "@/lib/studio/authz";
 import { decodeAndValidateUpload } from "@/lib/uploads/decode";
 import { encodePng } from "@/lib/uploads/decode";
 import { checksumBytes } from "@/lib/studio/request-hash";
@@ -75,6 +75,28 @@ export async function POST(request: Request) {
   }
 
   const supabase = await createClient();
+
+  // Server-side design ownership — never attach uploads to foreign designs.
+  let linkedDesignId: string | null = designId;
+  if (designId) {
+    const { data: design } = await supabase
+      .from("designs")
+      .select("id, user_id")
+      .eq("id", designId)
+      .maybeSingle();
+    const owned = requireOwnedDesign(authz.user, design as {
+      id: string;
+      user_id: string | null;
+    } | null);
+    if (!owned.ok) {
+      return NextResponse.json(
+        { error: owned.message, code: owned.code },
+        { status: owned.status },
+      );
+    }
+    linkedDesignId = owned.design.id;
+  }
+
   const path = buildUserObjectPath(authz.user.id, (file as File).name || "upload.png");
   const uploaded = await uploadPrivateBytes(supabase, {
     bucket: studioConfig.storage.uploadsBucket,
@@ -94,7 +116,7 @@ export async function POST(request: Request) {
     .from("uploaded_assets")
     .insert({
       user_id: authz.user.id,
-      design_id: designId,
+      design_id: linkedDesignId,
       storage_bucket: studioConfig.storage.uploadsBucket,
       storage_path: path,
       mime_type: "image/png",

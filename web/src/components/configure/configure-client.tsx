@@ -218,10 +218,33 @@ export function ConfigureClient({
         );
         return;
       }
+
+      // Guests mint a short-lived signed token; signed-in sessions skip it.
+      let guestToken: string | null = null;
+      const tokenRes = await fetch("/api/checkout/guest-token", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ email }),
+      });
+      const tokenData = await tokenRes.json().catch(() => ({}));
+      if (!tokenRes.ok) {
+        setError(
+          (tokenData as { error?: string }).error ??
+            "Could not start guest checkout.",
+        );
+        return;
+      }
+      if (
+        (tokenData as { mode?: string }).mode === "guest" &&
+        typeof (tokenData as { guestToken?: string }).guestToken === "string"
+      ) {
+        guestToken = (tokenData as { guestToken: string }).guestToken;
+      }
+
       const res = await fetch("/api/checkout/session", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ email, configuration }),
+        body: JSON.stringify({ email, configuration, guestToken }),
       });
       const data = await res.json();
       if (!res.ok) {

@@ -18,24 +18,25 @@ export type UploadValidationErr = {
     | "too_large"
     | "unsupported_type"
     | "dimensions"
-    | "decode_failed";
+    | "too_many_pixels"
+    | "decode_failed"
+    | "header_invalid";
   message: string;
 };
 
 export type UploadValidationResult = UploadValidationOk | UploadValidationErr;
 
-const MIME_FROM_EXT: Record<string, string> = {
-  ".png": "image/png",
-  ".jpg": "image/jpeg",
-  ".jpeg": "image/jpeg",
-  ".webp": "image/webp",
-};
-
+/**
+ * Sniff mime from magic bytes only. Never trust declared mime / extension
+ * when magic is absent or conflicts — callers must reject unknown bytes.
+ */
 export function sniffMimeType(
   bytes: Uint8Array,
-  filename?: string,
-  declared?: string | null,
+  _filename?: string,
+  _declared?: string | null,
 ): string | null {
+  void _filename;
+  void _declared;
   if (bytes.length >= 8) {
     // PNG
     if (
@@ -62,17 +63,6 @@ export function sniffMimeType(
       bytes[11] === 0x50
     ) {
       return "image/webp";
-    }
-  }
-
-  if (declared && declared.startsWith("image/")) {
-    return declared.split(";")[0]?.trim() ?? declared;
-  }
-
-  if (filename) {
-    const lower = filename.toLowerCase();
-    for (const [ext, mime] of Object.entries(MIME_FROM_EXT)) {
-      if (lower.endsWith(ext)) return mime;
     }
   }
 
@@ -123,8 +113,27 @@ export function validateDimensions(
   width: number,
   height: number,
 ): UploadValidationErr | null {
-  const { minWidthPx, minHeightPx, maxWidthPx, maxHeightPx } =
+  const { minWidthPx, minHeightPx, maxWidthPx, maxHeightPx, maxPixels } =
     studioConfig.uploads;
+  if (
+    !Number.isFinite(width) ||
+    !Number.isFinite(height) ||
+    width <= 0 ||
+    height <= 0
+  ) {
+    return {
+      ok: false,
+      code: "header_invalid",
+      message: "Image header dimensions are invalid.",
+    };
+  }
+  if (width * height > maxPixels) {
+    return {
+      ok: false,
+      code: "too_many_pixels",
+      message: `Image exceeds maximum pixel budget (${maxPixels.toLocaleString()} pixels).`,
+    };
+  }
   if (
     width < minWidthPx ||
     height < minHeightPx ||

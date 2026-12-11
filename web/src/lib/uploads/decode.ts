@@ -1,6 +1,7 @@
 import { PNG } from "pngjs";
 import jpeg from "jpeg-js";
 import exifr from "exifr";
+import { studioConfig } from "@/config/studio";
 import {
   validateDimensions,
   validateUploadBasics,
@@ -16,10 +17,149 @@ export type DecodedImage = {
 };
 
 /**
+ * Read width/height from image headers without fully decoding pixel data.
+ * Used to reject decompression bombs before allocating large RGBA buffers.
+ */
+export function readImageHeaderDimensions(
+  bytes: Uint8Array,
+  mimeType: string,
+): { width: number; height: number } | null {
+  if (mimeType === "image/png") {
+    return readPngIhdr(bytes);
+  }
+  if (mimeType === "image/jpeg") {
+    return readJpegSof(bytes);
+  }
+  if (mimeType === "image/webp") {
+    return readWebpDimensions(bytes);
+  }
+  return null;
+}
+
+function readPngIhdr(bytes: Uint8Array): { width: number; height: number } | null {
+  // signature (8) + length (4) + "IHDR" (4) + width/height (8)
+  if (bytes.length < 24) return null;
+  if (
+    bytes[0] !== 0x89 ||
+    bytes[1] !== 0x50 ||
+    bytes[2] !== 0x4e ||
+    bytes[3] !== 0x47
+  ) {
+    return null;
+  }
+  if (
+    bytes[12] !== 0x49 ||
+    bytes[13] !== 0x48 ||
+    bytes[14] !== 0x44 ||
+    bytes[15] !== 0x52
+  ) {
+    return null;
+  }
+  const view = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
+  const width = view.getUint32(16);
+  const height = view.getUint32(20);
+  return { width, height };
+}
+
+function readJpegSof(bytes: Uint8Array): { width: number; height: number } | null {
+  if (bytes.length < 4 || bytes[0] !== 0xff || bytes[1] !== 0xd8) return null;
+  let i = 2;
+  while (i + 9 < bytes.length) {
+    if (bytes[i] !== 0xff) {
+      i += 1;
+      continue;
+    }
+    const marker = bytes[i + 1]!;
+    // Soften stuffed 0xFF
+    if (marker === 0xff) {
+      i += 1;
+      continue;
+    }
+    // SOF0–SOF3, SOF5–SOF7, SOF9–SOF11, SOF13–SOF15
+    const isSof =
+      (marker >= 0xc0 && marker <= 0xc3) ||
+      (marker >= 0xc5 && marker <= 0xc7) ||
+      (marker >= 0xc9 && marker <= 0xcb) ||
+      (marker >= 0xcd && marker <= 0xcf);
+    const length = (bytes[i + 2]! << 8) | bytes[i + 3]!;
+    if (isSof) {
+      if (i + 8 >= bytes.length) return null;
+      const height = (bytes[i + 5]! << 8) | bytes[i + 6]!;
+      const width = (bytes[i + 7]! << 8) | bytes[i + 8]!;
+      return { width, height };
+    }
+    if (marker === 0xd9 || marker === 0xda) break; // EOI / SOS
+    if (length < 2) return null;
+    i += 2 + length;
+  }
+  return null;
+}
+
+function readWebpDimensions(
+  bytes: Uint8Array,
+): { width: number; height: number } | null {
+  if (bytes.length < 30) return null;
+  if (
+    bytes[0] !== 0x52 ||
+    bytes[1] !== 0x49 ||
+    bytes[2] !== 0x46 ||
+    bytes[3] !== 0x46 ||
+    bytes[8] !== 0x57 ||
+    bytes[9] !== 0x45 ||
+    bytes[10] !== 0x42 ||
+    bytes[11] !== 0x50
+  ) {
+    return null;
+  }
+  // VP8X extended
+  if (
+    bytes[12] === 0x56 &&
+    bytes[13] === 0x50 &&
+    bytes[14] === 0x38 &&
+    bytes[15] === 0x58 &&
+    bytes.length >= 30
+  ) {
+    const width =
+      1 + (bytes[24]! | (bytes[25]! << 8) | (bytes[26]! << 16));
+    const height =
+      1 + (bytes[27]! | (bytes[28]! << 8) | (bytes[29]! << 16));
+    return { width, height };
+  }
+  // VP8 lossy
+  if (
+    bytes[12] === 0x56 &&
+    bytes[13] === 0x50 &&
+    bytes[14] === 0x38 &&
+    bytes[15] === 0x20 &&
+    bytes.length >= 30
+  ) {
+    const width = (bytes[26]! | (bytes[27]! << 8)) & 0x3fff;
+    const height = (bytes[28]! | (bytes[29]! << 8)) & 0x3fff;
+    return { width, height };
+  }
+  // VP8L lossless
+  if (
+    bytes[12] === 0x56 &&
+    bytes[13] === 0x50 &&
+    bytes[14] === 0x38 &&
+    bytes[15] === 0x4c &&
+    bytes.length >= 25
+  ) {
+    const b0 = bytes[21]!;
+    const b1 = bytes[22]!;
+    const b2 = bytes[23]!;
+    const b3 = bytes[24]!;
+    const width = 1 + (((b1 & 0x3f) << 8) | b0);
+    const height =
+      1 + (((b3 & 0x0f) << 10) | (b2 << 2) | ((b1 & 0xc0) >> 6));
+    return { width, height };
+  }
+  return null;
+}
+
+/**
  * Decode upload bytes, fix EXIF orientation for JPEG, validate dimensions.
- * WebP is accepted at the type/size gate; full decode may fall back when
- * a runtime decoder is unavailable (Workers) — callers should treat decode
- * failure as validation error.
+ * Header dimensions + pixel budget are checked before full decode.
  */
 export async function decodeAndValidateUpload(
   bytes: Uint8Array,
@@ -27,6 +167,17 @@ export async function decodeAndValidateUpload(
 ): Promise<UploadValidationResult> {
   const basics = validateUploadBasics(bytes, opts);
   if (!basics.ok) return basics;
+
+  const header = readImageHeaderDimensions(bytes, basics.mimeType);
+  if (!header) {
+    return {
+      ok: false,
+      code: "header_invalid",
+      message: "Could not read image dimensions from file headers.",
+    };
+  }
+  const headerErr = validateDimensions(header.width, header.height);
+  if (headerErr) return headerErr;
 
   try {
     const decoded = await decodeImage(bytes, basics.mimeType);
@@ -69,7 +220,15 @@ async function decodeImage(
   if (mimeType === "image/jpeg") {
     const orientation =
       (await exifr.orientation(Buffer.from(bytes)).catch(() => 1)) ?? 1;
-    const raw = jpeg.decode(Buffer.from(bytes), { useTArray: true });
+    // Cap decoder memory roughly to maxPixels * 4 bytes (+ overhead).
+    const maxMemoryUsageInMB = Math.max(
+      32,
+      Math.ceil((studioConfig.uploads.maxPixels * 4) / (1024 * 1024)) + 16,
+    );
+    const raw = jpeg.decode(Buffer.from(bytes), {
+      useTArray: true,
+      maxMemoryUsageInMB,
+    });
     if (!raw?.data) throw new Error("JPEG decode failed");
     const applied = applyExifOrientation(
       new Uint8Array(raw.data),
