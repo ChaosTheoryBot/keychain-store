@@ -2,13 +2,21 @@
  * Env helpers. Never invent credentials. Missing values mean "not configured".
  */
 
+/** Prefer ANON_KEY; accept PUBLISHABLE_KEY (Supabase Connect / new dashboard name). */
+export function getSupabaseAnonOrPublishableKey(): string | null {
+  const anon = process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY?.trim() || null;
+  const publishable =
+    process.env.NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY?.trim() || null;
+  return anon || publishable;
+}
+
 export function getPublicSupabaseEnv(): {
   url: string | null;
   anonKey: string | null;
   configured: boolean;
 } {
   const url = process.env.NEXT_PUBLIC_SUPABASE_URL?.trim() || null;
-  const anonKey = process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY?.trim() || null;
+  const anonKey = getSupabaseAnonOrPublishableKey();
   return {
     url,
     anonKey,

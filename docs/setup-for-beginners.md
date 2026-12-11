@@ -97,18 +97,20 @@ If something errors, **stop**. Do not invent workarounds that disable security (
 
 ## Step 5 — Auth URL configuration (localhost + customkeyworks.com)
 
-Exact clicks:
+Exact clicks (current Supabase dashboard):
 
 1. Left sidebar → **Authentication**.  
-2. Open **URL Configuration** (under Authentication settings / Configuration — look for **URL Configuration**).  
+2. Open **URL Configuration** (under Authentication → **Configuration**, or the **URL Configuration** tab/section).  
 3. Set **Site URL** to:  
    `http://localhost:3000`  
    (When the live site is on Cloudflare later, change Site URL to `https://customkeyworks.com`.)  
 4. Under **Redirect URLs**, add **each** of these (one per line / one “Add URL” each, depending on the UI):  
-   - `http://localhost:3000/auth/callback`  
-   - `https://customkeyworks.com/auth/callback`  
-   - `https://www.customkeyworks.com/auth/callback` *(optional, only if you will use www)*  
+   - `http://localhost:3000/**`  
+   - `https://customkeyworks.com/**`  
+   - `https://www.customkeyworks.com/**` *(optional, only if you will use www)*  
 5. Click **Save**.
+
+The `/**` wildcard covers login callbacks (including `/auth/callback`), password reset, and other auth return paths.
 
 This lets “confirm email” and “reset password” links return to your local site now, and to **customkeyworks.com** after you deploy.
 
@@ -116,46 +118,85 @@ This lets “confirm email” and “reset password” links return to your loca
 
 ## Step 6 — Which keys go in `web/.env.local`
 
-Exact clicks for the keys:
+You need the **project URL** and the **public** anon/publishable key. The easiest path in the current Supabase UI is the **Connect** popup.
 
-1. Left sidebar → **Project Settings** (gear icon).  
-2. Click **API**.  
-3. You will see:  
-   - **Project URL** → this is `NEXT_PUBLIC_SUPABASE_URL`  
-   - **anon public** (or **Publishable**) key → this is `NEXT_PUBLIC_SUPABASE_ANON_KEY`  
+### Preferred: Connect → `.env.local` tab
+
+Exact clicks:
+
+1. In the project dashboard, click **Connect** (near the top of the project, often next to the project name).  
+2. Open the **`.env.local`** tab (App Frameworks / environment variables — wording may say “Env” or “.env.local”).  
+3. You will see lines similar to:  
+   - `NEXT_PUBLIC_SUPABASE_URL=https://YOUR-PROJECT-REF.supabase.co`  
+   - `NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY=sb_publishable_…`  
+   (Older dashboards may show `NEXT_PUBLIC_SUPABASE_ANON_KEY=eyJ…` instead — **either name is fine**; this app accepts both.)  
 4. On your computer, from the project root:
 
 ```bash
 cp .env.example web/.env.local
 ```
 
-5. Open **`web/.env.local`** in a text editor. For local browsing + login, fill **only**:
+5. Open **`web/.env.local`** in a text editor. Paste the URL and the publishable **or** anon key from Connect. For local browsing + login, fill **at least**:
 
 ```bash
 NEXT_PUBLIC_SITE_URL=http://localhost:3000
-NEXT_PUBLIC_SUPABASE_URL=paste-your-project-url-here
-NEXT_PUBLIC_SUPABASE_ANON_KEY=paste-your-anon-key-here
+NEXT_PUBLIC_SUPABASE_URL=https://YOUR-PROJECT-REF.supabase.co
+NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY=sb_publishable_your_key_here
 OWNER_EMAILS=you@your-email.com
 ```
 
+If Connect gave you `NEXT_PUBLIC_SUPABASE_ANON_KEY` instead, use that name — do not invent a second key. You only need **one** of the two key names.
+
 Replace `you@your-email.com` with the **same email you will use to Sign up** on the website. That marks you as the shop **owner** (admin) when the account is created.
+
+### Alternate: Project Settings → API Keys
+
+If you do not see Connect:
+
+1. Left sidebar → **Project Settings** (gear icon).  
+2. Open **API** or **API Keys**.  
+3. Copy:  
+   - **Project URL** → `NEXT_PUBLIC_SUPABASE_URL`  
+   - **anon** / **public** / **Publishable** key → `NEXT_PUBLIC_SUPABASE_ANON_KEY` **or** `NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY`
+
+### Setting `OWNER_EMAILS`
+
+In `web/.env.local`, set:
+
+```bash
+OWNER_EMAILS=you@your-email.com
+```
+
+Use the email you will sign up with. Several owners: comma-separated, no spaces required (`a@x.com,b@y.com`). Restart `npm run dev` after changing this file.
+
+### Where the secret `service_role` key lives (do not use it yet)
+
+1. **Connect** popup → look for **service_role** / secret key, **or**  
+2. **Project Settings** → **API** / **API Keys** → **service_role** (often behind a “Reveal” button).
+
+Put it in `.env.local` **only** when you need the manufacturing worker or certain server jobs, as:
+
+```bash
+SUPABASE_SERVICE_ROLE_KEY=paste-only-on-your-machine
+```
+
+**Never:**
+
+- Paste the **service_role** (secret) key into chat, email, Slack, or GitHub  
+- Commit `web/.env.local` (it is gitignored on purpose)  
+- Share screenshots that show full secret keys  
+- Confuse the **publishable/anon** key (safe for the browser) with **service_role** (full database power)
 
 ### What each name means
 
 | Name in `.env.local` | Where you copy it from | Needed to start? |
 | --- | --- | --- |
 | `NEXT_PUBLIC_SITE_URL` | Type `http://localhost:3000` yourself | Yes (local) |
-| `NEXT_PUBLIC_SUPABASE_URL` | Project Settings → API → Project URL | Yes |
-| `NEXT_PUBLIC_SUPABASE_ANON_KEY` | Project Settings → API → anon / public key | Yes |
+| `NEXT_PUBLIC_SUPABASE_URL` | Connect → `.env.local`, or Project Settings → API → Project URL | Yes |
+| `NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY` **or** `NEXT_PUBLIC_SUPABASE_ANON_KEY` | Connect → `.env.local`, or Project Settings → API → anon / Publishable | Yes (one of the two) |
 | `OWNER_EMAILS` | Your own signup email (comma-separated if several) | Strongly recommended |
-| `SUPABASE_SERVICE_ROLE_KEY` | Project Settings → API → **service_role** (secret) | **No** for login/browsing. Only for the manufacturing worker / some server jobs later. Keep it off your laptop until you need the worker. |
+| `SUPABASE_SERVICE_ROLE_KEY` | Connect or Project Settings → API → **service_role** (secret) | **No** for login/browsing. Only for the manufacturing worker / some server jobs later. Keep it off your laptop until you need the worker. |
 | Stripe / OpenAI keys | Leave empty for now | No |
-
-**Never:**
-
-- Paste the **service_role** key into chat or commit it to GitHub  
-- Commit `web/.env.local` (it is gitignored on purpose)  
-- Share screenshots that show full secret keys  
 
 ---
 
@@ -223,7 +264,7 @@ When you are ready to go online:
 
 1. Create a Cloudflare account.  
 2. Install Wrangler / connect GitHub per Cloudflare’s Next.js (OpenNext) docs.  
-3. Add the **same** public env vars as secrets/vars on the Worker (`NEXT_PUBLIC_SUPABASE_URL`, anon key, site URL).  
+3. Add the **same** public env vars as secrets/vars on the Worker (`NEXT_PUBLIC_SUPABASE_URL`, publishable or anon key, site URL).  
 4. Point **customkeyworks.com** DNS at Cloudflare (free SSL).  
 5. Set `NEXT_PUBLIC_SITE_URL=https://customkeyworks.com` and keep the Auth redirect URLs from Step 5.  
 6. Budget **Workers Paid (~$5/month)** before launch — the free 10 ms CPU limit is usually too small for this app. Set a spending limit.
@@ -263,8 +304,8 @@ You can develop the storefront and studio without Stripe.
 
 | Symptom | Likely fix |
 | --- | --- |
-| Auth says “not configured” | `web/.env.local` missing URL or anon key; restart `npm run dev` |
-| Login redirect fails | Supabase Auth → URL Configuration must include `http://localhost:3000/auth/callback` |
+| Auth says “not configured” | `web/.env.local` missing URL or anon/publishable key; restart `npm run dev` |
+| Login redirect fails | Supabase Auth → URL Configuration must include `http://localhost:3000/**` |
 | SQL errors on migrate | Use a **fresh** project and paste `supabase/all-migrations.sql` once |
 | Admin missing | Set `OWNER_EMAILS` before signup, or set `profiles.role` to `owner` in Table Editor |
 | `npm` / `node` not found | Reinstall Node LTS and reopen the terminal |
