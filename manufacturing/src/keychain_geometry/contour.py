@@ -38,6 +38,14 @@ def build_contoured_plate(
     closing, solid counters, smoothed exterior.
     """
     from keychain_geometry.plate import PlateParams, build_backing_plate
+    from keychain_geometry.smooth import SmoothParams, SmoothStrength, smooth_color_paths
+
+    # Smooth artwork contours first (Chaikin / densify) so plate follows soft paths
+    smoothed, _metrics = smooth_color_paths(
+        colors,
+        SmoothParams(strength=SmoothStrength.high, tolerance_mm=0.05),
+        px_per_mm=px_per_mm,
+    )
 
     params = PlateParams(
         border_mm=border_mm,
@@ -46,7 +54,7 @@ def build_contoured_plate(
         exterior_round_mm=exterior_round_mm,
         simplify_tolerance_mm=simplify_tolerance_mm,
     )
-    result = build_backing_plate(colors, px_per_mm=px_per_mm, params=params)
+    result = build_backing_plate(smoothed, px_per_mm=px_per_mm, params=params)
     return ContourResult(
         plate=result.plate,
         border_mm=result.border_mm,

@@ -130,8 +130,19 @@ def _rasterize_meshes(
         rgb = np.array(_hex_rgb(part.hex), dtype=float)
         verts = np.asarray(mesh.vertices, dtype=float)
         faces = np.asarray(mesh.faces, dtype=int)
-        if len(faces) > 25000:
-            faces = faces[np.linspace(0, len(faces) - 1, 25000).astype(int)]
+        # Never stride/subsample faces — that shreds letterforms into triangle
+        # clouds when fast_simplification is unavailable. Prefer a real
+        # decimator; otherwise render the full mesh (Chaikin now simplifies).
+        if len(faces) > 80000:
+            try:
+                simplified = mesh.simplify_quadric_decimation(face_count=60000)
+                verts = np.asarray(simplified.vertices, dtype=float)
+                faces = np.asarray(simplified.faces, dtype=int)
+            except Exception:
+                pass  # keep full mesh; slower but intact
+        # Near-overhead views: keep mostly horizontal faces so thin vertical
+        # walls don't z-fight into a "shredded" top surface.
+        top_biased = elev_deg >= 75.0
         for f in faces:
             tri = verts[f]
             n = np.cross(tri[1] - tri[0], tri[2] - tri[0])
@@ -139,6 +150,8 @@ def _rasterize_meshes(
             if nn < 1e-12:
                 continue
             n /= nn
+            if top_biased and abs(float(n[2])) < 0.55:
+                continue
             xy, depth = _camera_project(tri, elev_deg, azim_deg)
             area2 = (xy[1, 0] - xy[0, 0]) * (xy[2, 1] - xy[0, 1]) - (xy[2, 0] - xy[0, 0]) * (
                 xy[1, 1] - xy[0, 1]
@@ -316,6 +329,14 @@ def render_one(
         max_filaments=max_filaments,
         allow_extra_filament_colors=allow_extra_filament_colors,
     )
+    # Panel 3/4 show the same smoothed paths the solids pipeline extrudes.
+    from keychain_geometry.smooth import SmoothParams, SmoothStrength, smooth_color_paths
+
+    display_colors, _ = smooth_color_paths(
+        result.colors,
+        SmoothParams(strength=SmoothStrength.high, tolerance_mm=0.05),
+        px_per_mm=px_per_mm,
+    )
     if model.backing is not None:
         validation.append(
             f"backing:{model.backing.hex} source={model.backing.source} "
@@ -374,10 +395,10 @@ def render_one(
     ax3.set_aspect("equal")
     ax3.invert_yaxis()
     ax3.set_title("3 vector paths", fontsize=title_fs, fontweight="bold")
-    _draw_colors(ax3, result.colors)
+    _draw_colors(ax3, display_colors)
     ax3.autoscale_view()
     ax3.axis("off")
-    _caption(ax3, "Vector paths: each color traced into closed shapes.")
+    _caption(ax3, "Smoothed vector paths (Chaikin); thin strokes preserved.")
 
     ax4 = fig.add_subplot(1, 5, 4)
     ax4.set_aspect("equal")
@@ -386,7 +407,7 @@ def render_one(
     ax4.add_patch(
         _poly_to_pathpatch(contour.plate, backing_fill, edgecolor="#D32F2F", lw=0)
     )
-    _draw_colors(ax4, result.colors, transform=to_mm)
+    _draw_colors(ax4, display_colors, transform=to_mm)
     xs, ys = contour.plate.exterior.xy
     ax4.plot(xs, ys, color="#D32F2F", linewidth=4.0, solid_capstyle="round", zorder=10)
     if ring is not None:

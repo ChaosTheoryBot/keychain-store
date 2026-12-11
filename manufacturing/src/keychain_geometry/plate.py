@@ -273,6 +273,17 @@ def build_backing_plate(
         plate, round_mm=params.exterior_round_mm, simplify_mm=params.simplify_tolerance_mm
     )
     plate = Polygon(plate.exterior)
+    # Premium die-cut outline: Chaikin + morphological polish (owner quality bar)
+    try:
+        from keychain_geometry.smooth import SmoothParams, SmoothStrength, smooth_plate_polygon
+
+        plate = smooth_plate_polygon(
+            plate,
+            SmoothParams(strength=SmoothStrength.high, tolerance_mm=0.05),
+        )
+        plate = Polygon(plate.exterior)
+    except Exception:
+        pass
 
     hull = plate.convex_hull
     if hull.area > 1e-6 and plate.area / hull.area > 0.92:

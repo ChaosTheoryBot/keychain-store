@@ -526,6 +526,30 @@ def vectorize_artwork(
             claimed = geom if claimed is None else unary_union([claimed, geom])
         colors = [base] + exclusive_others
 
+    # Drop leftover near-white fringe colours after bg removal (checker canvases /
+    # anti-aliased white plate dust) when a saturated subject dominates.
+    if background_removed and len(colors) > 1:
+        def _lum_chroma(hx: str) -> tuple[float, float]:
+            h = hx.lstrip("#")
+            r, g, b = int(h[0:2], 16), int(h[2:4], 16), int(h[4:6], 16)
+            lum = 0.2126 * r + 0.7152 * g + 0.0722 * b
+            chroma = max(r, g, b) - min(r, g, b)
+            return lum, float(chroma)
+
+        areas = [sum(p.area for p in c.polygons) for c in colors]
+        total = sum(areas) or 1.0
+        kept: list[ColorPath] = []
+        for c, a in zip(colors, areas):
+            lum, chroma = _lum_chroma(c.hex)
+            frac = a / total
+            # Near-white, low-chroma, minority → fringe, not intentional artwork
+            if lum >= 220 and chroma < 30 and frac < 0.25:
+                warnings.append(f"dropped_near_white_fringe:{c.hex}_frac={frac:.2f}")
+                continue
+            kept.append(c)
+        if kept:
+            colors = kept
+
     px_per_mm = w / max(target_width_mm, 1e-3)
     warnings.extend(
         _flag_small_features(colors, px_per_mm=px_per_mm, min_feature_mm=min_feature_mm)

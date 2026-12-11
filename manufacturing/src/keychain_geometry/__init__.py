@@ -14,6 +14,13 @@ from keychain_geometry.backing_color import (
 from keychain_geometry.contour import ContourResult, build_contoured_plate
 from keychain_geometry.plate import PlateParams, PlateResult, build_backing_plate
 from keychain_geometry.ring import RingAttachment, attach_ring
+from keychain_geometry.smooth import (
+    SmoothParams,
+    SmoothStrength,
+    SmoothnessMetrics,
+    smooth_color_paths,
+    smooth_plate_polygon,
+)
 from keychain_geometry.solids import SolidModel, SolidPart, build_solid_model
 from keychain_geometry.vectorize import ColorPath, VectorizeResult, vectorize_artwork
 
@@ -35,4 +42,9 @@ __all__ = [
     "build_solid_model",
     "SolidModel",
     "SolidPart",
+    "SmoothParams",
+    "SmoothStrength",
+    "SmoothnessMetrics",
+    "smooth_color_paths",
+    "smooth_plate_polygon",
 ]

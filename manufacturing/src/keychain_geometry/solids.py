@@ -115,8 +115,17 @@ def build_solid_model(
     parts: list[SolidPart] = []
     plate = contour.plate
 
-    backing = choose_backing_color(
+    from keychain_geometry.smooth import SmoothParams, SmoothStrength, smooth_color_paths
+
+    # Smooth artwork paths (px space) before filament fit / extrusion
+    smoothed_colors, _smooth_metrics = smooth_color_paths(
         colors,
+        SmoothParams(strength=SmoothStrength.high, tolerance_mm=0.05),
+        px_per_mm=px_per_mm,
+    )
+
+    backing = choose_backing_color(
+        smoothed_colors,
         max_filaments=max_filaments,
         override_hex=backing_override_hex or base_hex,
         allow_extra_filament_colors=allow_extra_filament_colors,
@@ -124,7 +133,7 @@ def build_solid_model(
     warnings.extend(backing.warnings)
 
     fit = fit_art_colors(
-        colors, backing.art_max_colors, backing_hex=backing.hex
+        smoothed_colors, backing.art_max_colors, backing_hex=backing.hex
     )
     art_colors = fit.colors
     warnings.extend(fit.warnings)
