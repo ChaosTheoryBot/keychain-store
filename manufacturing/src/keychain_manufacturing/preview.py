@@ -18,11 +18,17 @@ def render_preview(
     size_px: int = 512,
 ) -> np.ndarray:
     """Render a simple top-down RGBA preview. Not a substitute for Bambu slice preview."""
-    w_mm = cfg.dimensions.width_mm
-    h_mm = cfg.dimensions.height_mm
-    pad = 1.1
-    span_x = w_mm * pad
-    span_y = h_mm * pad
+    if model.body_bounds is not None:
+        xmin, ymin, _, xmax, ymax, _ = model.body_bounds
+        w_mm = max(xmax - xmin, 1.0)
+        h_mm = max(ymax - ymin, 1.0)
+    else:
+        w_mm = cfg.dimensions.width_mm
+        h_mm = cfg.dimensions.height_mm
+    pad = 1.15
+    span = max(w_mm, h_mm) * pad
+    span_x = span
+    span_y = span
     img = Image.new("RGBA", (size_px, size_px), (245, 242, 238, 255))
     draw = ImageDraw.Draw(img)
 

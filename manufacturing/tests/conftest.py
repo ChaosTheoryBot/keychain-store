@@ -46,7 +46,7 @@ def base_job(simple_logo: Path) -> dict:
         "dimensions": {"width_mm": 40, "height_mm": 40, "thickness_mm": 3.0},
         "shape": "rounded_rectangle",
         "corner_radius_mm": 4.0,
-        "hole": {"x_mm": 0.0, "y_mm": 14.0, "diameter_mm": 4.0},
+        "hole": {"x_mm": 0.0, "y_mm": 14.0, "diameter_mm": 4.0, "auto": False},
         "artwork_mode": "raised",
         "artwork_height_mm": 0.8,
         "max_colors": 4,

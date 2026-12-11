@@ -8,6 +8,7 @@ export const DEFAULT_PRODUCT_SLUG = "custom-keychain";
 export const DEFAULT_PRODUCT_ID = "11111111-1111-1111-1111-111111111111";
 
 export const SHAPE_OPTIONS = [
+  { id: "silhouette", label: "Subject silhouette (recommended)" },
   { id: "rounded_rect", label: "Rounded rectangle" },
   { id: "circle", label: "Circle" },
   { id: "tag", label: "Tag" },
@@ -51,9 +52,10 @@ export const FALLBACK_CONSTRAINTS = {
   max_text_length: 48,
   max_notes_length: 500,
   complexity_color_threshold: 3,
-  allowed_shapes: ["rounded_rect", "circle", "tag"] as const,
+  allowed_shapes: ["silhouette", "rounded_rect", "circle", "tag"] as const,
   allowed_fonts: ["Outfit", "DM Sans", "Georgia"] as const,
   allowed_hole_placements: {
+    silhouette: ["top_center"],
     rounded_rect: ["top_center", "top_left", "top_right"],
     circle: ["top_center"],
     tag: ["top_center", "top_left"],

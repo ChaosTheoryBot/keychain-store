@@ -10,5 +10,7 @@ build/
 venv/
 *.stl
 *.3mf
+!tests/fixtures/samples/*.3mf
+!tests/fixtures/samples/*.stl
 .coverage
 htmlcov/

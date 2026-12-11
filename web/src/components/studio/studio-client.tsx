@@ -380,7 +380,19 @@ export function StudioClient({ signedIn, userEmail }: Props) {
               ? result.colors.map((c) => ({ hex: c.hex }))
               : [{ hex: "#F5F5F0" }, { hex: brand.accent }]
           }
+          artworkUrl={result?.previewUrl ?? null}
+          nameText={
+            result
+              ? (prompt.match(/\bfor\s+([A-Za-z]{2,16})\b/i)?.[1] ??
+                prompt.match(/\bnamed?\s+([A-Za-z]{2,16})\b/i)?.[1] ??
+                undefined)
+              : "MAX"
+          }
         />
+        <p className="mt-2 text-xs text-muted">
+          Preview body uses the same subject silhouette the printer gets — not a
+          round plaque.
+        </p>
       </section>
     </div>
   );

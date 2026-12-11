@@ -72,7 +72,7 @@ export function ConfigureClient({
 
   const [text, setText] = useState(reorder.text ?? "");
   const [font, setFont] = useState(reorder.font ?? "Outfit");
-  const [shape, setShape] = useState(reorder.shape ?? "rounded_rect");
+  const [shape, setShape] = useState(reorder.shape ?? "silhouette");
   const [holePlacement, setHolePlacement] = useState(
     reorder.holePlacement ?? "top_center",
   );

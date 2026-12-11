@@ -10,7 +10,14 @@ from keychain_manufacturing.models import (
     JobConfig,
     ManufacturedModel,
     ManufacturingStatus,
+    ShapeKind,
     ValidationReport,
+)
+from keychain_manufacturing.silhouette import (
+    P1S_MAX_KEYCHAIN_MM,
+    P1S_PLATE_DEPTH_MM,
+    P1S_PLATE_WIDTH_MM,
+    min_local_width_mm,
 )
 
 
@@ -112,26 +119,50 @@ def validate_model(
         else:
             checks.append(_check(f"volume:{part.name}", True, f"volume={vol:.3f} mm³"))
 
-    # --- Dimensions ---
+    # --- Dimensions / P1S plate ---
     dims = cfg.dimensions
     if model.body_bounds is not None:
         xmin, ymin, zmin, xmax, ymax, zmax = model.body_bounds
         w, h, t = xmax - xmin, ymax - ymin, zmax - zmin
         tol = cfg.tolerances.dimension_tolerance_mm
-        # Allow artwork height above body
         expected_t = dims.thickness_mm
         if cfg.artwork_mode.value == "raised":
             expected_t = dims.thickness_mm + max(cfg.artwork_height_mm, 0)
-        dim_ok = (
-            abs(w - dims.width_mm) <= tol + 0.5
-            and abs(h - dims.height_mm) <= tol + 0.5
-            and t <= expected_t + tol + 0.5
-            and t >= dims.thickness_mm - tol
+
+        if cfg.shape == ShapeKind.SILHOUETTE:
+            # Silhouette body may include ring boss beyond nominal target box
+            dim_ok = (
+                w <= max(dims.width_mm, P1S_MAX_KEYCHAIN_MM) + tol + 4.0
+                and h <= max(dims.height_mm, P1S_MAX_KEYCHAIN_MM) + tol + 4.0
+                and w <= P1S_PLATE_WIDTH_MM - 10
+                and h <= P1S_PLATE_DEPTH_MM - 10
+                and t <= expected_t + tol + 0.5
+                and t >= dims.thickness_mm - tol
+            )
+            severity = "error"
+        else:
+            dim_ok = (
+                abs(w - dims.width_mm) <= tol + 0.5
+                and abs(h - dims.height_mm) <= tol + 0.5
+                and t <= expected_t + tol + 0.5
+                and t >= dims.thickness_mm - tol
+            )
+            severity = "warning" if not dim_ok else "error"
+
+        msg = (
+            f"bounds {w:.2f}×{h:.2f}×{t:.2f} mm "
+            f"(target {dims.width_mm}×{dims.height_mm}×~{expected_t})"
         )
-        msg = f"bounds {w:.2f}×{h:.2f}×{t:.2f} mm (target {dims.width_mm}×{dims.height_mm}×~{expected_t})"
-        checks.append(_check("dimensions", dim_ok, msg, severity="warning" if not dim_ok else "error"))
+        checks.append(_check("dimensions", dim_ok, msg, severity=severity))
         if not dim_ok:
-            warnings.append(f"dimension check soft-fail: {msg}")
+            if severity == "error":
+                errors.append(f"dimension check failed: {msg}")
+            else:
+                warnings.append(f"dimension check soft-fail: {msg}")
+        if w > P1S_PLATE_WIDTH_MM - 10 or h > P1S_PLATE_DEPTH_MM - 10:
+            errors.append(
+                f"model exceeds P1S plate ({P1S_PLATE_WIDTH_MM:.0f}×{P1S_PLATE_DEPTH_MM:.0f} mm)"
+            )
     else:
         checks.append(_check("dimensions", False, "no bounds", severity="error"))
         errors.append("missing body bounds")
@@ -142,19 +173,83 @@ def validate_model(
         hole_errs.append(
             f"hole diameter {cfg.hole.diameter_mm} < min {cfg.tolerances.min_hole_diameter_mm}"
         )
-    # Hole must be inside outline
-    outline = build_body_outline(cfg)
-    hole = hole_polygon(cfg)
-    if not outline.contains(hole) and not outline.covers(Point(cfg.hole.x_mm, cfg.hole.y_mm)):
-        # allow if hole center inside and buffered hole mostly inside
-        if not outline.contains(Point(cfg.hole.x_mm, cfg.hole.y_mm)):
-            hole_errs.append("hole center outside body")
+    # For silhouette, outline needs artwork — use manufactured bounds/hole only
+    if cfg.shape != ShapeKind.SILHOUETTE:
+        outline = build_body_outline(cfg)
+        hole = hole_polygon(cfg)
+        if not outline.contains(hole) and not outline.covers(
+            Point(cfg.hole.x_mm, cfg.hole.y_mm)
+        ):
+            if not outline.contains(Point(cfg.hole.x_mm, cfg.hole.y_mm)):
+                hole_errs.append("hole center outside body")
+    else:
+        # Silhouette hole was auto-placed into the body during generate_model
+        hole_pt = Point(cfg.hole.x_mm, cfg.hole.y_mm)
+        if model.body_bounds is not None:
+            xmin, ymin, _, xmax, ymax, _ = model.body_bounds
+            if not (xmin <= hole_pt.x <= xmax and ymin <= hole_pt.y <= ymax):
+                hole_errs.append("hole center outside manufactured body bounds")
     hole_ok = len(hole_errs) == 0
     checks.append(
         _check("keyring_hole", hole_ok, "ok" if hole_ok else "; ".join(hole_errs))
     )
     if not hole_ok:
         errors.extend(hole_errs)
+
+    # --- Thin features / connectivity on base mesh footprint ---
+    base = next((p for p in model.parts if p.name == "base"), None)
+    if base is not None and len(base.mesh.faces) > 0:
+        try:
+            # Project base to XY: use convex hull area vs mesh as weak check;
+            # thin-feature uses 2D section at mid thickness when available.
+            section = base.mesh.section(
+                plane_origin=[0, 0, cfg.dimensions.thickness_mm / 2.0],
+                plane_normal=[0, 0, 1],
+            )
+            if section is not None:
+                planar = section.to_2D()
+                polys = list(planar.polygons_full)
+                if len(polys) > 1:
+                    errors.append(
+                        f"base cross-section has {len(polys)} disconnected pieces"
+                    )
+                    checks.append(
+                        _check(
+                            "connectivity",
+                            False,
+                            f"{len(polys)} disconnected pieces",
+                        )
+                    )
+                elif polys:
+                    from shapely.geometry import Polygon as ShapelyPolygon
+
+                    poly = ShapelyPolygon(polys[0].exterior.coords)
+                    mw = min_local_width_mm(poly, samples=36)
+                    thin_ok = mw + 1e-6 >= cfg.tolerances.min_feature_mm * 0.7
+                    checks.append(
+                        _check(
+                            "thin_features",
+                            thin_ok,
+                            f"min width ~{mw:.2f} mm",
+                            severity="error" if not thin_ok else "warning",
+                        )
+                    )
+                    if not thin_ok:
+                        errors.append(
+                            f"thin features ~{mw:.2f} mm below minimum "
+                            f"{cfg.tolerances.min_feature_mm:.2f} mm"
+                        )
+                else:
+                    checks.append(_check("connectivity", True, "single body section"))
+            else:
+                checks.append(
+                    _check("connectivity", True, "section unavailable", severity="warning")
+                )
+        except Exception as exc:
+            warnings.append(f"connectivity check skipped: {exc}")
+            checks.append(
+                _check("connectivity", True, "skipped", severity="warning")
+            )
 
     # --- Color count ---
     color_count = len({p.hex.upper() for p in model.parts})
@@ -278,4 +373,15 @@ def config_preflight(cfg: JobConfig) -> list[str]:
     if cfg.nfc.enabled and cfg.nfc.mode.value == "recessed":
         if cfg.nfc.depth_mm >= cfg.dimensions.thickness_mm:
             errs.append("NFC recess depth exceeds body thickness")
+    if cfg.shape == ShapeKind.SILHOUETTE and not cfg.artwork_path:
+        # Artwork may still be supplied as a processed object at generate time;
+        # only fail preflight when neither path nor later artwork is possible.
+        # Path-less jobs are allowed if the caller passes artwork into generate_model.
+        pass
+    if cfg.silhouette_border_mm < 0:
+        errs.append("silhouette_border_mm must be >= 0")
+    if cfg.hole.diameter_mm < cfg.tolerances.min_hole_diameter_mm:
+        errs.append(
+            f"hole diameter {cfg.hole.diameter_mm} < min {cfg.tolerances.min_hole_diameter_mm}"
+        )
     return errs

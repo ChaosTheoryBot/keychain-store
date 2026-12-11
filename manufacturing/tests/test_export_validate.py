@@ -108,7 +108,8 @@ def test_bad_hole_fails_preflight():
     cfg = JobConfig(
         job_id="bad",
         dimensions=Dimensions(40, 40, 3),
-        hole=HoleSpec(0, 25, 10),  # too close / large
+        shape=ShapeKind.ROUNDED_RECTANGLE,
+        hole=HoleSpec(0, 25, 10, auto=False),  # too close / large
     )
     errs = config_preflight(cfg)
     assert errs

@@ -1,0 +1,52 @@
+import { describe, expect, it } from "vitest";
+import {
+  demoAppleSilhouette,
+  extractSilhouetteFromRgba,
+} from "@/lib/preview/silhouette";
+
+function paintCircle(
+  rgba: Uint8ClampedArray,
+  width: number,
+  height: number,
+  cx: number,
+  cy: number,
+  r: number,
+) {
+  for (let y = 0; y < height; y++) {
+    for (let x = 0; x < width; x++) {
+      const d = Math.hypot(x - cx, y - cy);
+      if (d <= r) {
+        const i = (y * width + x) * 4;
+        rgba[i] = 198;
+        rgba[i + 1] = 40;
+        rgba[i + 2] = 40;
+        rgba[i + 3] = 255;
+      }
+    }
+  }
+}
+
+describe("silhouette preview extraction", () => {
+  it("extracts a subject outline from opaque artwork (not a plaque)", () => {
+    const w = 128;
+    const h = 128;
+    const rgba = new Uint8ClampedArray(w * h * 4);
+    paintCircle(rgba, w, h, 64, 70, 40);
+    // stem bump
+    paintCircle(rgba, w, h, 64, 28, 10);
+
+    const path = extractSilhouetteFromRgba(rgba, w, h, 40, 40, 4, 1.6);
+    expect(path).not.toBeNull();
+    expect(path!.exterior.length).toBeGreaterThan(8);
+    expect(path!.widthMm).toBeGreaterThan(20);
+    expect(path!.heightMm).toBeGreaterThan(20);
+    // Hole sits near the top
+    expect(path!.hole.y).toBeGreaterThan(0);
+  });
+
+  it("provides a demo apple silhouette for empty studio state", () => {
+    const demo = demoAppleSilhouette(40);
+    expect(demo.exterior.length).toBeGreaterThan(10);
+    expect(demo.hole.radiusMm).toBe(2);
+  });
+});

@@ -1,0 +1,653 @@
+"""Subject-shaped silhouette extraction and keyring boss placement.
+
+Keychains are NOT generic plaques: the body outline follows the artwork
+subject (largest opaque contour), with an outward border, automatic ring
+boss, and clear validation failures for disconnected / thin geometry.
+"""
+
+from __future__ import annotations
+
+import math
+from dataclasses import dataclass, field
+
+import cv2
+import numpy as np
+from shapely.affinity import scale, translate
+from shapely.geometry import LineString, MultiPolygon, Point, Polygon
+from shapely.ops import unary_union
+from shapely.validation import make_valid
+
+from keychain_manufacturing.models import HoleSpec, Tolerances
+
+
+class SilhouetteError(ValueError):
+    """Raised when silhouette geometry cannot be manufactured safely."""
+
+
+@dataclass
+class SilhouetteResult:
+    """2D silhouette in mm, centered near origin, ready for extrusion."""
+
+    subject: Polygon
+    body: Polygon  # subject + outward border (+ optional ring boss union)
+    hole: HoleSpec
+    ring_boss: Polygon | None = None
+    width_mm: float = 0.0
+    height_mm: float = 0.0
+    warnings: list[str] = field(default_factory=list)
+    holes_preserved: int = 0
+
+
+# P1S textured PEI usable area (matches plate.py defaults)
+P1S_PLATE_WIDTH_MM = 256.0
+P1S_PLATE_DEPTH_MM = 256.0
+P1S_MAX_KEYCHAIN_MM = 80.0  # single-item soft product limit
+P1S_MIN_KEYCHAIN_MM = 18.0
+
+
+def opaque_mask_from_rgba(rgba: np.ndarray, alpha_threshold: int = 128) -> np.ndarray:
+    """Boolean mask of opaque pixels from HxWx4 uint8 array."""
+    if rgba.ndim != 3 or rgba.shape[2] < 4:
+        raise SilhouetteError("silhouette requires RGBA artwork with alpha channel")
+    return rgba[:, :, 3] >= alpha_threshold
+
+
+def opaque_mask_from_layers(layers_masks: list[np.ndarray]) -> np.ndarray:
+    if not layers_masks:
+        raise SilhouetteError("no artwork layers for silhouette")
+    mask = np.zeros_like(layers_masks[0], dtype=bool)
+    for m in layers_masks:
+        mask |= m.astype(bool)
+    return mask
+
+
+def extract_silhouette_polygon(
+    mask: np.ndarray,
+    width_mm: float,
+    height_mm: float,
+    *,
+    simplify_mm: float = 0.12,
+    smooth_mm: float = 0.25,
+    min_hole_area_mm2: float = 2.0,
+    min_component_area_ratio: float = 0.08,
+) -> tuple[Polygon, list[str]]:
+    """Largest opaque contour → Shapely polygon in mm (centered).
+
+    Preserves significant interior holes. Raises SilhouetteError on failure.
+    """
+    warnings: list[str] = []
+    if mask is None or not np.any(mask):
+        raise SilhouetteError("silhouette mask is empty — artwork has no opaque subject")
+
+    u8 = (mask.astype(np.uint8) * 255)
+    # Morph close to bridge small gaps between lobes (toes, leaves) without
+    # swallowing intended interior holes of meaningful size.
+    k = cv2.getStructuringElement(cv2.MORPH_ELLIPSE, (7, 7))
+    u8 = cv2.morphologyEx(u8, cv2.MORPH_CLOSE, k)
+
+    contours, hierarchy = cv2.findContours(u8, cv2.RETR_CCOMP, cv2.CHAIN_APPROX_NONE)
+    if not contours or hierarchy is None:
+        raise SilhouetteError("no contours found in artwork silhouette")
+
+    h, w = mask.shape[:2]
+    sx = width_mm / float(w)
+    sy = height_mm / float(h)
+    px_area_to_mm2 = sx * sy
+
+    hier = hierarchy[0]
+
+    def contour_to_ring(contour: np.ndarray) -> list[tuple[float, float]] | None:
+        pts = contour.reshape(-1, 2).astype(float)
+        if len(pts) < 3:
+            return None
+        xs = pts[:, 0] * sx - width_mm / 2.0
+        ys = (h - pts[:, 1]) * sy - height_mm / 2.0
+        coords = list(zip(xs.tolist(), ys.tolist(), strict=False))
+        if coords[0] != coords[-1]:
+            coords.append(coords[0])
+        if len(coords) < 4:
+            return None
+        return coords
+
+    # Collect top-level (parent == -1) exteriors
+    exteriors: list[tuple[int, float, Polygon]] = []
+    for i, c in enumerate(contours):
+        if hier[i][3] != -1:
+            continue
+        ring = contour_to_ring(c)
+        if ring is None:
+            continue
+        poly = Polygon(ring)
+        if not poly.is_valid:
+            poly = make_valid(poly)
+        if poly.is_empty:
+            continue
+        if poly.geom_type == "MultiPolygon":
+            # Take largest piece of this contour
+            poly = max(poly.geoms, key=lambda g: g.area)
+        if poly.area < 1e-4:
+            continue
+        exteriors.append((i, float(poly.area), poly))
+
+    if not exteriors:
+        raise SilhouetteError("no valid exterior silhouette contour")
+
+    exteriors.sort(key=lambda t: t[1], reverse=True)
+    largest_idx, largest_area, subject = exteriors[0]
+
+    # Reject / warn on disconnected secondary pieces
+    secondary = [e for e in exteriors[1:] if e[1] >= largest_area * min_component_area_ratio]
+    if secondary:
+        raise SilhouetteError(
+            f"disconnected silhouette pieces detected ({1 + len(secondary)} large components). "
+            "Use a single connected subject outline."
+        )
+    for e in exteriors[1:]:
+        if e[1] > 1e-3:
+            warnings.append(
+                f"small disconnected component (~{e[1]:.1f} mm²) ignored; "
+                "only the largest subject outline is used"
+            )
+
+    # Attach significant holes from children of largest exterior
+    holes: list[list[tuple[float, float]]] = []
+    child = hier[largest_idx][2]
+    while child != -1:
+        hole_ring = contour_to_ring(contours[child])
+        if hole_ring is not None:
+            hp = Polygon(hole_ring)
+            if not hp.is_valid:
+                hp = make_valid(hp)
+            if not hp.is_empty and hp.area * px_area_to_mm2 >= min_hole_area_mm2 * 0.01:
+                # Contour area is already in mm² after coord transform
+                if hp.area >= min_hole_area_mm2:
+                    holes.append(list(hp.exterior.coords))
+                else:
+                    warnings.append(
+                        f"tiny interior hole (~{hp.area:.2f} mm²) filled for printability"
+                    )
+        child = hier[child][0]
+
+    if holes:
+        subject = Polygon(list(subject.exterior.coords), holes=holes)
+        if not subject.is_valid:
+            subject = make_valid(subject)
+        if subject.geom_type == "MultiPolygon":
+            subject = max(subject.geoms, key=lambda g: g.area)
+
+    # Smooth then simplify (closing also reconnects near-touching lobes)
+    if smooth_mm > 0:
+        subject = subject.buffer(smooth_mm).buffer(-smooth_mm)
+        if subject.is_empty:
+            raise SilhouetteError("silhouette vanished during smoothing")
+        if subject.geom_type == "MultiPolygon":
+            # Prefer reconnect: larger smooth, else fail on truly separate pieces
+            subject = subject.buffer(smooth_mm * 1.5).buffer(-smooth_mm * 1.5)
+            if subject.geom_type == "MultiPolygon":
+                pieces = sorted(subject.geoms, key=lambda g: g.area, reverse=True)
+                if len(pieces) > 1 and pieces[1].area >= pieces[0].area * min_component_area_ratio:
+                    raise SilhouetteError(
+                        f"disconnected silhouette pieces detected ({len(pieces)} large components). "
+                        "Use a single connected subject outline."
+                    )
+                subject = pieces[0]
+    if simplify_mm > 0:
+        subject = subject.simplify(simplify_mm, preserve_topology=True)
+        if subject.is_empty or subject.geom_type != "Polygon":
+            if isinstance(subject, MultiPolygon) and len(subject.geoms):
+                subject = max(subject.geoms, key=lambda g: g.area)
+            else:
+                raise SilhouetteError("silhouette invalid after simplify")
+
+    if not subject.is_valid:
+        subject = make_valid(subject)
+        if subject.geom_type != "Polygon":
+            if isinstance(subject, MultiPolygon) and len(subject.geoms):
+                subject = max(subject.geoms, key=lambda g: g.area)
+            else:
+                raise SilhouetteError("silhouette not a single polygon after repair")
+
+    if subject.area < 20:
+        raise SilhouetteError(f"silhouette area too small ({subject.area:.1f} mm²)")
+
+    return subject, warnings
+
+
+def fit_polygon_to_bounds(
+    poly: Polygon,
+    target_width_mm: float,
+    target_height_mm: float,
+    *,
+    margin_mm: float = 0.0,
+) -> Polygon:
+    """Uniformly scale + center polygon to fit inside target box."""
+    minx, miny, maxx, maxy = poly.bounds
+    bw = max(maxx - minx, 1e-6)
+    bh = max(maxy - miny, 1e-6)
+    avail_w = max(target_width_mm - 2 * margin_mm, 1.0)
+    avail_h = max(target_height_mm - 2 * margin_mm, 1.0)
+    s = min(avail_w / bw, avail_h / bh)
+    cx = (minx + maxx) / 2.0
+    cy = (miny + maxy) / 2.0
+    scaled = scale(poly, xfact=s, yfact=s, origin=(cx, cy))
+    return _center_polygon(scaled)
+
+
+def _center_polygon(poly: Polygon) -> Polygon:
+    minx, miny, maxx, maxy = poly.bounds
+    return translate(poly, xoff=-(minx + maxx) / 2.0, yoff=-(miny + maxy) / 2.0)
+
+
+def apply_body_border(subject: Polygon, border_mm: float) -> Polygon:
+    """Outward offset so the body has a printable wall/border around artwork."""
+    if border_mm <= 0:
+        return subject
+    body = subject.buffer(border_mm, join_style=1, quad_segs=16)
+    if body.is_empty:
+        raise SilhouetteError("body empty after border offset")
+    if body.geom_type == "MultiPolygon":
+        # Border should not reconnect distant pieces; if it does, fail clearly
+        pieces = sorted(body.geoms, key=lambda g: g.area, reverse=True)
+        if len(pieces) > 1 and pieces[1].area > pieces[0].area * 0.05:
+            raise SilhouetteError(
+                "border offset produced multiple body pieces — subject outline is fragmented"
+            )
+        body = pieces[0]
+    if not body.is_valid:
+        body = make_valid(body)
+        if body.geom_type == "MultiPolygon":
+            body = max(body.geoms, key=lambda g: g.area)
+    return body
+
+
+def min_local_width_mm(poly: Polygon, samples: int = 64) -> float:
+    """Approximate minimum corridor width via raster distance transform.
+
+    Uses medial-ridge samples (local maxima of distance-to-boundary) so
+    near-edge grid hits do not report bogus near-zero widths.
+    """
+    if poly.is_empty or poly.area < 1e-6:
+        return 0.0
+
+    minx, miny, maxx, maxy = poly.bounds
+    pad = 1.0
+    # ~0.25 mm per pixel
+    px_per_mm = 4.0
+    w = max(16, int(math.ceil((maxx - minx + 2 * pad) * px_per_mm)))
+    h = max(16, int(math.ceil((maxy - miny + 2 * pad) * px_per_mm)))
+    # Cap raster size
+    scale = 1.0
+    if w * h > 512 * 512:
+        scale = (512 * 512) / (w * h)
+        w = max(16, int(w * scale**0.5))
+        h = max(16, int(h * scale**0.5))
+        px_per_mm = w / (maxx - minx + 2 * pad)
+
+    mask = np.zeros((h, w), dtype=np.uint8)
+    # Draw filled polygon via OpenCV
+    def to_px(x: float, y: float) -> tuple[int, int]:
+        px = int(round((x - minx + pad) * px_per_mm))
+        py = int(round((maxy + pad - y) * px_per_mm))
+        return px, py
+
+    exterior = np.array([to_px(x, y) for x, y in poly.exterior.coords], dtype=np.int32)
+    cv2.fillPoly(mask, [exterior], 255)
+    for interior in poly.interiors:
+        hole = np.array([to_px(x, y) for x, y in interior.coords], dtype=np.int32)
+        cv2.fillPoly(mask, [hole], 0)
+
+    if not np.any(mask):
+        return 0.0
+
+    dist = cv2.distanceTransform(mask, cv2.DIST_L2, 5)
+    # Ridge samples: local maxima of distance
+    kernel = np.ones((3, 3), dtype=np.uint8)
+    dilated = cv2.dilate(dist, kernel)
+    ridges = (dist > 0.75) & (dist + 1e-6 >= dilated)
+    vals = dist[ridges]
+    if vals.size == 0:
+        vals = dist[dist > 0]
+    if vals.size == 0:
+        return 0.0
+    # Convert pixels → mm diameter; use 5th percentile of ridges to ignore tips dust
+    widths_px = 2.0 * vals
+    width_mm = float(np.percentile(widths_px, 5)) / px_per_mm
+    return width_mm
+
+
+def thicken_for_min_feature(poly: Polygon, min_feature_mm: float) -> Polygon:
+    """Morphological close in polygon space so corridors meet min feature width."""
+    if min_feature_mm <= 0 or poly.is_empty:
+        return poly
+    r = min_feature_mm / 2.0
+    closed = poly.buffer(r, join_style=1, quad_segs=12).buffer(-r, join_style=1, quad_segs=12)
+    if closed.is_empty:
+        return poly
+    if closed.geom_type == "MultiPolygon":
+        closed = max(closed.geoms, key=lambda g: g.area)
+    if not closed.is_valid:
+        closed = make_valid(closed)
+        if closed.geom_type == "MultiPolygon":
+            closed = max(closed.geoms, key=lambda g: g.area)
+    return closed if closed.geom_type == "Polygon" else poly
+
+
+def place_ring_boss(
+    body: Polygon,
+    *,
+    hole_diameter_mm: float,
+    min_wall_mm: float,
+    boss_extra_mm: float = 1.5,
+) -> tuple[Polygon, HoleSpec, Polygon]:
+    """Add a printable ring tab at the top of the outline and return hole spec.
+
+    Chooses the highest point on the exterior, places a circular boss centered
+    just outside/on the rim so the hole keeps ``min_wall_mm`` of material, then
+    unions the boss into the body.
+    """
+    if body.is_empty or body.geom_type != "Polygon":
+        raise SilhouetteError("cannot place ring boss on empty/non-polygon body")
+
+    hole_r = hole_diameter_mm / 2.0
+    if hole_r <= 0:
+        raise SilhouetteError("hole diameter must be positive")
+
+    boss_r = hole_r + min_wall_mm + boss_extra_mm * 0.25
+    # Required clearance from hole center to body exterior after merge
+    needed = hole_r + min_wall_mm
+
+    coords = list(body.exterior.coords)
+    # Candidate points: top 25% by Y
+    max_y = max(c[1] for c in coords)
+    min_y = min(c[1] for c in coords)
+    span = max(max_y - min_y, 1e-6)
+    top_band = max_y - 0.25 * span
+    candidates = [c for c in coords if c[1] >= top_band]
+    if not candidates:
+        candidates = coords
+
+    # Prefer near horizontal center among top points
+    cx_body = (body.bounds[0] + body.bounds[2]) / 2.0
+    candidates.sort(key=lambda c: (abs(c[0] - cx_body), -c[1]))
+
+    best: tuple[Polygon, HoleSpec, Polygon, float] | None = None
+
+    for px, py in candidates[:24]:
+        # Push boss center outward along radial direction from body centroid
+        centroid = body.centroid
+        vx, vy = px - centroid.x, py - centroid.y
+        norm = (vx * vx + vy * vy) ** 0.5
+        if norm < 1e-6:
+            vx, vy = 0.0, 1.0
+            norm = 1.0
+        ux, uy = vx / norm, vy / norm
+        # Place hole center so boss sits on the rim
+        hx = px + ux * (boss_r * 0.15)
+        hy = py + uy * (boss_r * 0.35 + 0.2)
+        # Prefer strictly above the top for tab feel
+        hy = max(hy, max_y - min_wall_mm * 0.25)
+
+        boss = Point(hx, hy).buffer(boss_r, quad_segs=32)
+        merged = unary_union([body, boss])
+        if merged.geom_type == "MultiPolygon":
+            continue
+        # Ensure hole is fully inside merged body with wall
+        eroded = merged.buffer(-needed)
+        if eroded.is_empty or not eroded.contains(Point(hx, hy)):
+            # Nudge further out
+            hx2 = hx + ux * (min_wall_mm * 0.5)
+            hy2 = hy + uy * (min_wall_mm * 0.5)
+            boss = Point(hx2, hy2).buffer(boss_r, quad_segs=32)
+            hx, hy = hx2, hy2
+            merged = unary_union([body, boss])
+            if merged.geom_type == "MultiPolygon":
+                continue
+            eroded = merged.buffer(-needed)
+            if eroded.is_empty or not eroded.contains(Point(hx, hy)):
+                continue
+
+        # Score: prefer higher hole, closer to center X
+        score = hy - 0.15 * abs(hx - cx_body)
+        hole_spec = HoleSpec(x_mm=float(hx), y_mm=float(hy), diameter_mm=hole_diameter_mm)
+        if best is None or score > best[3]:
+            best = (merged, hole_spec, boss, score)
+
+    if best is None:
+        # Fallback: explicit top-center tab above bbox
+        minx, miny, maxx, maxy = body.bounds
+        hx = (minx + maxx) / 2.0
+        hy = maxy + needed * 0.85
+        boss = Point(hx, hy).buffer(boss_r, quad_segs=32)
+        merged = unary_union([body, boss])
+        if merged.geom_type == "MultiPolygon":
+            merged = max(merged.geoms, key=lambda g: g.area)
+        eroded = merged.buffer(-needed)
+        if eroded.is_empty or not eroded.contains(Point(hx, hy)):
+            raise SilhouetteError(
+                "could not place keyring hole with required wall clearance — "
+                "try a larger size or simpler outline"
+            )
+        hole_spec = HoleSpec(x_mm=float(hx), y_mm=float(hy), diameter_mm=hole_diameter_mm)
+        return merged, hole_spec, boss
+
+    return best[0], best[1], best[2]
+
+
+def fit_text_in_silhouette(
+    body: Polygon,
+    content: str,
+    *,
+    preferred_font_mm: float,
+    min_font_mm: float,
+    pad_mm: float = 1.5,
+) -> tuple[float, float, float]:
+    """Return (font_size_mm, x_mm, y_mm) to place text inside the silhouette.
+
+    Uses the largest inscribed axis-aligned box heuristic near the centroid.
+    """
+    if not content.strip():
+        return preferred_font_mm, 0.0, 0.0
+
+    # Shrink body for padding / hole avoidance
+    inset = body.buffer(-pad_mm)
+    if inset.is_empty:
+        inset = body
+    if inset.geom_type == "MultiPolygon":
+        inset = max(inset.geoms, key=lambda g: g.area)
+
+    cx, cy = inset.centroid.x, inset.centroid.y
+    # Estimate available width/height via rays
+    minx, miny, maxx, maxy = inset.bounds
+    avail_w = max(maxx - minx, 1.0)
+    avail_h = max(maxy - miny, 1.0)
+
+    # Approximate text aspect: ~0.6 * len chars wide relative to height
+    n = max(len(content.strip()), 1)
+    aspect = 0.55 * n
+
+    font = preferred_font_mm
+    while font >= min_font_mm - 1e-6:
+        tw = font * aspect
+        th = font * 1.15
+        if tw <= avail_w * 0.9 and th <= avail_h * 0.45:
+            # Place slightly below centroid so ring boss / top art has room
+            y = cy - avail_h * 0.12
+            # Ensure center point is inside
+            if inset.contains(Point(cx, y)) or body.contains(Point(cx, y)):
+                return font, float(cx), float(y)
+        font -= 0.25
+
+    return max(min_font_mm, 2.0), float(cx), float(cy)
+
+
+def validate_silhouette_printability(
+    body: Polygon,
+    hole: HoleSpec,
+    tolerances: Tolerances,
+    *,
+    max_width_mm: float = P1S_MAX_KEYCHAIN_MM,
+    max_height_mm: float = P1S_MAX_KEYCHAIN_MM,
+) -> list[str]:
+    """Return hard validation errors (empty list = ok)."""
+    errors: list[str] = []
+    if body.is_empty:
+        errors.append("body silhouette is empty")
+        return errors
+
+    if body.geom_type == "MultiPolygon":
+        errors.append(
+            f"body has {len(body.geoms)} disconnected pieces — refuse to export"
+        )
+        return errors
+
+    minx, miny, maxx, maxy = body.bounds
+    w, h = maxx - minx, maxy - miny
+    if w > max_width_mm + 1e-6 or h > max_height_mm + 1e-6:
+        errors.append(
+            f"silhouette bounds {w:.1f}×{h:.1f} mm exceed P1S keychain limit "
+            f"{max_width_mm:.0f}×{max_height_mm:.0f} mm"
+        )
+    if w > P1S_PLATE_WIDTH_MM - 10 or h > P1S_PLATE_DEPTH_MM - 10:
+        errors.append(
+            f"silhouette exceeds P1S plate usable area ({P1S_PLATE_WIDTH_MM:.0f}×{P1S_PLATE_DEPTH_MM:.0f} mm)"
+        )
+    if w < P1S_MIN_KEYCHAIN_MM or h < P1S_MIN_KEYCHAIN_MM:
+        errors.append(
+            f"silhouette too small ({w:.1f}×{h:.1f} mm); minimum ~{P1S_MIN_KEYCHAIN_MM:.0f} mm"
+        )
+
+    # Opening test: inward buffer by half min-feature must leave a solid core
+    core = body.buffer(-tolerances.min_feature_mm / 2.0)
+    if core.is_empty:
+        errors.append(
+            f"body thinner than minimum feature {tolerances.min_feature_mm:.2f} mm everywhere"
+        )
+    else:
+        min_w = min_local_width_mm(body)
+        # Soften: only hard-fail when measured corridor width is clearly under
+        if min_w + 1e-6 < tolerances.min_feature_mm * 0.7:
+            errors.append(
+                f"thin feature ~{min_w:.2f} mm below minimum {tolerances.min_feature_mm:.2f} mm"
+            )
+
+    # Hole wall clearance
+    hole_pt = Point(hole.x_mm, hole.y_mm)
+    hole_poly = hole_pt.buffer(hole.diameter_mm / 2.0, quad_segs=32)
+    if not body.contains(hole_poly):
+        # Allow if hole is inside and distance to exterior >= min_wall
+        if not body.contains(hole_pt):
+            errors.append("keyring hole center is outside body")
+        else:
+            dist = body.exterior.distance(hole_pt)
+            for interior in body.interiors:
+                dist = min(dist, LineString(interior.coords).distance(hole_pt))
+            need = hole.diameter_mm / 2.0 + tolerances.min_wall_mm
+            if dist + 1e-6 < need:
+                errors.append(
+                    f"keyring hole wall clearance {dist - hole.diameter_mm / 2.0:.2f} mm "
+                    f"< required {tolerances.min_wall_mm:.2f} mm"
+                )
+
+    return errors
+
+
+def build_silhouette_from_mask(
+    mask: np.ndarray,
+    *,
+    target_width_mm: float,
+    target_height_mm: float,
+    border_mm: float,
+    hole_diameter_mm: float,
+    tolerances: Tolerances,
+    auto_ring: bool = True,
+    hole_override: HoleSpec | None = None,
+) -> SilhouetteResult:
+    """Full pipeline: mask → fitted subject → bordered body → ring boss."""
+    # Extract in a normalized canvas then fit to target
+    subject, warnings = extract_silhouette_polygon(
+        mask,
+        width_mm=target_width_mm,
+        height_mm=target_height_mm,
+        simplify_mm=0.12,
+        smooth_mm=0.28,
+    )
+    subject = fit_polygon_to_bounds(
+        subject,
+        target_width_mm - 2 * border_mm,
+        target_height_mm - 2 * border_mm,
+    )
+    subject = _center_polygon(subject)
+    holes_preserved = len(subject.interiors)
+
+    body = apply_body_border(subject, border_mm)
+    # Close thin corridors / star tips toward printable min feature
+    body = thicken_for_min_feature(body, tolerances.min_feature_mm)
+
+    ring_boss = None
+    if auto_ring and hole_override is None:
+        body, hole, ring_boss = place_ring_boss(
+            body,
+            hole_diameter_mm=hole_diameter_mm,
+            min_wall_mm=tolerances.min_wall_mm,
+        )
+    elif hole_override is not None:
+        hole = hole_override
+    else:
+        # Top of bbox fallback without boss
+        _minx, _miny, _maxx, maxy = body.bounds
+        hole = HoleSpec(
+            x_mm=0.0,
+            y_mm=float(maxy - tolerances.min_wall_mm - hole_diameter_mm / 2.0),
+            diameter_mm=hole_diameter_mm,
+        )
+
+    # Center body + hole + boss together so origin sits at body centroid box
+    minx, miny, maxx, maxy = body.bounds
+    ox = -(minx + maxx) / 2.0
+    oy = -(miny + maxy) / 2.0
+    body = translate(body, xoff=ox, yoff=oy)
+    subject = translate(subject, xoff=ox, yoff=oy)
+    if ring_boss is not None:
+        ring_boss = translate(ring_boss, xoff=ox, yoff=oy)
+    hole = HoleSpec(
+        x_mm=hole.x_mm + ox,
+        y_mm=hole.y_mm + oy,
+        diameter_mm=hole.diameter_mm,
+    )
+
+    errs = validate_silhouette_printability(body, hole, tolerances)
+    if errs:
+        raise SilhouetteError("; ".join(errs))
+
+    minx, miny, maxx, maxy = body.bounds
+    return SilhouetteResult(
+        subject=subject,
+        body=body,
+        hole=hole,
+        ring_boss=ring_boss,
+        width_mm=float(maxx - minx),
+        height_mm=float(maxy - miny),
+        warnings=warnings,
+        holes_preserved=holes_preserved,
+    )
+
+
+def silhouette_mask_from_artwork_path(
+    path: str,
+    *,
+    target_width_mm: float,
+    target_height_mm: float,
+    px_per_mm: float = 10.0,
+) -> np.ndarray:
+    """Load artwork and return opaque mask at manufacturing resolution."""
+    from PIL import Image
+
+    img = Image.open(path).convert("RGBA")
+    tw = max(8, int(round(target_width_mm * px_per_mm)))
+    th = max(8, int(round(target_height_mm * px_per_mm)))
+    img = img.resize((tw, th), Image.Resampling.LANCZOS)
+    rgba = np.array(img)
+    mask = opaque_mask_from_rgba(rgba)
+    if not np.any(mask):
+        raise SilhouetteError("artwork has no opaque pixels for silhouette")
+    return mask

@@ -22,6 +22,13 @@ class ManufacturingStatus(StrEnum):
 
 
 class ShapeKind(StrEnum):
+    """Body outline mode.
+
+    ``silhouette`` extrudes the artwork subject outline (preferred product shape).
+    Legacy geometric plaques remain for compatibility / tests.
+    """
+
+    SILHOUETTE = "silhouette"
     CIRCLE = "circle"
     RECTANGLE = "rectangle"
     ROUNDED_RECTANGLE = "rounded_rectangle"
@@ -48,10 +55,15 @@ class Dimensions:
         errors: list[str] = []
         if self.width_mm <= 0 or self.height_mm <= 0 or self.thickness_mm <= 0:
             errors.append("dimensions must be positive")
+        # P1S plate is 256×256; product keychains stay well under that
+        if self.width_mm > 80 or self.height_mm > 80:
+            errors.append("dimensions exceed 80 mm P1S keychain limit")
         if self.width_mm > 200 or self.height_mm > 200:
             errors.append("dimensions exceed 200 mm safety limit")
         if self.thickness_mm > 20:
             errors.append("thickness exceeds 20 mm safety limit")
+        if self.width_mm < 18 or self.height_mm < 18:
+            errors.append("dimensions below 18 mm minimum printable size")
         return errors
 
 
@@ -60,13 +72,18 @@ class HoleSpec:
     x_mm: float = 0.0
     y_mm: float = 15.0
     diameter_mm: float = 4.0
+    # When True, silhouette engine places a ring boss (ignored for plaque shapes).
+    auto: bool = False
 
     def validate(self, dims: Dimensions, min_wall_mm: float) -> list[str]:
         errors: list[str] = []
         if self.diameter_mm <= 0:
             errors.append("hole diameter must be positive")
+        if self.auto:
+            # Position is chosen during silhouette build; only diameter matters here
+            return errors
         r = self.diameter_mm / 2.0
-        # Hole must fit inside body with wall clearance
+        # Hole must fit inside body with wall clearance (plaque shapes)
         half_w = dims.width_mm / 2.0
         half_h = dims.height_mm / 2.0
         if abs(self.x_mm) + r + min_wall_mm > half_w + 1e-6:
@@ -138,9 +155,9 @@ class JobConfig:
     job_id: str
     artwork_path: str | None = None
     dimensions: Dimensions = field(default_factory=Dimensions)
-    shape: ShapeKind = ShapeKind.ROUNDED_RECTANGLE
+    shape: ShapeKind = ShapeKind.SILHOUETTE
     corner_radius_mm: float = 4.0
-    hole: HoleSpec = field(default_factory=HoleSpec)
+    hole: HoleSpec = field(default_factory=lambda: HoleSpec(auto=True))
     artwork_mode: ArtworkMode = ArtworkMode.RAISED
     artwork_height_mm: float = 0.8
     max_colors: int = 4
@@ -152,11 +169,29 @@ class JobConfig:
     base_color_hex: str = "#FFFFFF"
     order_id: str | None = None
     notes: str = ""
+    # Outward border around subject silhouette (mm). Artwork sits inside.
+    silhouette_border_mm: float = 1.6
+    # When True, fit/scale customer text inside the silhouette automatically.
+    auto_fit_text: bool = True
 
     @classmethod
     def from_dict(cls, data: dict[str, Any]) -> JobConfig:
         dims = Dimensions(**data["dimensions"]) if "dimensions" in data else Dimensions()
-        hole = HoleSpec(**data["hole"]) if "hole" in data else HoleSpec()
+        shape = ShapeKind(data.get("shape", "silhouette"))
+        hole_raw = data.get("hole") or {}
+        if hole_raw:
+            hole = HoleSpec(
+                **{
+                    k: v
+                    for k, v in hole_raw.items()
+                    if k in HoleSpec.__dataclass_fields__
+                }
+            )
+        else:
+            hole = HoleSpec()
+        # Silhouette jobs default to automatic ring-boss placement
+        if shape == ShapeKind.SILHOUETTE and "auto" not in hole_raw:
+            hole.auto = True
         nfc_raw = data.get("nfc") or {}
         nfc = NfcSpec(
             enabled=bool(nfc_raw.get("enabled", False)),
@@ -188,7 +223,7 @@ class JobConfig:
             job_id=str(data["job_id"]),
             artwork_path=data.get("artwork_path"),
             dimensions=dims,
-            shape=ShapeKind(data.get("shape", "rounded_rectangle")),
+            shape=shape,
             corner_radius_mm=float(data.get("corner_radius_mm", 4.0)),
             hole=hole,
             artwork_mode=ArtworkMode(data.get("artwork_mode", "raised")),
@@ -202,6 +237,8 @@ class JobConfig:
             base_color_hex=str(data.get("base_color_hex", "#FFFFFF")),
             order_id=data.get("order_id"),
             notes=str(data.get("notes", "")),
+            silhouette_border_mm=float(data.get("silhouette_border_mm", 1.6)),
+            auto_fit_text=bool(data.get("auto_fit_text", True)),
         )
 
     def to_dict(self) -> dict[str, Any]:
