@@ -145,7 +145,7 @@ export class OpenAIImageGenerator implements ImageGenerator {
     }
 
     const result = (await this.client.images.generate(
-      body as Parameters<OpenAI["images"]["generate"]>[0],
+      body as unknown as Parameters<OpenAI["images"]["generate"]>[0],
     )) as ImagePayload;
 
     return this.toResult(result, profile.id);
@@ -172,7 +172,7 @@ export class OpenAIImageGenerator implements ImageGenerator {
     }
 
     const result = (await this.client.images.edit(
-      body as Parameters<OpenAI["images"]["edit"]>[0],
+      body as unknown as Parameters<OpenAI["images"]["edit"]>[0],
     )) as ImagePayload;
 
     return this.toResult(result, profile.id);
