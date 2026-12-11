@@ -197,3 +197,56 @@ def test_changing_position_rebuilds_without_leftover(simple_logo: Path):
     assert holes[0][0] < holes[1][0] < holes[2][0] or (
         holes[0][0] != holes[2][0]
     )
+
+
+def test_nameplate_payload_wires_personalization_to_job():
+    job = build_job_dict(
+        job_id="np1",
+        order_id="o1",
+        artwork_path=None,
+        configuration={
+            "shape": "custom_contour",
+            "holePlacement": "top_center",
+            "size": {"widthMm": 50, "heightMm": 50, "thicknessMm": 4},
+            "palette": [{"hex": "#DC2626"}, {"hex": "#F5F5F0"}],
+            "namePersonalization": {
+                "enabled": True,
+                "mode": "same",
+                "sharedName": "MAX",
+                "font": "Outfit",
+                "textColorHex": "#111111",
+                "nameplateBgHex": "#EEEEEE",
+            },
+        },
+    )
+    assert job["nameplate"] is True
+    assert job["text"]["content"] == "MAX"
+    assert job["text"]["color_hex"] == "#111111"
+    assert job["nameplate_bg_hex"] == "#EEEEEE"
+    assert job["font"] == "Outfit"
+
+
+def test_custom_contour_nameplate_is_continuous_solid(simple_logo: Path):
+    art = process_artwork(
+        simple_logo,
+        max_colors=2,
+        tolerances=Tolerances(min_feature_mm=0.4),
+        target_width_mm=40,
+        target_height_mm=40,
+        px_per_mm=8,
+    )
+    from keychain_manufacturing.models import TextSpec
+
+    cfg = _cfg(ShapeKind.SILHOUETTE, "top", artwork_path=str(simple_logo))
+    cfg.nameplate = True
+    cfg.text = TextSpec(content="MAX", font_size_mm=4.0, color_hex="#1A1A1A")
+    cfg.auto_fit_text = True
+    cfg.nameplate_bg_hex = "#F5F5F0"
+    model = generate_model(cfg, artwork=art)
+    base = next(p for p in model.parts if p.name == "base")
+    assert base.mesh.is_watertight
+    assert len(base.mesh.split(only_watertight=False)) == 1
+    assert model.body_2d is not None
+    minx, miny, maxx, maxy = model.body_2d.bounds
+    assert maxx - minx <= MAX_BOUND + 1e-3
+    assert maxy - miny <= MAX_BOUND + 1e-3

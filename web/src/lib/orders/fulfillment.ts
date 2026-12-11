@@ -141,22 +141,37 @@ export async function fulfillPaidCheckout(
 
   let jobsQueued = 0;
   for (const item of (items ?? []) as OrderItemRow[]) {
-    const { error: jobErr } = await supabase.from("manufacturing_jobs").insert({
-      order_item_id: item.id,
-      status: "queued",
-      payload: {
-        orderId: order.id,
-        orderItemId: item.id,
-        designId: item.design_id,
-        productId: item.product_id,
-        quantity: item.quantity,
-        configuration: item.configuration_snapshot,
-        queuedAt: new Date().toISOString(),
-        source: "stripe_checkout.session.completed",
-      },
-      attempts: 0,
-    });
-    if (!jobErr) jobsQueued += 1;
+    const snap = (item.configuration_snapshot ?? {}) as Record<string, unknown>;
+    const np = snap.namePersonalization as
+      | { enabled?: boolean; mode?: string }
+      | undefined;
+    const units = Array.isArray(snap.units) ? snap.units : [];
+    // Unique names → one manufacturing job per unit so each 3MF gets its name.
+    const uniqueNames =
+      Boolean(np?.enabled) && np?.mode === "unique" && units.length > 0;
+    const jobCount = uniqueNames ? Math.max(1, units.length) : 1;
+    for (let unitIndex = 0; unitIndex < jobCount; unitIndex++) {
+      const { error: jobErr } = await supabase.from("manufacturing_jobs").insert({
+        order_item_id: item.id,
+        status: "queued",
+        payload: {
+          orderId: order.id,
+          orderItemId: item.id,
+          designId: item.design_id,
+          productId: item.product_id,
+          quantity: uniqueNames ? 1 : item.quantity,
+          unitIndex: uniqueNames ? unitIndex : undefined,
+          configuration: {
+            ...snap,
+            ...(uniqueNames ? { unitIndex } : {}),
+          },
+          queuedAt: new Date().toISOString(),
+          source: "stripe_checkout.session.completed",
+        },
+        attempts: 0,
+      });
+      if (!jobErr) jobsQueued += 1;
+    }
   }
 
   // 5. Ledger the webhook event (idempotency).

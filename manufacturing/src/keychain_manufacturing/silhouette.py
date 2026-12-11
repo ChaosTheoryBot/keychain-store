@@ -38,6 +38,7 @@ class SilhouetteResult:
     body: Polygon  # subject + outward border (+ optional ring boss union)
     hole: HoleSpec
     ring_boss: Polygon | None = None
+    nameplate: Polygon | None = None
     width_mm: float = 0.0
     height_mm: float = 0.0
     warnings: list[str] = field(default_factory=list)
@@ -815,6 +816,7 @@ def build_silhouette_from_mask(
         body=body,
         hole=hole,
         ring_boss=ring_boss,
+        nameplate=nameplate_poly,
         width_mm=float(maxx - minx),
         height_mm=float(maxy - miny),
         warnings=warnings,

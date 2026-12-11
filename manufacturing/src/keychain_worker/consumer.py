@@ -94,6 +94,13 @@ class JobConsumer:
 
             nfc = self._load_nfc(job.get("order_item_id"))
 
+            unit_index = payload.get("unitIndex")
+            if unit_index is None and isinstance(configuration, dict):
+                unit_index = configuration.get("unitIndex")
+            try:
+                unit_index_int = int(unit_index) if unit_index is not None else None
+            except (TypeError, ValueError):
+                unit_index_int = None
             job_dict = build_job_dict(
                 job_id=job_id,
                 order_id=str(order_id) if order_id else None,
@@ -101,6 +108,7 @@ class JobConsumer:
                 configuration=configuration if isinstance(configuration, dict) else {},
                 quantity=quantity,
                 nfc=nfc,
+                unit_index=unit_index_int,
             )
             (work_root / "job.json").write_text(
                 json.dumps(job_dict, indent=2), encoding="utf-8"
