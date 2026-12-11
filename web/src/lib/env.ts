@@ -4,7 +4,7 @@
  * Public browser names (NEXT_PUBLIC_*) work for local Next.js.
  * Hosted preview (Cursor Apps) cannot bind NEXT_PUBLIC_* as secrets, so also
  * accept server-runtime aliases: SUPABASE_URL, SUPABASE_ANON_KEY,
- * SUPABASE_PUBLISHABLE_KEY, SITE_URL.
+ * SUPABASE_PUBLISHABLE_KEY, SITE_URL. Keep aliases in sync with App Secrets.
  */
 
 function firstEnv(...names: string[]): string | null {
