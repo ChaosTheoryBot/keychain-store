@@ -44,3 +44,19 @@ rollback;
 ```
 
 Unit tests for role/guard helpers live in `web/src/__tests__/` and run without Supabase.
+
+## Phase 4 additions
+
+Apply `supabase/migrations/20261207000000_phase4_ecommerce.sql` first.
+
+| # | Actor | Action | Expected |
+|---|-------|--------|----------|
+| 16 | Customer A | `select` own orders + items | Own rows only |
+| 17 | Customer A | `select` Customer B order by id | **Empty / denied** |
+| 18 | Anon | `select` orders without token path | **Denied** (use server route + `public_token`) |
+| 19 | Anon | `insert` into `stripe_webhook_events` | **Denied** (service role only) |
+| 20 | Anon | `select` active `pricing_tiers` / `pricing_discounts` | Allowed |
+| 21 | Customer A | `update` order status to `paid` | **Denied** (owner / service role) |
+| 22 | Service role (webhook) | Mark paid + insert `manufacturing_jobs` | Allowed |
+
+Authz unit tests: `web/src/__tests__/order-status.test.ts` (`canAccessOrder`, isolation helpers).

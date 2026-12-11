@@ -1,0 +1,326 @@
+import { z } from "zod";
+import { FALLBACK_CONSTRAINTS } from "@/config/product";
+
+export type ProductConstraints = {
+  min_width_mm?: number;
+  max_width_mm?: number;
+  min_height_mm?: number;
+  max_height_mm?: number;
+  min_thickness_mm?: number;
+  max_thickness_mm?: number;
+  max_colors?: number;
+  min_quantity?: number;
+  max_quantity?: number;
+  nfc_allowed?: boolean;
+  nfc_mount_types?: readonly string[];
+  max_text_length?: number;
+  max_notes_length?: number;
+  complexity_color_threshold?: number;
+  allowed_shapes?: readonly string[];
+  allowed_fonts?: readonly string[];
+  allowed_hole_placements?: Record<string, readonly string[]>;
+};
+
+export const configurationInputSchema = z.object({
+  productId: z.string().uuid(),
+  productConfigurationId: z.string().uuid().optional().nullable(),
+  designId: z.string().uuid().optional().nullable(),
+  text: z.string().max(200).optional().default(""),
+  font: z.string().min(1),
+  palette: z
+    .array(
+      z.object({
+        hex: z.string().regex(/^#[0-9A-Fa-f]{6}$/),
+        filamentId: z.string().uuid().optional().nullable(),
+        filamentName: z.string().optional().nullable(),
+      }),
+    )
+    .min(1)
+    .max(8),
+  size: z.object({
+    widthMm: z.number().positive(),
+    heightMm: z.number().positive(),
+    thicknessMm: z.number().positive(),
+  }),
+  shape: z.string().min(1),
+  holePlacement: z.string().min(1),
+  quantity: z.number().int().positive(),
+  nfc: z.object({
+    enabled: z.boolean(),
+    targetUrl: z.string().optional().nullable(),
+    mountType: z.enum(["surface", "recessed", "none"]).default("none"),
+  }),
+  notes: z.string().max(1000).optional().default(""),
+  discountCode: z.string().max(64).optional().nullable(),
+  complexity: z.boolean().optional(),
+});
+
+export type ConfigurationInput = z.infer<typeof configurationInputSchema>;
+
+export type ConfigValidationIssue = {
+  code: string;
+  message: string;
+  field?: string;
+};
+
+const URL_PATTERN = /^https:\/\/[^\s/$.?#].[^\s]*$/i;
+
+/** Validate NFC URL: https only, no javascript:, reasonable length. */
+export function validateNfcUrl(url: string | null | undefined): ConfigValidationIssue | null {
+  if (!url || !url.trim()) {
+    return {
+      code: "nfc_url_required",
+      message: "NFC upgrade requires a valid HTTPS URL.",
+      field: "nfc.targetUrl",
+    };
+  }
+  const trimmed = url.trim();
+  if (trimmed.length > 2048) {
+    return {
+      code: "nfc_url_too_long",
+      message: "NFC URL must be 2048 characters or fewer.",
+      field: "nfc.targetUrl",
+    };
+  }
+  if (!URL_PATTERN.test(trimmed)) {
+    return {
+      code: "nfc_url_invalid",
+      message: "NFC URL must be a valid https:// address.",
+      field: "nfc.targetUrl",
+    };
+  }
+  try {
+    const parsed = new URL(trimmed);
+    if (parsed.protocol !== "https:") {
+      return {
+        code: "nfc_url_protocol",
+        message: "Only HTTPS URLs are allowed for NFC.",
+        field: "nfc.targetUrl",
+      };
+    }
+  } catch {
+    return {
+      code: "nfc_url_invalid",
+      message: "NFC URL must be a valid https:// address.",
+      field: "nfc.targetUrl",
+    };
+  }
+  return null;
+}
+
+type MergedConstraints = {
+  min_width_mm: number;
+  max_width_mm: number;
+  min_height_mm: number;
+  max_height_mm: number;
+  min_thickness_mm: number;
+  max_thickness_mm: number;
+  max_colors: number;
+  min_quantity: number;
+  max_quantity: number;
+  nfc_allowed: boolean;
+  nfc_mount_types: readonly string[];
+  max_text_length: number;
+  max_notes_length: number;
+  complexity_color_threshold: number;
+  allowed_shapes: readonly string[];
+  allowed_fonts: readonly string[];
+  allowed_hole_placements: Record<string, readonly string[]>;
+};
+
+function mergeConstraints(
+  raw: ProductConstraints | null | undefined,
+): MergedConstraints {
+  const f = FALLBACK_CONSTRAINTS;
+  return {
+    min_width_mm: raw?.min_width_mm ?? f.min_width_mm,
+    max_width_mm: raw?.max_width_mm ?? f.max_width_mm,
+    min_height_mm: raw?.min_height_mm ?? f.min_height_mm,
+    max_height_mm: raw?.max_height_mm ?? f.max_height_mm,
+    min_thickness_mm: raw?.min_thickness_mm ?? f.min_thickness_mm,
+    max_thickness_mm: raw?.max_thickness_mm ?? f.max_thickness_mm,
+    max_colors: raw?.max_colors ?? f.max_colors,
+    min_quantity: raw?.min_quantity ?? f.min_quantity,
+    max_quantity: raw?.max_quantity ?? f.max_quantity,
+    nfc_allowed: raw?.nfc_allowed ?? f.nfc_allowed,
+    nfc_mount_types: raw?.nfc_mount_types ?? f.nfc_mount_types,
+    max_text_length: raw?.max_text_length ?? f.max_text_length,
+    max_notes_length: raw?.max_notes_length ?? f.max_notes_length,
+    complexity_color_threshold:
+      raw?.complexity_color_threshold ?? f.complexity_color_threshold,
+    allowed_shapes: raw?.allowed_shapes ?? f.allowed_shapes,
+    allowed_fonts: raw?.allowed_fonts ?? f.allowed_fonts,
+    allowed_hole_placements: {
+      ...f.allowed_hole_placements,
+      ...(raw?.allowed_hole_placements ?? {}),
+    },
+  };
+}
+
+/**
+ * Block unsupported combinations. Returns issues (empty = valid).
+ * Complexity is inferred from palette length when not explicitly set.
+ */
+export function validateConfiguration(
+  input: ConfigurationInput,
+  constraintsRaw?: ProductConstraints | null,
+): {
+  ok: boolean;
+  issues: ConfigValidationIssue[];
+  complexity: boolean;
+  snapshot: Record<string, unknown>;
+} {
+  const c = mergeConstraints(constraintsRaw);
+  const issues: ConfigValidationIssue[] = [];
+
+  if (!c.allowed_shapes.includes(input.shape)) {
+    issues.push({
+      code: "shape_unsupported",
+      message: `Shape "${input.shape}" is not supported.`,
+      field: "shape",
+    });
+  }
+
+  if (!c.allowed_fonts.includes(input.font)) {
+    issues.push({
+      code: "font_unsupported",
+      message: `Font "${input.font}" is not supported.`,
+      field: "font",
+    });
+  }
+
+  const holesForShape = c.allowed_hole_placements[input.shape] ?? [];
+  if (
+    c.allowed_shapes.includes(input.shape) &&
+    !holesForShape.includes(input.holePlacement)
+  ) {
+    issues.push({
+      code: "hole_placement_unsupported",
+      message: `Hole placement "${input.holePlacement}" is not supported for shape "${input.shape}".`,
+      field: "holePlacement",
+    });
+  }
+
+  if (
+    input.size.widthMm < c.min_width_mm ||
+    input.size.widthMm > c.max_width_mm
+  ) {
+    issues.push({
+      code: "width_out_of_range",
+      message: `Width must be between ${c.min_width_mm} and ${c.max_width_mm} mm.`,
+      field: "size.widthMm",
+    });
+  }
+  if (
+    input.size.heightMm < c.min_height_mm ||
+    input.size.heightMm > c.max_height_mm
+  ) {
+    issues.push({
+      code: "height_out_of_range",
+      message: `Height must be between ${c.min_height_mm} and ${c.max_height_mm} mm.`,
+      field: "size.heightMm",
+    });
+  }
+  if (
+    input.size.thicknessMm < c.min_thickness_mm ||
+    input.size.thicknessMm > c.max_thickness_mm
+  ) {
+    issues.push({
+      code: "thickness_out_of_range",
+      message: `Thickness must be between ${c.min_thickness_mm} and ${c.max_thickness_mm} mm.`,
+      field: "size.thicknessMm",
+    });
+  }
+
+  if (input.palette.length > c.max_colors) {
+    issues.push({
+      code: "too_many_colors",
+      message: `At most ${c.max_colors} filament colors are supported.`,
+      field: "palette",
+    });
+  }
+
+  if (input.quantity < c.min_quantity || input.quantity > c.max_quantity) {
+    issues.push({
+      code: "quantity_out_of_range",
+      message: `Quantity must be between ${c.min_quantity} and ${c.max_quantity}.`,
+      field: "quantity",
+    });
+  }
+
+  const text = input.text ?? "";
+  if (text.length > c.max_text_length) {
+    issues.push({
+      code: "text_too_long",
+      message: `Text must be ${c.max_text_length} characters or fewer.`,
+      field: "text",
+    });
+  }
+
+  const notes = input.notes ?? "";
+  if (notes.length > c.max_notes_length) {
+    issues.push({
+      code: "notes_too_long",
+      message: `Notes must be ${c.max_notes_length} characters or fewer.`,
+      field: "notes",
+    });
+  }
+
+  if (input.nfc.enabled) {
+    if (!c.nfc_allowed) {
+      issues.push({
+        code: "nfc_not_allowed",
+        message: "NFC upgrade is not available for this product.",
+        field: "nfc.enabled",
+      });
+    } else {
+      const urlIssue = validateNfcUrl(input.nfc.targetUrl);
+      if (urlIssue) issues.push(urlIssue);
+
+      if (
+        input.nfc.mountType !== "none" &&
+        !c.nfc_mount_types.includes(input.nfc.mountType)
+      ) {
+        issues.push({
+          code: "nfc_mount_unsupported",
+          message: `NFC mount type "${input.nfc.mountType}" is not supported.`,
+          field: "nfc.mountType",
+        });
+      }
+      if (input.nfc.mountType === "none") {
+        issues.push({
+          code: "nfc_mount_required",
+          message: "Choose a surface or recessed NFC mount when NFC is enabled.",
+          field: "nfc.mountType",
+        });
+      }
+    }
+  }
+
+  const complexity =
+    input.complexity ??
+    input.palette.length >= c.complexity_color_threshold;
+
+  const snapshot = {
+    productId: input.productId,
+    productConfigurationId: input.productConfigurationId ?? null,
+    designId: input.designId ?? null,
+    text,
+    font: input.font,
+    palette: input.palette,
+    size: input.size,
+    shape: input.shape,
+    holePlacement: input.holePlacement,
+    quantity: input.quantity,
+    nfc: {
+      enabled: input.nfc.enabled,
+      targetUrl: input.nfc.enabled ? (input.nfc.targetUrl?.trim() ?? null) : null,
+      mountType: input.nfc.enabled ? input.nfc.mountType : "none",
+    },
+    notes,
+    complexity,
+    approvedAt: new Date().toISOString(),
+  };
+
+  return { ok: issues.length === 0, issues, complexity, snapshot };
+}

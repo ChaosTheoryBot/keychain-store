@@ -7,7 +7,7 @@ Custom AI × 3D-printed keychain ecommerce platform.
 | Path | Purpose |
 |------|---------|
 | `web/` | Next.js 16 (strict TS) + Tailwind storefront → Cloudflare Workers via OpenNext |
-| `manufacturing/` | Python: `keychain_image_prep` (Phase 2) + geometry placeholder (Phase 3) |
+| `manufacturing/` | Python: `keychain_image_prep` + `keychain_manufacturing` geometry engine |
 | `supabase/` | SQL migrations, RLS notes |
 | `docs/` | Architecture + cost breakdown + phase reports |
 
@@ -16,14 +16,14 @@ Brand name (**Custom Keyworks**), domain (`customkeyworks.com`), and accent live
 ## Quick start
 
 ```bash
-cp .env.example web/.env.local   # fill Supabase / OpenAI keys when you have them
+cp .env.example web/.env.local   # fill Supabase / OpenAI / Stripe test keys when you have them
 cd web && npm install
 # Local Design Studio without keys (non-production only):
 # ALLOW_DEV_ONLY_MOCKS=true
 npm run dev
 ```
 
-Open `/studio` for the Design Studio.
+Open `/studio` for the Design Studio, `/configure` for product options + pricing, then Stripe Checkout when test keys are set.
 
 Checks:
 
@@ -40,10 +40,12 @@ cd manufacturing && PYTHONPATH=src python3 -m pytest
 
 ## Docs
 
-- [Architecture](docs/architecture.md) — Cloudflare decision, system design, Phase 2 studio
+- [Architecture](docs/architecture.md) — Cloudflare decision, system design, studio, ecommerce
 - [Costs](docs/costs.md) — hosting, DB, AI, Stripe, domain, email
+- [Setup for beginners](docs/setup-for-beginners.md)
 - [Phase 1 report](docs/phase-1-report.md)
 - [Phase 2 report](docs/phase-2-report.md)
+- [Phase 4 report](docs/phase-4-report.md) — pricing, Stripe Checkout, webhooks, orders
 
 ## Process rules
 

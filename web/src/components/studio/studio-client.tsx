@@ -262,6 +262,14 @@ export function StudioClient({ signedIn, userEmail }: Props) {
           >
             {approved ? "Approved" : "Approve design"}
           </button>
+          {approved && result ? (
+            <a
+              href={`/configure?design=${encodeURIComponent(result.designId)}`}
+              className="rounded-full bg-accent px-5 py-2.5 text-sm font-semibold text-white transition hover:bg-accent-hover"
+            >
+              Configure & checkout
+            </a>
+          ) : null}
         </div>
 
         {error ? (

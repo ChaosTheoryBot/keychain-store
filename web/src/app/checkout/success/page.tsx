@@ -1,0 +1,66 @@
+import Link from "next/link";
+import { brand } from "@/config/brand";
+
+export const dynamic = "force-dynamic";
+
+type SearchParams = Promise<{
+  order_id?: string;
+  token?: string;
+  session_id?: string;
+}>;
+
+/**
+ * Client success page — confirmation UI only.
+ * Does NOT mark orders paid or queue manufacturing. That happens via
+ * signed Stripe webhooks on the server.
+ */
+export default async function CheckoutSuccessPage({
+  searchParams,
+}: {
+  searchParams: SearchParams;
+}) {
+  const sp = await searchParams;
+  const orderId = sp.order_id;
+  const token = sp.token;
+  const statusHref =
+    orderId && token
+      ? `/orders/${orderId}?token=${encodeURIComponent(token)}`
+      : orderId
+        ? `/orders/${orderId}`
+        : "/account";
+
+  return (
+    <div className="mx-auto max-w-xl px-4 py-20 text-center sm:px-6">
+      <p className="font-display text-sm font-semibold uppercase tracking-[0.16em] text-accent">
+        {brand.name}
+      </p>
+      <h1 className="mt-3 font-display text-3xl font-semibold text-charcoal sm:text-4xl">
+        Thanks — payment submitted
+      </h1>
+      <p className="mt-4 text-muted">
+        Stripe is confirming your payment on our servers. Production starts only
+        after that webhook succeeds — this page never fulfills an order by itself.
+      </p>
+      {orderId ? (
+        <p className="mt-4 font-mono text-xs text-soft-gray">Order {orderId}</p>
+      ) : null}
+      <p className="mt-2 text-sm text-muted">
+        Your receipt will come from Stripe when payment succeeds.
+      </p>
+      <div className="mt-10 flex flex-wrap items-center justify-center gap-3">
+        <Link
+          href={statusHref}
+          className="rounded-full bg-accent px-5 py-2.5 text-sm font-semibold text-white transition hover:bg-accent-hover"
+        >
+          View order status
+        </Link>
+        <Link
+          href="/account"
+          className="rounded-full border border-border px-5 py-2.5 text-sm font-semibold text-charcoal"
+        >
+          Account
+        </Link>
+      </div>
+    </div>
+  );
+}

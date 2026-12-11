@@ -35,3 +35,12 @@ export function isDevOnlyMocksAllowed(): boolean {
 export function hasOpenAIApiKey(): boolean {
   return Boolean(process.env.OPENAI_API_KEY?.trim());
 }
+
+/** Stripe key presence only — never invent or log the value. */
+export function hasStripeSecretKey(): boolean {
+  return Boolean(process.env.STRIPE_SECRET_KEY?.trim());
+}
+
+export function hasStripeWebhookSecret(): boolean {
+  return Boolean(process.env.STRIPE_WEBHOOK_SECRET?.trim());
+}
