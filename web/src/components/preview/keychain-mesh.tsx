@@ -102,7 +102,7 @@ export function KeychainMesh({
       bevelThickness: bevel,
       bevelSize: Math.min(w, h) * 0.015,
       bevelSegments: 2,
-      curveSegments: 16,
+      curveSegments: 64,
     });
     geo.center();
     return geo;
@@ -113,7 +113,7 @@ export function KeychainMesh({
     const geo = new THREE.ExtrudeGeometry(shape, {
       depth: artDepth,
       bevelEnabled: false,
-      curveSegments: 16,
+      curveSegments: 64,
     });
     // ExtrudeGeometry grows +Z from 0; center X/Y only so z stays [0, artDepth]
     geo.computeBoundingBox();

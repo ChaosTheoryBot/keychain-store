@@ -2,11 +2,20 @@
  * Client-side silhouette extraction for the 3D preview.
  * Mirrors the manufacturing engine's "largest opaque contour" approach
  * so customers see a subject-shaped body, not a round plaque.
+ *
+ * Contours use marching-squares / subpixel radial traces + Chaikin smooth,
+ * then fine polylines (chord ≈ 0.035 mm) — not coarse 96-spoke radial flats.
  */
 
 import { buildFilledSubjectMask } from "@/lib/image-pipeline/subject-mask";
+import {
+  DEFAULT_CHORD_TOLERANCE_MM,
+  densifyChordTolerance,
+  smoothContourFromMask,
+  type Point2 as ContourPoint,
+} from "@/lib/preview/contour-smooth";
 
-export type Point2 = { x: number; y: number };
+export type Point2 = ContourPoint;
 
 export type SilhouettePath = {
   /** Outer ring in normalized mm-ish coords centered at origin, Y up */
@@ -57,111 +66,24 @@ function keepLargestComponent(
 }
 
 /**
- * Exterior contour via radial sampling from the subject centroid.
- * More reliable than Moore tracing for badges with baked ring loops /
- * light-gray backgrounds — always walks the outermost filled silhouette.
+ * High-res smooth exterior contour (marching squares + Chaikin + fine chords).
+ * Interior text/artwork stay as color layers — body is a filled silhouette.
  */
 function traceLargestContour(
   mask: Uint8Array,
   width: number,
   height: number,
+  targetWidthMm: number,
 ): { exterior: Point2[]; holes: Point2[][] } | null {
-  let minX = width;
-  let minY = height;
-  let maxX = 0;
-  let maxY = 0;
-  let count = 0;
-  let sumX = 0;
-  let sumY = 0;
-  for (let y = 0; y < height; y++) {
-    for (let x = 0; x < width; x++) {
-      if (mask[y * width + x]) {
-        count++;
-        sumX += x;
-        sumY += y;
-        if (x < minX) minX = x;
-        if (y < minY) minY = y;
-        if (x > maxX) maxX = x;
-        if (y > maxY) maxY = y;
-      }
-    }
-  }
-  if (count < 16) return null;
-
-  const cx = sumX / count;
-  const cy = sumY / count;
-  const maxR =
-    Math.hypot(Math.max(cx - minX, maxX - cx), Math.max(cy - minY, maxY - cy)) +
-    2;
-  const samples = 96;
-  const exterior: Point2[] = [];
-
-  for (let i = 0; i < samples; i++) {
-    const ang = (i / samples) * Math.PI * 2;
-    const dx = Math.cos(ang);
-    const dy = Math.sin(ang);
-    let lastX = cx;
-    let lastY = cy;
-    let hit = false;
-    // Step outward; keep last opaque sample (outermost edge along this ray).
-    for (let r = 0; r <= maxR; r += 0.5) {
-      const px = cx + dx * r;
-      const py = cy + dy * r;
-      const ix = Math.round(px);
-      const iy = Math.round(py);
-      if (ix < 0 || iy < 0 || ix >= width || iy >= height) break;
-      if (mask[iy * width + ix]) {
-        lastX = px;
-        lastY = py;
-        hit = true;
-      } else if (hit) {
-        break;
-      }
-    }
-    if (hit) exterior.push({ x: lastX, y: lastY });
-  }
-
-  if (exterior.length < 12) return null;
-  // Close the ring for downstream consumers.
+  const chordTolPx = Math.max(
+    0.2,
+    (DEFAULT_CHORD_TOLERANCE_MM * width) / Math.max(targetWidthMm, 1),
+  );
+  const exterior = smoothContourFromMask(mask, width, height, chordTolPx);
+  if (!exterior || exterior.length < 12) return null;
   const first = exterior[0]!;
-  exterior.push({ x: first.x, y: first.y });
-
-  // Filled silhouette: no interior cutouts for preview body (text stays as color layers).
-  return { exterior, holes: [] };
-}
-
-function simplifyRdp(points: Point2[], epsilon: number): Point2[] {
-  if (points.length < 3) return points;
-  const sq = epsilon * epsilon;
-  const dmax = { i: 0, d: 0 };
-  const first = points[0]!;
-  const last = points[points.length - 1]!;
-  for (let i = 1; i < points.length - 1; i++) {
-    const d = perpDistSq(points[i]!, first, last);
-    if (d > dmax.d) {
-      dmax.d = d;
-      dmax.i = i;
-    }
-  }
-  if (dmax.d > sq) {
-    const left = simplifyRdp(points.slice(0, dmax.i + 1), epsilon);
-    const right = simplifyRdp(points.slice(dmax.i), epsilon);
-    return left.slice(0, -1).concat(right);
-  }
-  return [first, last];
-}
-
-function perpDistSq(p: Point2, a: Point2, b: Point2): number {
-  const dx = b.x - a.x;
-  const dy = b.y - a.y;
-  const len2 = dx * dx + dy * dy || 1;
-  let t = ((p.x - a.x) * dx + (p.y - a.y) * dy) / len2;
-  t = Math.max(0, Math.min(1, t));
-  const x = a.x + t * dx;
-  const y = a.y + t * dy;
-  const ex = p.x - x;
-  const ey = p.y - y;
-  return ex * ex + ey * ey;
+  const closed = exterior.concat([{ x: first.x, y: first.y }]);
+  return { exterior: closed, holes: [] };
 }
 
 function toCenteredMm(
@@ -205,9 +127,10 @@ export function extractSilhouetteFromRgba(
   for (let i = 0; i < cleaned.length; i++) if (cleaned[i]) opaque++;
   if (opaque < 16) return null;
 
-  const traced = traceLargestContour(cleaned, width, height);
+  const traced = traceLargestContour(cleaned, width, height, targetWidthMm);
   if (!traced) return null;
 
+  // Already densified to ~0.035 mm in pixel space — do NOT coarse-simplify.
   let exterior = toCenteredMm(
     traced.exterior,
     width,
@@ -215,20 +138,18 @@ export function extractSilhouetteFromRgba(
     targetWidthMm,
     targetHeightMm,
   );
-  exterior = simplifyRdp(exterior, 0.35);
   if (exterior.length < 6) return null;
 
   const holes = traced.holes
-    .map((h) =>
-      simplifyRdp(
-        toCenteredMm(h, width, height, targetWidthMm, targetHeightMm),
-        0.35,
-      ),
-    )
+    .map((h) => toCenteredMm(h, width, height, targetWidthMm, targetHeightMm))
     .filter((h) => h.length >= 6);
 
-  // Outward border via naive normal offset (approx)
-  const bordered = offsetRing(exterior, borderMm);
+  // Outward border via naive normal offset (approx), then re-densify in mm
+  // so the extruded preview keeps ~0.035 mm chord budget after offset growth.
+  const bordered = densifyChordTolerance(
+    offsetRing(exterior, borderMm),
+    DEFAULT_CHORD_TOLERANCE_MM,
+  );
 
   let minX = Infinity;
   let maxX = -Infinity;
@@ -319,7 +240,8 @@ export async function extractSilhouetteFromImageUrl(
   ringWallMm = 3,
 ): Promise<SilhouettePath | null> {
   const img = await loadImage(url);
-  const maxDim = 256;
+  // Higher raster for smooth curves (was 256 → visible polygon flats on badges).
+  const maxDim = 512;
   const scale = Math.min(1, maxDim / Math.max(img.width, img.height));
   const w = Math.max(8, Math.round(img.width * scale));
   const h = Math.max(8, Math.round(img.height * scale));
