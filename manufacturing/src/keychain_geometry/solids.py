@@ -43,11 +43,34 @@ class SolidModel:
         return [p.name for p in self.parts]
 
 
+def _prepare_extrude_poly(poly: Polygon) -> Polygon | None:
+    """Topology-safe cleanup so noisy / photo-derived paths still extrude."""
+    if poly.is_empty or poly.area < 1e-6:
+        return None
+    g = poly if poly.is_valid else poly.buffer(0)
+    if g.is_empty:
+        return None
+    if g.geom_type == "MultiPolygon":
+        return g  # type: ignore[return-value]
+    # Tiny simplify in mm-space kills self-touching chord noise without
+    # reshaping printable strokes (0.03 mm << nozzle).
+    g2 = g.simplify(0.03, preserve_topology=True)
+    if g2.is_empty:
+        g2 = g
+    if not g2.is_valid:
+        g2 = g2.buffer(0)
+    if g2.is_empty:
+        return None
+    return g2  # type: ignore[return-value]
+
+
 def _extrude(poly: Polygon, height: float, z0: float = 0.0) -> trimesh.Trimesh | None:
     if poly.is_empty or poly.area < 1e-6:
         return None
     try:
-        simple = poly if poly.is_valid else poly.buffer(0)
+        simple = _prepare_extrude_poly(poly)
+        if simple is None:
+            return None
         if simple.geom_type == "MultiPolygon":
             meshes = []
             for g in simple.geoms:
@@ -59,6 +82,12 @@ def _extrude(poly: Polygon, height: float, z0: float = 0.0) -> trimesh.Trimesh |
             return trimesh.util.concatenate(meshes)
         mesh = trimesh.creation.extrude_polygon(simple, height=height)
         mesh.apply_translation([0, 0, z0])
+        # Fill micro-holes from noisy contours when cheap
+        if not mesh.is_watertight:
+            try:
+                trimesh.repair.fill_holes(mesh)
+            except Exception:
+                pass
         return mesh
     except Exception:
         return None
@@ -216,8 +245,15 @@ def build_solid_model(
             if len(island_meshes) == 1
             else trimesh.util.concatenate(island_meshes)
         )
+        if not combined.is_watertight:
+            warnings.append(
+                f"approval_required:non_watertight_art:{hx} "
+                "(noisy/photo-like region — review before print)"
+            )
         parts.append(SolidPart(name=f"art_{hx}", hex=hx, mesh=combined, role="artwork"))
 
+    if not parts:
+        raise ValueError("no solid parts produced")
     combined = trimesh.util.concatenate([p.mesh for p in parts])
     bounds = tuple(float(x) for x in combined.bounds.flatten())
     return SolidModel(

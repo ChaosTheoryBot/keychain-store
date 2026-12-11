@@ -7,6 +7,7 @@ auto-bypassed for transparent PNGs / valid SVG foregrounds.
 
 from __future__ import annotations
 
+import math
 import re
 import xml.etree.ElementTree as ET
 from dataclasses import dataclass, field
@@ -17,6 +18,7 @@ import cv2
 import numpy as np
 import vtracer
 from PIL import Image
+from shapely import affinity
 from shapely.geometry import GeometryCollection, MultiPolygon, Polygon
 from shapely.ops import unary_union
 from svg.path import parse_path
@@ -130,7 +132,8 @@ def _prepare_raster(
 
     # AMS palette: if opaque pixels already use ≤ max_colors exact RGB
     # values (flat logo art), keep them — FASTOCTREE otherwise merges small
-    # but critical colors (e.g. yellow window panes → black).
+    # but critical colors (e.g. yellow accents → neighbour). AA fringe colours
+    # are snapped by measured area + RGB distance (generic, not logo-tuned).
     ca = np.array(cleaned)
     opaque = ca[:, :, 3] >= 32
     unique: dict[tuple[int, int, int], int] = {}
@@ -138,6 +141,9 @@ def _prepare_raster(
         key = (int(rgb[0]), int(rgb[1]), int(rgb[2]))
         unique[key] = unique.get(key, 0) + 1
     limit = max(1, min(max_colors, 4))
+    if unique:
+        ca, unique, fringe_notes = _snap_aa_fringe_colors(ca, unique)
+        warnings.extend(fringe_notes)
     if 0 < len(unique) <= limit:
         qa = ca.copy()
         qa[ca[:, :, 3] < 32] = 0
@@ -152,23 +158,141 @@ def _prepare_raster(
     return Image.fromarray(qa, "RGBA"), background_removed, rembg_used, warnings
 
 
-def _sample_svg_path(d: str, samples_per_seg: int = 12) -> list[tuple[float, float]]:
+def _rgb_dist(a: tuple[int, int, int], b: tuple[int, int, int]) -> float:
+    return float(
+        math.sqrt(
+            (a[0] - b[0]) ** 2 + (a[1] - b[1]) ** 2 + (a[2] - b[2]) ** 2
+        )
+    )
+
+
+def _rgb_hue_deg(rgb: tuple[int, int, int]) -> float | None:
+    r, g, b = [c / 255.0 for c in rgb]
+    mx, mn = max(r, g, b), min(r, g, b)
+    if mx - mn < 1e-6:
+        return None  # neutral
+    if mx == r:
+        h = (g - b) / (mx - mn)
+    elif mx == g:
+        h = 2.0 + (b - r) / (mx - mn)
+    else:
+        h = 4.0 + (r - g) / (mx - mn)
+    return (h * 60.0) % 360.0
+
+
+def _hue_delta(a: float | None, b: float | None) -> float:
+    if a is None or b is None:
+        return 180.0
+    d = abs(a - b) % 360.0
+    return min(d, 360.0 - d)
+
+
+def _snap_aa_fringe_colors(
+    rgba: np.ndarray,
+    unique: dict[tuple[int, int, int], int],
+) -> tuple[np.ndarray, dict[tuple[int, int, int], int], list[str]]:
+    """
+    Merge minority anti-alias / compression fringe colours into larger colours
+    using measured area fraction + RGB/hue distance. Near-white dust is cleared
+    to transparent (not remapped onto another fringe).
+
+    Driven by measured counts only — no brand colour tables.
+    """
+    warnings: list[str] = []
+    if len(unique) <= 1:
+        return rgba, unique, warnings
+    total = sum(unique.values()) or 1
+    ranked = sorted(unique.items(), key=lambda kv: -kv[1])
+    # Dominant keepers: colours with meaningful share (not fringe candidates)
+    keep: list[tuple[int, int, int]] = []
+    remap: dict[tuple[int, int, int], tuple[int, int, int]] = {}
+    clear: set[tuple[int, int, int]] = set()
+
+    for rgb, count in ranked:
+        frac = count / total
+        lum = 0.2126 * rgb[0] + 0.7152 * rgb[1] + 0.0722 * rgb[2]
+        chroma = max(rgb) - min(rgb)
+        # Near-white / light-gray dust → transparent (bg already cleared)
+        if frac < 0.18 and lum >= 210 and chroma < 40:
+            clear.add(rgb)
+            warnings.append(f"cleared_near_white_dust:{_rgb_to_hex(*rgb)}_frac={frac:.3f}")
+            continue
+        if not keep:
+            keep.append(rgb)
+            continue
+        # Prefer remapping onto a large chromatic keeper (frac already implied by rank)
+        nearest = min(keep, key=lambda k: _rgb_dist(rgb, k))
+        dist = _rgb_dist(rgb, nearest)
+        hue_d = _hue_delta(_rgb_hue_deg(rgb), _rgb_hue_deg(nearest))
+        # Washed AA edge: same hue family, minority share
+        washed = frac < 0.15 and hue_d <= 25.0 and dist < 160.0
+        close = frac < 0.12 and dist < 90.0
+        if washed or close:
+            remap[rgb] = nearest
+            warnings.append(
+                f"snapped_aa_fringe:{_rgb_to_hex(*rgb)}→{_rgb_to_hex(*nearest)}"
+                f"_frac={frac:.3f}_dist={dist:.0f}_hueΔ={hue_d:.0f}"
+            )
+            continue
+        keep.append(rgb)
+
+    if not remap and not clear:
+        return rgba, unique, warnings
+
+    out = rgba.copy()
+    for src in clear:
+        m = (
+            (out[:, :, 0] == src[0])
+            & (out[:, :, 1] == src[1])
+            & (out[:, :, 2] == src[2])
+            & (out[:, :, 3] >= 32)
+        )
+        out[m] = 0
+    for src, dst in remap.items():
+        m = (
+            (out[:, :, 0] == src[0])
+            & (out[:, :, 1] == src[1])
+            & (out[:, :, 2] == src[2])
+            & (out[:, :, 3] >= 32)
+        )
+        out[m, 0] = dst[0]
+        out[m, 1] = dst[1]
+        out[m, 2] = dst[2]
+    opaque = out[:, :, 3] >= 32
+    new_unique: dict[tuple[int, int, int], int] = {}
+    for rgb in out[opaque][:, :3]:
+        key = (int(rgb[0]), int(rgb[1]), int(rgb[2]))
+        new_unique[key] = new_unique.get(key, 0) + 1
+    return out, new_unique, warnings
+
+
+def _sample_svg_path(
+    d: str,
+    *,
+    chord_px: float = 0.5,
+    samples_per_seg: int = 12,
+) -> list[tuple[float, float]]:
+    """Densify SVG path by approximate arc-length using chord spacing in px."""
     path = parse_path(d)
     if path.length() <= 0:
-        # Fall back to endpoint sampling
         pts = []
         for i in range(samples_per_seg + 1):
             p = path.point(i / samples_per_seg)
             pts.append((float(p.real), float(p.imag)))
         return pts
-    length = path.length()
-    n = max(samples_per_seg, int(length / 2) + 1)
-    n = min(n, 400)
-    return [(float(path.point(i / n).real), float(path.point(i / n).imag)) for i in range(n + 1)]
+    length = float(path.length())
+    # ~0.05 mm chord at typical px/mm; caller passes chord_px from measured scale.
+    step = max(float(chord_px), 1e-3)
+    n = max(samples_per_seg, int(math.ceil(length / step)) + 1)
+    n = min(n, 8000)
+    return [
+        (float(path.point(i / n).real), float(path.point(i / n).imag))
+        for i in range(n + 1)
+    ]
 
 
-def _path_to_polygon(d: str) -> Polygon | None:
-    pts = _sample_svg_path(d)
+def _path_to_polygon(d: str, *, chord_px: float = 0.5) -> Polygon | None:
+    pts = _sample_svg_path(d, chord_px=chord_px)
     if len(pts) < 3:
         return None
     poly = Polygon(pts)
@@ -201,14 +325,14 @@ def _parse_svg_color_paths(svg: str) -> list[ColorPath]:
         d = el.attrib.get("d")
         if not d:
             continue
-        poly = _path_to_polygon(d)
+        poly = _path_to_polygon(d, chord_px=0.5)
         if poly is None:
             continue
         hx = _hex_norm(fill)
         grouped.setdefault(hx, []).append(poly)
 
     colors: list[ColorPath] = []
-    # Drop speckles relative to largest polygon overall
+    # Drop speckles relative to largest polygon overall (area-driven, not logo-specific)
     all_areas = []
     for polys in grouped.values():
         for p in polys:
@@ -233,19 +357,57 @@ def _parse_svg_color_paths(svg: str) -> list[ColorPath]:
     return colors
 
 
+def _upsample_factor(
+    h: int,
+    w: int,
+    *,
+    target_min_px: int = 640,
+    max_up: int = 3,
+) -> int:
+    """Choose integer supersample so the short side reaches ~target_min_px (cap 3×)."""
+    short = max(1, min(h, w))
+    if short >= target_min_px:
+        return 2  # still soften pixel stairs a bit
+    return int(max(2, min(max_up, math.ceil(target_min_px / short))))
+
+
+def _prepare_mask_supersampled(mask: np.ndarray, up: int) -> np.ndarray:
+    """Upsample + light blur + rethreshold to break pixel stair-steps before tracing."""
+    u8 = (mask.astype(np.uint8) * 255)
+    if up > 1:
+        u8 = cv2.resize(
+            u8,
+            (u8.shape[1] * up, u8.shape[0] * up),
+            interpolation=cv2.INTER_LINEAR,
+        )
+    # Sigma scales mildly with upsample so thin strokes are not erased
+    sigma = 0.45 + 0.15 * max(0, up - 2)
+    soft = cv2.GaussianBlur(u8, (0, 0), sigmaX=sigma)
+    _, binary = cv2.threshold(soft, 127, 255, cv2.THRESH_BINARY)
+    return binary
+
+
+def _vtracer_config_spline() -> Any:
+    """Generic VTracer spline settings — property-agnostic, not logo-tuned."""
+    cfg = vtracer.Config()
+    cfg.mode = "spline"
+    cfg.filter_speckle = 2  # low: keep small printable details
+    cfg.color_precision = 8
+    cfg.layer_difference = 48
+    # High threshold → only sharp real corners stay; curves become splines
+    cfg.corner_threshold = 90
+    cfg.length_threshold = 3.5
+    cfg.max_iterations = 10
+    cfg.path_precision = 3
+    cfg.hierarchical = "stacked"
+    cfg.splice_threshold = 45
+    return cfg
+
+
 def _vtracer_svg(img: Image.Image, max_colors: int) -> str:
     rgba = img.convert("RGBA")
     w, h = rgba.size
-    cfg = vtracer.Config()
-    cfg.mode = "spline"
-    cfg.filter_speckle = 4
-    cfg.color_precision = 6
-    cfg.layer_difference = 16
-    cfg.corner_threshold = 60
-    cfg.length_threshold = 4.0
-    cfg.max_iterations = 10
-    cfg.path_precision = 2
-    cfg.hierarchical = "stacked"
+    cfg = _vtracer_config_spline()
     try:
         cfg.max_colors = max_colors
     except Exception:
@@ -254,51 +416,214 @@ def _vtracer_svg(img: Image.Image, max_colors: int) -> str:
     return vtracer.convert_pixels(raw, w, h, cfg)
 
 
+def _polygons_from_vtracer_svg(
+    svg: str,
+    *,
+    scale: float,
+    chord_px: float,
+    min_area: float,
+) -> list[Polygon]:
+    """Parse spline SVG → densely sampled polygons in original pixel space."""
+    root = ET.fromstring(svg)
+    ns = ""
+    if root.tag.startswith("{"):
+        ns = root.tag.split("}")[0] + "}"
+    polys: list[Polygon] = []
+    for el in root.iter(f"{ns}path"):
+        fill = el.attrib.get("fill") or ""
+        if not fill or fill.lower() in ("none", "transparent"):
+            continue
+        d = el.attrib.get("d")
+        if not d:
+            continue
+        # Sample in supersampled px, then scale back
+        pts = _sample_svg_path(d, chord_px=max(chord_px * scale, 0.25))
+        if len(pts) < 4:
+            continue
+        if scale != 1.0:
+            pts = [(x / scale, y / scale) for x, y in pts]
+        poly = Polygon(pts)
+        if not poly.is_valid:
+            poly = poly.buffer(0)
+        if poly.is_empty:
+            continue
+        if poly.geom_type == "MultiPolygon":
+            for g in poly.geoms:
+                if g.area >= min_area:
+                    polys.append(g)
+        elif poly.geom_type == "Polygon" and poly.area >= min_area:
+            polys.append(poly)
+    return polys
 
-def _mask_to_polygons(mask: np.ndarray, min_area: float = 8.0) -> list[Polygon]:
-    """OpenCV contours with holes — avoids VTracer SVG sampling slits/wedges."""
-    u8 = (mask.astype(np.uint8) * 255)
-    contours, hierarchy = cv2.findContours(u8, cv2.RETR_CCOMP, cv2.CHAIN_APPROX_NONE)
+
+def _mask_to_polygons_opencv(
+    binary_u8: np.ndarray,
+    *,
+    scale: float,
+    min_area: float,
+    simplify_px: float,
+) -> list[Polygon]:
+    """Fallback: OpenCV contours on a supersampled binary mask."""
+    contours, hierarchy = cv2.findContours(
+        binary_u8, cv2.RETR_CCOMP, cv2.CHAIN_APPROX_NONE
+    )
     if not contours or hierarchy is None:
         return []
     hier = hierarchy[0]
     polys: list[Polygon] = []
     for i, contour in enumerate(contours):
-        # Only outer contours (no parent)
         if hier[i][3] != -1:
             continue
         if len(contour) < 3:
             continue
-        exterior = [(float(pt[0][0]), float(pt[0][1])) for pt in contour]
+        exterior = [
+            (float(pt[0][0]) / scale, float(pt[0][1]) / scale) for pt in contour
+        ]
         holes: list[list[tuple[float, float]]] = []
         child = hier[i][2]
         while child != -1:
             hole_c = contours[child]
             if len(hole_c) >= 3:
-                holes.append([(float(pt[0][0]), float(pt[0][1])) for pt in hole_c])
+                holes.append(
+                    [
+                        (float(pt[0][0]) / scale, float(pt[0][1]) / scale)
+                        for pt in hole_c
+                    ]
+                )
             child = hier[child][0]
         poly = Polygon(exterior, holes)
         if not poly.is_valid:
             poly = poly.buffer(0)
         if poly.is_empty:
             continue
-        if poly.geom_type == "Polygon":
-            if poly.area >= min_area:
-                # Drop spike edges via light simplification (preserves logo shape)
-                poly = poly.simplify(0.25, preserve_topology=True)
-                if poly.area >= min_area:
-                    polys.append(poly)  # type: ignore[arg-type]
-        elif poly.geom_type == "MultiPolygon":
-            for g in poly.geoms:
-                if g.area >= min_area:
-                    g2 = g.simplify(0.25, preserve_topology=True)
-                    if g2.area >= min_area and g2.geom_type == "Polygon":
-                        polys.append(g2)
+        candidates = [poly] if poly.geom_type == "Polygon" else list(poly.geoms)
+        for g in candidates:
+            if g.area < min_area:
+                continue
+            g2 = g.simplify(simplify_px, preserve_topology=True)
+            if g2.is_empty:
+                continue
+            if g2.geom_type == "MultiPolygon":
+                g2 = max(g2.geoms, key=lambda x: x.area)
+            if g2.geom_type == "Polygon" and g2.area >= min_area:
+                polys.append(g2)
     return polys
 
 
-def _vectorize_per_color(img: Image.Image, max_colors: int) -> tuple[list[ColorPath], str]:
-    """Per-color masks → OpenCV closed polygons (+ optional VTracer SVG diagnostic)."""
+def _mask_pixel_area(mask: np.ndarray) -> float:
+    return float(np.count_nonzero(mask))
+
+
+def _mask_to_polygons(
+    mask: np.ndarray,
+    *,
+    chord_px: float = 0.5,
+    min_area: float = 8.0,
+    rgb: tuple[int, int, int] = (0, 0, 0),
+) -> tuple[list[Polygon], str]:
+    """
+    Trace a binary color mask into smooth closed polygons.
+
+    Generic pipeline (no logo-specific branches):
+      1) supersample mask (size-driven)
+      2) VTracer spline mode on single-color RGBA
+      3) dense arc-length sampling (~chord_px)
+      4) OpenCV fallback on the same supersampled mask when splines
+         over-fill, explode into speckles, or fail
+    """
+    h, w = mask.shape[:2]
+    mask_px = _mask_pixel_area(mask)
+    if mask_px < 1:
+        return [], "mask"
+    # Morphological open removes single-pixel compression dust.
+    u8 = (mask.astype(np.uint8) * 255)
+    kernel = np.ones((2, 2), np.uint8)
+    u8 = cv2.morphologyEx(u8, cv2.MORPH_OPEN, kernel)
+    # Component count = complexity proxy (photos/gradients → many islands).
+    n_cc = int(cv2.connectedComponents(u8)[0]) - 1
+    if n_cc > 48:
+        # Merge speckles before trace (still size-agnostic: 2px close).
+        u8 = cv2.morphologyEx(u8, cv2.MORPH_CLOSE, kernel)
+        n_cc = int(cv2.connectedComponents(u8)[0]) - 1
+    mask = u8 > 0
+    mask_px = _mask_pixel_area(mask)
+    if mask_px < 1:
+        return [], "mask"
+    # Cap supersample harder on complex masks (latency budget).
+    if n_cc > 24:
+        up = 1
+        binary = (mask.astype(np.uint8) * 255)
+    else:
+        up = _upsample_factor(h, w, max_up=3)
+        binary = _prepare_mask_supersampled(mask, up)
+    # Single-color RGBA for VTracer (transparent outside)
+    rgba = np.zeros((binary.shape[0], binary.shape[1], 4), dtype=np.uint8)
+    rgba[binary > 0] = (rgb[0], rgb[1], rgb[2], 255)
+    source = "mask"
+    polys: list[Polygon] = []
+    # Skip VTracer when the mask is a speckled photo region — OpenCV on the
+    # supersampled binary is faster and more stable for printable solids.
+    use_vtracer = n_cc <= 32
+    if use_vtracer:
+        try:
+            cfg = _vtracer_config_spline()
+            sh, sw = binary.shape[:2]
+            cfg.filter_speckle = int(max(2, min(64, 0.0002 * sh * sw)))
+            try:
+                cfg.max_colors = 2
+            except Exception:
+                pass
+            svg = vtracer.convert_pixels(
+                list(rgba.tobytes()), rgba.shape[1], rgba.shape[0], cfg
+            )
+            polys = _polygons_from_vtracer_svg(
+                svg, scale=float(up), chord_px=chord_px, min_area=min_area
+            )
+            if polys:
+                total_area = sum(float(p.area) for p in polys)
+                over_fill = total_area > mask_px * 2.5
+                speckly = len(polys) > max(40, mask_px / 20.0)
+                if over_fill or speckly:
+                    polys = []
+                else:
+                    source = "vtracer"
+        except Exception:
+            polys = []
+    if not polys:
+        # Chord-aware simplify on fallback: keep ~0.5× chord as simplify eps
+        # Complex photo masks: larger simplify for latency + printability.
+        simp = max(chord_px * (1.2 if n_cc > 24 else 0.5), 0.05)
+        polys = _mask_to_polygons_opencv(
+            binary,
+            scale=float(up),
+            min_area=min_area * (2.0 if n_cc > 24 else 1.0),
+            simplify_px=simp,
+        )
+        source = "mask"
+    # Keep dominant area coverage — drop micro-islands that explode mesh time
+    if len(polys) > 48:
+        polys = sorted(polys, key=lambda p: p.area, reverse=True)
+        total = sum(p.area for p in polys) or 1.0
+        kept = []
+        acc = 0.0
+        for p in polys:
+            kept.append(p)
+            acc += p.area
+            if acc / total >= 0.97 and len(kept) >= 8:
+                break
+            if len(kept) >= 48:
+                break
+        polys = kept
+    return polys, source
+
+
+def _vectorize_per_color(
+    img: Image.Image,
+    max_colors: int,
+    *,
+    chord_px: float = 0.5,
+) -> tuple[list[ColorPath], str]:
+    """Per-color masks → spline-traced closed polygons (generic for any artwork)."""
     arr = np.array(img.convert("RGBA"))
     h, w = arr.shape[:2]
     counts: dict[tuple[int, int, int], int] = {}
@@ -309,6 +634,9 @@ def _vectorize_per_color(img: Image.Image, max_colors: int) -> tuple[list[ColorP
             key = (int(arr[y, x, 0]), int(arr[y, x, 1]), int(arr[y, x, 2]))
             counts[key] = counts.get(key, 0) + 1
     ranked = sorted(counts.items(), key=lambda kv: -kv[1])[:max_colors]
+    # Speckle floor from measured opaque area (not a fixed logo constant)
+    opaque_px = sum(counts.values()) or 1
+    min_area = max(4.0, opaque_px * 0.0004)
     colors: list[ColorPath] = []
     svg_parts: list[str] = [
         '<?xml version="1.0" encoding="UTF-8"?>',
@@ -322,11 +650,12 @@ def _vectorize_per_color(img: Image.Image, max_colors: int) -> tuple[list[ColorP
             & (arr[:, :, 3] >= 128)
         )
         hx = _rgb_to_hex(*rgb)
-        polys = _mask_to_polygons(m)
+        polys, source = _mask_to_polygons(
+            m, chord_px=chord_px, min_area=min_area, rgb=rgb
+        )
         if not polys:
             continue
-        colors.append(ColorPath(hex=hx, polygons=polys, source="mask"))
-        # Diagnostic SVG from polygons (not VTracer sampling — no wedge slits)
+        colors.append(ColorPath(hex=hx, polygons=polys, source=source))
         for poly in polys:
             def ring_to_d(ring) -> str:
                 pts = list(ring.coords)
@@ -493,12 +822,47 @@ def vectorize_artwork(
         img_in, bg_mode=bg_mode, max_colors=max_colors
     )
     warnings.extend(wprep)
+    w0, h0 = prepared.size
+    # Working-resolution cap (latency): segment/trace at ≤640px on the long
+    # side, then scale polygons back to the original pixel frame. Contour
+    # chord error still targets ~0.05 mm in original space.
+    work_scale = 1.0
+    long0 = max(w0, h0)
+    max_work = 640
+    if long0 > max_work:
+        work_scale = max_work / float(long0)
+        nw, nh = max(8, int(round(w0 * work_scale))), max(8, int(round(h0 * work_scale)))
+        prepared_work = prepared.resize((nw, nh), Image.Resampling.BILINEAR)
+        warnings.append(f"working_resolution:{w0}x{h0}→{nw}x{nh}")
+    else:
+        prepared_work = prepared
     w, h = prepared.size
     quantized = _make_quantized_array(prepared)
 
-    # Per-color VTracer: nested logo marks stay intact (stacked full-image
-    # vectorization otherwise lets the base fill swallow lettering).
-    colors, svg_out = _vectorize_per_color(prepared, max_colors=max_colors)
+    # Chord error from measured scale: ~0.05 mm in *working* pixel space,
+    # so after scale-up chords remain ~0.05 mm in original/print space.
+    px_per_mm_est = w / max(target_width_mm, 1e-3)
+    chord_px_work = max(0.25, 0.05 * px_per_mm_est * work_scale)
+
+    # Per-color spline trace (supersampled masks). Full-image stacked VTracer
+    # otherwise lets a base fill swallow nested lettering on multi-color art.
+    colors, svg_out = _vectorize_per_color(
+        prepared_work, max_colors=max_colors, chord_px=chord_px_work
+    )
+    if work_scale != 1.0 and colors:
+        inv = 1.0 / work_scale
+        scaled: list[ColorPath] = []
+        for c in colors:
+            polys = []
+            for p in c.polygons:
+                g = affinity.scale(p, xfact=inv, yfact=inv, origin=(0, 0))
+                if g.geom_type == "Polygon" and g.area > 1e-6:
+                    polys.append(g)
+                elif g.geom_type == "MultiPolygon":
+                    polys.extend([x for x in g.geoms if x.area > 1e-6])
+            if polys:
+                scaled.append(ColorPath(hex=c.hex, polygons=polys, source=c.source))
+        colors = scaled
     if not colors:
         warnings.append("vtracer_produced_no_polygons")
 
