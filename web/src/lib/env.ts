@@ -1,13 +1,28 @@
 /**
  * Env helpers. Never invent credentials. Missing values mean "not configured".
+ *
+ * Public browser names (NEXT_PUBLIC_*) work for local Next.js.
+ * Hosted preview (Cursor Apps) cannot bind NEXT_PUBLIC_* as secrets, so also
+ * accept server-runtime aliases: SUPABASE_URL, SUPABASE_ANON_KEY,
+ * SUPABASE_PUBLISHABLE_KEY, SITE_URL.
  */
+
+function firstEnv(...names: string[]): string | null {
+  for (const name of names) {
+    const value = process.env[name]?.trim();
+    if (value) return value;
+  }
+  return null;
+}
 
 /** Prefer ANON_KEY; accept PUBLISHABLE_KEY (Supabase Connect / new dashboard name). */
 export function getSupabaseAnonOrPublishableKey(): string | null {
-  const anon = process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY?.trim() || null;
-  const publishable =
-    process.env.NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY?.trim() || null;
-  return anon || publishable;
+  return firstEnv(
+    "NEXT_PUBLIC_SUPABASE_ANON_KEY",
+    "SUPABASE_ANON_KEY",
+    "NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY",
+    "SUPABASE_PUBLISHABLE_KEY",
+  );
 }
 
 export function getPublicSupabaseEnv(): {
@@ -15,13 +30,31 @@ export function getPublicSupabaseEnv(): {
   anonKey: string | null;
   configured: boolean;
 } {
-  const url = process.env.NEXT_PUBLIC_SUPABASE_URL?.trim() || null;
+  const url = firstEnv("NEXT_PUBLIC_SUPABASE_URL", "SUPABASE_URL");
   const anonKey = getSupabaseAnonOrPublishableKey();
   return {
     url,
     anonKey,
     configured: Boolean(url && anonKey),
   };
+}
+
+/**
+ * Public site origin for auth email redirects.
+ * Prefer configured SITE_URL / NEXT_PUBLIC_SITE_URL; otherwise use the
+ * browser Origin header (required on Cursor Apps where Host is rewritten).
+ */
+export function getConfiguredSiteUrl(): string | null {
+  return firstEnv("NEXT_PUBLIC_SITE_URL", "SITE_URL");
+}
+
+export function resolveSiteOrigin(originHeader: string | null): string {
+  const configured = getConfiguredSiteUrl();
+  if (configured) return configured.replace(/\/$/, "");
+  if (originHeader && /^https?:\/\//i.test(originHeader)) {
+    return originHeader.replace(/\/$/, "");
+  }
+  return "http://localhost:3000";
 }
 
 export function getOwnerEmails(): string[] {

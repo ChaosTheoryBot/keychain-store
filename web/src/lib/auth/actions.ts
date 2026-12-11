@@ -1,7 +1,8 @@
 "use server";
 
+import { headers } from "next/headers";
 import { redirect } from "next/navigation";
-import { getPublicSupabaseEnv } from "@/lib/env";
+import { getPublicSupabaseEnv, resolveSiteOrigin } from "@/lib/env";
 import { createClient } from "@/lib/supabase/server";
 
 export type AuthActionState = {
@@ -14,6 +15,11 @@ const notConfigured: AuthActionState = {
     "Authentication is not configured yet. Set NEXT_PUBLIC_SUPABASE_URL and NEXT_PUBLIC_SUPABASE_ANON_KEY (or NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY).",
   success: null,
 };
+
+async function siteOriginFromRequest(): Promise<string> {
+  const h = await headers();
+  return resolveSiteOrigin(h.get("origin"));
+}
 
 export async function signUp(
   _prev: AuthActionState,
@@ -31,7 +37,7 @@ export async function signUp(
   }
 
   const supabase = await createClient();
-  const origin = process.env.NEXT_PUBLIC_SITE_URL ?? "http://localhost:3000";
+  const origin = await siteOriginFromRequest();
   const { error } = await supabase.auth.signUp({
     email,
     password,
@@ -81,7 +87,7 @@ export async function requestPasswordReset(
   if (!email) return { error: "Enter your email address.", success: null };
 
   const supabase = await createClient();
-  const origin = process.env.NEXT_PUBLIC_SITE_URL ?? "http://localhost:3000";
+  const origin = await siteOriginFromRequest();
   const { error } = await supabase.auth.resetPasswordForEmail(email, {
     redirectTo: `${origin}/auth/callback?next=/reset-password`,
   });
