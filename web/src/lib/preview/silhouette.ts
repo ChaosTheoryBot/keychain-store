@@ -255,8 +255,8 @@ export function buildGeometricSilhouette(
   }
 
   const exterior: Point2[] = [];
-  const steps = shape === "circle" ? 64 : 4;
   if (shape === "circle") {
+    const steps = 64;
     for (let i = 0; i < steps; i++) {
       const a = (i / steps) * Math.PI * 2;
       exterior.push({
@@ -265,14 +265,22 @@ export function buildGeometricSilhouette(
       });
     }
   } else {
+    // Slightly rounded corners for square/rectangle (owner spec)
     const hw = w / 2;
     const hh = h / 2;
-    exterior.push(
-      { x: -hw, y: -hh },
-      { x: hw, y: -hh },
-      { x: hw, y: hh },
-      { x: -hw, y: hh },
-    );
+    const r = Math.min(2.0, hw * 0.12, hh * 0.12);
+    const arc = (cx: number, cy: number, a0: number, a1: number) => {
+      const segs = 6;
+      for (let i = 0; i <= segs; i++) {
+        const t = a0 + ((a1 - a0) * i) / segs;
+        exterior.push({ x: cx + r * Math.cos(t), y: cy + r * Math.sin(t) });
+      }
+    };
+    // CCW from bottom-left corner arc
+    arc(-hw + r, -hh + r, Math.PI, (Math.PI * 3) / 2);
+    arc(hw - r, -hh + r, (Math.PI * 3) / 2, Math.PI * 2);
+    arc(hw - r, hh - r, 0, Math.PI / 2);
+    arc(-hw + r, hh - r, Math.PI / 2, Math.PI);
   }
 
   // Shift body away from ring so boss sits outside

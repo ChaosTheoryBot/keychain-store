@@ -74,8 +74,9 @@ export const FALLBACK_CONSTRAINTS = {
   min_thickness_mm: 2,
   max_thickness_mm: 6,
   default_thickness_mm: 4,
-  default_width_mm: 60,
-  default_height_mm: 60,
+  /** Owner: default 50 mm longest axis (max still 60 including ring/nameplate). */
+  default_width_mm: 50,
+  default_height_mm: 50,
   hole_diameter_mm: 5,
   ring_wall_mm: 3,
   /** AMS hard limit — total filaments incl. base/body, border, artwork, text. */

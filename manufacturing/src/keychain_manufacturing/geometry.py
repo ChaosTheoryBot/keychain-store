@@ -70,7 +70,8 @@ def build_plaque_outline(cfg: JobConfig) -> Polygon:
     if cfg.shape == ShapeKind.OVAL:
         return oval_polygon(hw, hh)
     if cfg.shape == ShapeKind.RECTANGLE:
-        return box(-hw, -hh, hw, hh)
+        # Slight rounded corners (owner: square/rectangle not sharp)
+        return _rounded_rect(hw, hh, min(max(cfg.corner_radius_mm, 1.5), 2.5))
     if cfg.shape == ShapeKind.SQUARE:
         # Slight corner radius so edges print cleanly without sharp spikes
         return _rounded_rect(hw, hh, min(cfg.corner_radius_mm, 2.0))

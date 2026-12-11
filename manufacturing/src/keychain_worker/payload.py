@@ -108,8 +108,9 @@ def build_job_dict(
     """Produce JSON accepted by ``keychain_manufacturing.run_job`` / JobConfig."""
     cfg = configuration or {}
     size = cfg.get("size") or {}
-    width = float(size.get("widthMm") or size.get("width_mm") or 60)
-    height = float(size.get("heightMm") or size.get("height_mm") or 60)
+    # Owner default: 50 mm longest axis when size omitted (max envelope 60).
+    width = float(size.get("widthMm") or size.get("width_mm") or 50)
+    height = float(size.get("heightMm") or size.get("height_mm") or 50)
     thickness = float(size.get("thicknessMm") or size.get("thickness_mm") or 4)
     shape = shape_to_engine(str(cfg.get("shape") or "silhouette"))
     hole_placement = normalize_hole_placement(
@@ -203,7 +204,8 @@ def build_job_dict(
             "thickness_mm": 4.0,
         },
         "shape": shape,
-        "corner_radius_mm": 4.0 if shape != "square" else 2.0,
+        # Slight rounding on square/rectangle (owner); circles ignore this.
+        "corner_radius_mm": 2.0 if shape in ("square", "rectangle") else 4.0,
         "hole": hole,
         "ring_x_bias": ring_x_bias_from_placement(hole_placement),
         "ring_side": ring_side_from_placement(hole_placement),

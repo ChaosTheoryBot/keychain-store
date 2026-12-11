@@ -44,7 +44,9 @@ def _cfg(shape: ShapeKind, ring_side: str, artwork_path: str | None = None) -> J
         artwork_path=artwork_path,
         dimensions=Dimensions(w, h, 4.0),
         shape=shape,
-        corner_radius_mm=2.0 if shape == ShapeKind.SQUARE else 4.0,
+        corner_radius_mm=2.0
+        if shape in (ShapeKind.SQUARE, ShapeKind.RECTANGLE)
+        else 4.0,
         hole=HoleSpec(diameter_mm=HOLE_D, auto=True),
         artwork_mode=ArtworkMode.RAISED,
         artwork_height_mm=0.8,
@@ -112,6 +114,37 @@ def test_shape_x_position_watertight_connected_bounds(
         bx0, by0, bz0, bx1, by1, bz1 = model.body_bounds
         assert abs(bx1 - bx0) <= MAX_BOUND + 1.5
         assert abs(by1 - by0) <= MAX_BOUND + 1.5
+
+
+def test_square_and_rectangle_have_slight_corner_radius():
+    """Owner: square/rectangle plaques use slight rounding, not sharp box corners."""
+    from keychain_manufacturing.geometry import build_plaque_outline
+
+    for shape in (ShapeKind.SQUARE, ShapeKind.RECTANGLE):
+        cfg = _cfg(shape, "top")
+        outline = build_plaque_outline(cfg)
+        # Sharp box has exactly 5 coords (closed); rounded has many more
+        assert len(outline.exterior.coords) > 8
+        # Corner points of the AABB are outside the rounded outline
+        minx, miny, maxx, maxy = outline.bounds
+        assert not outline.contains(Point(minx, miny))
+        assert not outline.contains(Point(maxx, maxy))
+
+
+def test_payload_default_size_is_50mm_longest_axis():
+    job = build_job_dict(
+        job_id="j-default-size",
+        order_id="o1",
+        artwork_path=None,
+        configuration={
+            "shape": "circle",
+            "holePlacement": "top_center",
+            "palette": [{"hex": "#F5F5F0"}],
+            "text": "",
+        },
+    )
+    assert job["dimensions"]["width_mm"] == 50.0
+    assert job["dimensions"]["height_mm"] == 50.0
 
 
 def test_payload_stores_shape_and_ring_position():

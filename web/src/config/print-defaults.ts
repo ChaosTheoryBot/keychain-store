@@ -10,9 +10,9 @@
 export const AMS_MAX_FILAMENT_COLORS = 4 as const;
 
 export const PRINT_DEFAULTS = {
-  /** Default footprint; max is 60×60 mm (owner). */
-  widthMm: 60,
-  heightMm: 60,
+  /** Owner: default 50 mm on the longest axis (max envelope still 60 mm). */
+  widthMm: 50,
+  heightMm: 50,
   /** Owner decision: 4 mm total body thickness. */
   thicknessMm: 4,
   /** Raised artwork / color-layer height on top of the body. */
