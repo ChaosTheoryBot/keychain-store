@@ -15,11 +15,20 @@ from keychain_manufacturing.config import hex_to_rgb
 from keychain_manufacturing.models import (
     ArtworkMode,
     ColorMesh,
+    HoleSpec,
     JobConfig,
     ManufacturedModel,
     NfcMode,
     ShapeKind,
     TextSpec,
+)
+from keychain_manufacturing.silhouette import (
+    SilhouetteError,
+    SilhouetteResult,
+    build_silhouette_from_mask,
+    fit_text_in_silhouette,
+    opaque_mask_from_layers,
+    opaque_mask_from_rgba,
 )
 
 
@@ -45,7 +54,8 @@ def oval_polygon(hw: float, hh: float) -> Polygon:
     return scale(circle, xfact=hw, yfact=hh, origin=(0, 0))
 
 
-def build_body_outline(cfg: JobConfig) -> Polygon:
+def build_plaque_outline(cfg: JobConfig) -> Polygon:
+    """Legacy geometric plaque outlines (circle / oval / rect)."""
     w, h = cfg.dimensions.width_mm, cfg.dimensions.height_mm
     hw, hh = w / 2.0, h / 2.0
     if cfg.shape == ShapeKind.CIRCLE:
@@ -57,9 +67,66 @@ def build_body_outline(cfg: JobConfig) -> Polygon:
     return _rounded_rect(hw, hh, cfg.corner_radius_mm)
 
 
-def hole_polygon(cfg: JobConfig) -> Polygon:
-    r = cfg.hole.diameter_mm / 2.0
-    return Point(cfg.hole.x_mm, cfg.hole.y_mm).buffer(r, quad_segs=48)
+def resolve_silhouette(
+    cfg: JobConfig,
+    artwork: ArtworkResult | None = None,
+) -> SilhouetteResult:
+    """Build subject-shaped body from artwork (required for silhouette shape)."""
+    if artwork is None and not cfg.artwork_path:
+        raise SilhouetteError(
+            "silhouette shape requires artwork — provide artwork_path or processed artwork"
+        )
+
+    border = max(cfg.silhouette_border_mm, cfg.tolerances.min_wall_mm * 0.75)
+    tw = cfg.dimensions.width_mm
+    th = cfg.dimensions.height_mm
+
+    if artwork is not None and artwork.layers:
+        mask = opaque_mask_from_layers([L.mask for L in artwork.layers])
+    elif artwork is not None and artwork.quantized_rgba is not None:
+        mask = opaque_mask_from_rgba(artwork.quantized_rgba)
+    else:
+        from keychain_manufacturing.silhouette import silhouette_mask_from_artwork_path
+
+        mask = silhouette_mask_from_artwork_path(
+            cfg.artwork_path,  # type: ignore[arg-type]
+            target_width_mm=tw,
+            target_height_mm=th,
+        )
+
+    # Auto ring-boss unless the job explicitly disables it (hole.auto=False).
+    auto_ring = cfg.hole.auto
+    hole_override = None if auto_ring else cfg.hole
+
+    return build_silhouette_from_mask(
+        mask,
+        target_width_mm=tw,
+        target_height_mm=th,
+        border_mm=border,
+        hole_diameter_mm=cfg.hole.diameter_mm,
+        tolerances=cfg.tolerances,
+        auto_ring=auto_ring,
+        hole_override=hole_override,
+        ring_x_bias=cfg.ring_x_bias,
+    )
+
+
+def build_body_outline(
+    cfg: JobConfig,
+    artwork: ArtworkResult | None = None,
+    silhouette: SilhouetteResult | None = None,
+) -> Polygon:
+    """Body outline polygon. Silhouette uses subject shape; else legacy plaque."""
+    if cfg.shape == ShapeKind.SILHOUETTE:
+        sil = silhouette or resolve_silhouette(cfg, artwork)
+        return sil.body
+    return build_plaque_outline(cfg)
+
+
+def hole_polygon(cfg: JobConfig, hole: HoleSpec | None = None) -> Polygon:
+    h = hole or cfg.hole
+    r = h.diameter_mm / 2.0
+    return Point(h.x_mm, h.y_mm).buffer(r, quad_segs=48)
 
 
 def extrude_polygon(
@@ -216,27 +283,50 @@ def generate_model(
     cfg: JobConfig,
     artwork: ArtworkResult | None = None,
 ) -> ManufacturedModel:
-    """Build separate watertight meshes per color/material."""
-    outline = build_body_outline(cfg)
+    """Build separate watertight meshes per color/material.
+
+    For ``shape=silhouette`` the body follows the artwork subject outline
+    (not a round/rect plaque), with automatic ring-boss placement.
+    """
+    sil: SilhouetteResult | None = None
+    if cfg.shape == ShapeKind.SILHOUETTE:
+        sil = resolve_silhouette(cfg, artwork)
+        # Persist auto-placed hole back onto config for validation/export
+        cfg.hole = sil.hole
+        outline = sil.body
+        # Artwork is mapped into the subject (inside the border), not the full body
+        art_frame = sil.subject
+    else:
+        outline = build_plaque_outline(cfg)
+        art_frame = outline
+
     hole = hole_polygon(cfg)
     body_2d = outline.difference(hole)
     if body_2d.is_empty:
-        raise ValueError("body geometry empty after hole subtraction")
+        raise SilhouetteError("body geometry empty after hole subtraction")
+    if body_2d.geom_type == "MultiPolygon":
+        # Hole should not split the body into disconnected printable pieces
+        pieces = [g for g in body_2d.geoms if g.area > 1e-3]
+        if len(pieces) > 1:
+            raise SilhouetteError(
+                f"hole split body into {len(pieces)} disconnected pieces — "
+                "refusing to export a broken keychain"
+            )
+        body_2d = max(pieces, key=lambda g: g.area) if pieces else body_2d
 
     thickness = cfg.dimensions.thickness_mm
     artwork_h = cfg.artwork_height_mm
     parts: list[ColorMesh] = []
 
     # --- Base body ---
-    # For raised artwork: full body thickness; artwork sits on top.
-    # For recessed: body is full thickness; artwork regions cut then filled with color layers.
     base_height = thickness
     nfc_poly = nfc_recess_polygon(cfg)
     base_mesh = extrude_polygon(body_2d, base_height, z0=0.0)
+    if len(base_mesh.faces) == 0:
+        raise SilhouetteError("base mesh extrusion produced no faces")
 
-    # NFC recessed pocket from top
+    # NFC recessed pocket from top (clipped to body, clear of hole)
     if nfc_poly is not None and cfg.nfc.depth_mm > 0:
-        # Clip NFC to body
         nfc_clipped = nfc_poly.intersection(body_2d)
         if not nfc_clipped.is_empty:
             cutter = extrude_polygon(
@@ -246,7 +336,6 @@ def generate_model(
             )
             base_mesh = boolean_difference(base_mesh, cutter)
 
-    # Map colors from config or artwork
     color_map = {c.hex.upper(): c for c in cfg.colors}
 
     def filament_for(hx: str, default_extruder: int) -> tuple[str, int, str]:
@@ -254,73 +343,134 @@ def generate_model(
         if key in color_map:
             c = color_map[key]
             return c.hex, c.extruder, c.filament_id
-        # fuzzy: match ignoring case
         for k, c in color_map.items():
             if k.lstrip("#") == key.lstrip("#"):
                 return c.hex, c.extruder, c.filament_id
         return hx, default_extruder, ""
 
     base_hex, base_ex, base_fid = filament_for(cfg.base_color_hex, 1)
-    # If base not in colors list, use extruder 1
     if cfg.colors:
-        # Prefer matching inventory entry
-        matched = next((c for c in cfg.colors if c.hex.upper() == cfg.base_color_hex.upper()), None)
+        matched = next(
+            (c for c in cfg.colors if c.hex.upper() == cfg.base_color_hex.upper()),
+            None,
+        )
         if matched:
             base_hex, base_ex, base_fid = matched.hex, matched.extruder, matched.filament_id
 
-    # Artwork layers
+    # Clip artwork to subject interior (inside border), away from hole
+    clip = art_frame.buffer(-0.15) if art_frame.area > 1 else art_frame
+    clip = clip.difference(hole.buffer(cfg.tolerances.min_wall_mm * 0.5))
+    if clip.is_empty:
+        clip = art_frame.intersection(body_2d)
+
     art_meshes: list[ColorMesh] = []
     if artwork is not None:
-        w_mm = cfg.dimensions.width_mm
-        h_mm = cfg.dimensions.height_mm
-        # Clip artwork to printable area inset from hole
-        clip = body_2d.buffer(-0.2) if body_2d.area > 1 else body_2d
+        # Map artwork masks into the subject bounding box (not the full plaque box)
+        minx, miny, maxx, maxy = art_frame.bounds
+        w_mm = max(maxx - minx, 1e-3)
+        h_mm = max(maxy - miny, 1e-3)
+        cx = (minx + maxx) / 2.0
+        cy = (miny + maxy) / 2.0
 
         for i, layer in enumerate(artwork.layers):
             polys = masks_to_polygons(layer.mask, w_mm, h_mm, simplify_mm=0.06)
             if not polys:
                 continue
-            merged = unary_union(polys).intersection(clip)
+            shifted = [translate(p, xoff=cx, yoff=cy) for p in polys]
+            merged = unary_union(shifted).intersection(clip)
             if merged.is_empty:
                 continue
             hx, ex, fid = filament_for(layer.hex, i + 2)
 
             if cfg.artwork_mode == ArtworkMode.RAISED:
                 mesh = extrude_polygon(merged, artwork_h, z0=thickness)
+                if len(mesh.faces) == 0:
+                    continue
                 art_meshes.append(ColorMesh(f"art_{hx}", hx, ex, mesh, fid))
             else:
-                # Recessed: cut from base, then fill with color layer
                 depth = min(artwork_h, thickness * 0.6)
                 cutter = extrude_polygon(merged, depth + 0.05, z0=thickness - depth)
                 base_mesh = boolean_difference(base_mesh, cutter)
                 fill = extrude_polygon(merged, depth, z0=thickness - depth)
+                if len(fill.faces) == 0:
+                    continue
                 art_meshes.append(ColorMesh(f"art_{hx}", hx, ex, fill, fid))
 
-    # Customer text
+    # Customer text — auto-fit inside silhouette when requested
     if cfg.text and cfg.text.content.strip():
-        tpolys = text_polygons(cfg.text, clip=body_2d)
+        text_spec = cfg.text
+        if cfg.auto_fit_text and cfg.shape == ShapeKind.SILHOUETTE:
+            font, tx, ty = fit_text_in_silhouette(
+                body_2d if not clip.is_empty else outline,
+                text_spec.content,
+                preferred_font_mm=text_spec.font_size_mm,
+                min_font_mm=max(cfg.tolerances.min_feature_mm * 2.5, 2.5),
+                pad_mm=max(cfg.tolerances.min_wall_mm, 1.2),
+            )
+            text_spec = TextSpec(
+                content=text_spec.content,
+                font_size_mm=font,
+                height_mm=text_spec.height_mm,
+                x_mm=tx,
+                y_mm=ty,
+                color_hex=text_spec.color_hex,
+            )
+            # Keep fitted placement on config for preview/report consumers
+            cfg.text = text_spec
+
+        text_clip = clip if not clip.is_empty else body_2d
+        tpolys = text_polygons(text_spec, clip=text_clip)
         if tpolys:
             merged = unary_union(tpolys)
-            hx, ex, fid = filament_for(cfg.text.color_hex, len(art_meshes) + 2)
+            # Enforce minimum feature via font size already; drop dust
+            if merged.area < 0.5:
+                raise SilhouetteError(
+                    "name/text geometry too small after fitting — "
+                    "shorten the text or increase keychain size"
+                )
+            # Text must reuse an existing AMS palette slot — never a 5th color.
+            text_hex = text_spec.color_hex
+            if cfg.colors:
+                palette_keys = {c.hex.upper() for c in cfg.colors}
+                if text_hex.upper() not in palette_keys:
+                    # Prefer a dark contrast slot, else last palette color.
+                    pick = min(
+                        cfg.colors,
+                        key=lambda c: sum(
+                            int(c.hex.lstrip("#")[i : i + 2], 16) for i in (0, 2, 4)
+                        ),
+                    )
+                    text_hex = pick.hex
+                    text_spec = TextSpec(
+                        content=text_spec.content,
+                        font_size_mm=text_spec.font_size_mm,
+                        height_mm=text_spec.height_mm,
+                        x_mm=text_spec.x_mm,
+                        y_mm=text_spec.y_mm,
+                        color_hex=text_hex,
+                    )
+                    cfg.text = text_spec
+            hx, ex, fid = filament_for(text_hex, 1 if not cfg.colors else cfg.colors[-1].extruder)
             if cfg.artwork_mode == ArtworkMode.RAISED:
-                mesh = extrude_polygon(merged, cfg.text.height_mm, z0=thickness)
+                mesh = extrude_polygon(merged, text_spec.height_mm, z0=thickness)
             else:
-                depth = min(cfg.text.height_mm, thickness * 0.5)
+                depth = min(text_spec.height_mm, thickness * 0.5)
                 cutter = extrude_polygon(merged, depth + 0.05, z0=thickness - depth)
                 base_mesh = boolean_difference(base_mesh, cutter)
                 mesh = extrude_polygon(merged, depth, z0=thickness - depth)
+            if len(mesh.faces) == 0:
+                raise SilhouetteError("text extrusion produced no mesh")
             art_meshes.append(ColorMesh("text", hx, ex, mesh, fid))
 
-    # Clean base
     if len(base_mesh.faces) > 0:
         base_mesh.remove_unreferenced_vertices()
         trimesh.repair.fix_normals(base_mesh)
 
     parts.append(ColorMesh("base", base_hex, base_ex, base_mesh, base_fid))
     parts.extend(art_meshes)
-
-    # Drop empty meshes
     parts = [p for p in parts if p.mesh is not None and len(p.mesh.faces) > 0]
+    if not parts:
+        raise SilhouetteError("no manufacturable meshes produced")
 
     bounds = None
     if parts:

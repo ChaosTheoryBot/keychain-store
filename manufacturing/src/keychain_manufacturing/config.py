@@ -20,17 +20,17 @@ class FilamentSku:
     available: bool = True
 
 
-# Seed inventory matching Phase 1 schema assumptions (Overture Matte PLA).
-# Configurable; not hardcoded into geometry logic.
+# Owner stock (8 colors). Mirror of web/src/config/filament-inventory.ts.
+# Add colors here + web config + DB seed when inventory expands.
 DEFAULT_FILAMENT_INVENTORY: list[FilamentSku] = [
-    FilamentSku("ovt-matte-white", "Overture", "PLA Matte", "White", "#F5F5F0", 5, 22.0, (0.2, 0.4)),
-    FilamentSku("ovt-matte-black", "Overture", "PLA Matte", "Black", "#1A1A1A", 5, 22.0, (0.2, 0.4)),
-    FilamentSku("ovt-matte-red", "Overture", "PLA Matte", "Red", "#C62828", 3, 22.0, (0.2, 0.4)),
-    FilamentSku("ovt-matte-blue", "Overture", "PLA Matte", "Blue", "#1565C0", 3, 22.0, (0.2, 0.4)),
-    FilamentSku("ovt-matte-yellow", "Overture", "PLA Matte", "Yellow", "#F9A825", 2, 22.0, (0.2, 0.4)),
-    FilamentSku("ovt-matte-green", "Overture", "PLA Matte", "Green", "#2E7D32", 2, 22.0, (0.2, 0.4)),
-    FilamentSku("ovt-matte-orange", "Overture", "PLA Matte", "Orange", "#EF6C00", 2, 22.0, (0.2, 0.4)),
-    FilamentSku("ovt-matte-gray", "Overture", "PLA Matte", "Gray", "#757575", 3, 22.0, (0.2, 0.4)),
+    FilamentSku("fil-black", "Owner", "PLA", "Black", "#1A1A1A", 5, 22.0, (0.2, 0.4)),
+    FilamentSku("fil-white", "Owner", "PLA", "White", "#F5F5F0", 5, 22.0, (0.2, 0.4)),
+    FilamentSku("fil-navy", "Owner", "PLA", "Navy", "#1B2A4A", 3, 22.0, (0.2, 0.4)),
+    FilamentSku("fil-blue", "Owner", "PLA", "Blue", "#2563EB", 3, 22.0, (0.2, 0.4)),
+    FilamentSku("fil-red", "Owner", "PLA", "Red", "#DC2626", 3, 22.0, (0.2, 0.4)),
+    FilamentSku("fil-yellow", "Owner", "PLA", "Yellow", "#EAB308", 3, 22.0, (0.2, 0.4)),
+    FilamentSku("fil-purple", "Owner", "PLA", "Purple", "#7C3AED", 3, 22.0, (0.2, 0.4)),
+    FilamentSku("fil-gray", "Owner", "PLA", "Gray", "#6B7280", 3, 22.0, (0.2, 0.4)),
 ]
 
 
@@ -64,15 +64,27 @@ def map_to_inventory(
     return min(candidates, key=lambda s: color_distance(hex_color, s.color_hex))
 
 
+# Bambu AMS hard limit — total filaments per keychain (base/border/art/text).
+AMS_MAX_FILAMENT_COLORS = 4
+
+
 def assign_extruders(
     colors: list[str],
     inventory: list[FilamentSku] | None = None,
     nozzle_mm: float = 0.4,
-    max_slots: int = 4,
+    max_slots: int = AMS_MAX_FILAMENT_COLORS,
 ) -> list[FilamentColor]:
-    """Map hex colors to AMS extruder slots (1-based) via filament inventory."""
+    """Map hex colors to AMS extruder slots (1-based) via filament inventory.
+
+    ``max_slots`` is hard-capped at ``AMS_MAX_FILAMENT_COLORS`` (4). The count is
+    the TOTAL palette for the keychain (body/base, border, artwork, text).
+    """
+    max_slots = min(max_slots, AMS_MAX_FILAMENT_COLORS)
     if len(colors) > max_slots:
-        raise ValueError(f"color count {len(colors)} exceeds max AMS slots {max_slots}")
+        raise ValueError(
+            f"color count {len(colors)} exceeds AMS hard limit of {max_slots} "
+            "(includes base/border/artwork/text)"
+        )
     result: list[FilamentColor] = []
     used_ids: set[str] = set()
     for i, hx in enumerate(colors):

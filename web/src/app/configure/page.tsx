@@ -1,4 +1,5 @@
 import { ConfigureClient } from "@/components/configure/configure-client";
+import { FILAMENT_INVENTORY } from "@/config/filament-inventory";
 import { getStripeEnv } from "@/lib/stripe/config";
 import { getPublicSupabaseEnv } from "@/lib/env";
 import { createClient, getSessionUser } from "@/lib/supabase/server";
@@ -64,23 +65,11 @@ export default async function ConfigurePage({
   }
 
   if (filaments.length === 0) {
-    filaments = [
-      {
-        id: "00000000-0000-0000-0000-000000000001",
-        color_name: "Matte White",
-        color_hex: "#F5F5F0",
-      },
-      {
-        id: "00000000-0000-0000-0000-000000000002",
-        color_name: "Matte Black",
-        color_hex: "#1A1A1A",
-      },
-      {
-        id: "00000000-0000-0000-0000-000000000003",
-        color_name: "Matte Teal",
-        color_hex: "#0F766E",
-      },
-    ];
+    filaments = FILAMENT_INVENTORY.map((f) => ({
+      id: f.id,
+      color_name: f.name,
+      color_hex: f.hex,
+    }));
   }
 
   return (

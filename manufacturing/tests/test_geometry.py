@@ -44,7 +44,12 @@ def _cfg(**kwargs) -> JobConfig:
 
 
 def test_body_shapes_have_area():
-    for shape in ShapeKind:
+    for shape in (
+        ShapeKind.CIRCLE,
+        ShapeKind.RECTANGLE,
+        ShapeKind.ROUNDED_RECTANGLE,
+        ShapeKind.OVAL,
+    ):
         cfg = _cfg(shape=shape)
         poly = build_body_outline(cfg)
         assert poly.area > 100

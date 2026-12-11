@@ -4,6 +4,7 @@ import type {
   ImageGenerationResult,
   ImageGenerator,
 } from "@/lib/ai/types";
+import { wrapManufacturablePrompt } from "@/lib/ai/prompt-wrap";
 import { studioConfig } from "@/config/studio";
 import {
   isModelMissingError,
@@ -12,14 +13,6 @@ import {
   resolveImageModelCandidates,
   type ImageModelProfile,
 } from "@/lib/ai/openai-image-models";
-
-function styleDirective(style: string): string {
-  return (
-    `Create a manufacturable keychain illustration in ${style} style. ` +
-    `Clean silhouette, solid shapes, defined boundaries, limited flat colors, ` +
-    `no photorealism, no tiny text, sufficient line thickness for 3D printing.`
-  );
-}
 
 type ImagePayload = {
   data?: Array<{
@@ -49,7 +42,12 @@ export class OpenAIImageGenerator implements ImageGenerator {
   async generate(
     request: ImageGenerationRequest,
   ): Promise<ImageGenerationResult> {
-    const fullPrompt = `${styleDirective(request.style)}\n\nUser request: ${request.prompt}`;
+    const { wrapped: fullPrompt } = wrapManufacturablePrompt({
+      prompt: request.prompt,
+      style: request.style,
+      hasSourceImage: Boolean(request.sourceImage),
+      maxColors: request.maxColors,
+    });
     const wantsEdit = Boolean(request.sourceImage);
     const candidates = await resolveImageModelCandidates(
       this.client,

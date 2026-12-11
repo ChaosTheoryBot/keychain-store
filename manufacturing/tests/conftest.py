@@ -43,14 +43,15 @@ def base_job(simple_logo: Path) -> dict:
     return {
         "job_id": "test-job-001",
         "artwork_path": str(simple_logo),
-        "dimensions": {"width_mm": 40, "height_mm": 40, "thickness_mm": 3.0},
+        "dimensions": {"width_mm": 40, "height_mm": 40, "thickness_mm": 4.0},
         "shape": "rounded_rectangle",
         "corner_radius_mm": 4.0,
-        "hole": {"x_mm": 0.0, "y_mm": 14.0, "diameter_mm": 4.0},
+        "hole": {"x_mm": 0.0, "y_mm": 12.0, "diameter_mm": 5.0, "auto": False},
         "artwork_mode": "raised",
         "artwork_height_mm": 0.8,
         "max_colors": 4,
         "base_color_hex": "#F5F5F0",
         "nozzle_mm": 0.4,
         "nfc": {"enabled": False},
+        "tolerances": {"min_wall_mm": 3.0, "min_hole_diameter_mm": 5.0},
     }

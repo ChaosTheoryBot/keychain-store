@@ -7,7 +7,7 @@ CLI, and JSON job-runner interface for a queue worker.
 from keychain_manufacturing.models import ManufacturingStatus, ValidationReport
 from keychain_manufacturing.runner import run_job
 
-__version__ = "0.3.0"
+__version__ = "0.6.0"
 __all__ = [
     "ManufacturingStatus",
     "ValidationReport",

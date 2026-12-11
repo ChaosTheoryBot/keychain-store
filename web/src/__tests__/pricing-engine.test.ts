@@ -16,9 +16,9 @@ const tiers: PricingTierRow[] = [
     name: "Single",
     min_qty: 1,
     max_qty: 1,
-    unit_price_cents: 1500,
+    unit_price_cents: 1499,
     nfc_surcharge_cents: 500,
-    complexity_surcharge_cents: 200,
+    complexity_surcharge_cents: 0,
     sort_order: 1,
     is_active: true,
   },
@@ -28,9 +28,9 @@ const tiers: PricingTierRow[] = [
     name: "Small pack",
     min_qty: 2,
     max_qty: 4,
-    unit_price_cents: 1400,
+    unit_price_cents: 1399,
     nfc_surcharge_cents: 500,
-    complexity_surcharge_cents: 200,
+    complexity_surcharge_cents: 0,
     sort_order: 2,
     is_active: true,
   },
@@ -40,9 +40,9 @@ const tiers: PricingTierRow[] = [
     name: "Medium pack",
     min_qty: 5,
     max_qty: 9,
-    unit_price_cents: 1300,
+    unit_price_cents: 1299,
     nfc_surcharge_cents: 450,
-    complexity_surcharge_cents: 200,
+    complexity_surcharge_cents: 0,
     sort_order: 3,
     is_active: true,
   },
@@ -52,9 +52,9 @@ const tiers: PricingTierRow[] = [
     name: "Large pack",
     min_qty: 10,
     max_qty: 24,
-    unit_price_cents: 1200,
+    unit_price_cents: 1199,
     nfc_surcharge_cents: 400,
-    complexity_surcharge_cents: 200,
+    complexity_surcharge_cents: 0,
     sort_order: 4,
     is_active: true,
   },
@@ -64,9 +64,9 @@ const tiers: PricingTierRow[] = [
     name: "Bulk",
     min_qty: 25,
     max_qty: null,
-    unit_price_cents: 1100,
+    unit_price_cents: 1099,
     nfc_surcharge_cents: 350,
-    complexity_surcharge_cents: 200,
+    complexity_surcharge_cents: 0,
     sort_order: 5,
     is_active: true,
   },
@@ -81,7 +81,7 @@ describe("pricing engine (DB-tier driven)", () => {
     expect(selectTier(tiers, PRODUCT, 40)?.name).toBe("Bulk");
   });
 
-  it("quotes single from $15 without surcharges", () => {
+  it("quotes single from $14.99 without surcharges", () => {
     const result = quotePrice(tiers, {
       productId: PRODUCT,
       quantity: 1,
@@ -90,25 +90,27 @@ describe("pricing engine (DB-tier driven)", () => {
     });
     expect(result.ok).toBe(true);
     if (result.ok) {
-      expect(result.quote.unitPriceCents).toBe(1500);
-      expect(result.quote.totalCents).toBe(1500);
-      expect(formatUsd(result.quote.totalCents)).toBe("$15.00");
+      expect(result.quote.unitPriceCents).toBe(1499);
+      expect(result.quote.totalCents).toBe(1499);
+      expect(formatUsd(result.quote.totalCents)).toBe("$14.99");
+      expect(result.quote.complexitySurchargeCents).toBe(0);
     }
   });
 
-  it("adds NFC and complexity surcharges per unit", () => {
+  it("adds NFC surcharge only — multicolor has no complexity fee", () => {
     const result = quotePrice(tiers, {
       productId: PRODUCT,
       quantity: 2,
       nfcEnabled: true,
+      // Even if a caller passed complexity, seeded surcharge is $0.
       complexity: true,
     });
     expect(result.ok).toBe(true);
     if (result.ok) {
-      // (1400 + 500 + 200) * 2
-      expect(result.quote.totalCents).toBe(4200);
+      // (1399 + 500 + 0) * 2
+      expect(result.quote.totalCents).toBe(3798);
       expect(result.quote.nfcSurchargeCents).toBe(500);
-      expect(result.quote.complexitySurchargeCents).toBe(200);
+      expect(result.quote.complexitySurchargeCents).toBe(0);
     }
   });
 
@@ -140,7 +142,7 @@ describe("pricing engine (DB-tier driven)", () => {
     expect(result.ok).toBe(true);
     if (result.ok) {
       expect(result.quote.discountCents).toBe(150);
-      expect(result.quote.totalCents).toBe(1350);
+      expect(result.quote.totalCents).toBe(1349);
     }
   });
 

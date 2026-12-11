@@ -40,7 +40,45 @@ describe("image pipeline", () => {
       [{ hex: "#C41E1E", count: 100 }],
       DEFAULT_FILAMENT_INVENTORY,
     );
-    expect(mapped[0]?.filamentName).toBe("Matte Red");
+    expect(mapped[0]?.filamentName).toBe("Red");
+    expect(mapped[0]?.filamentId).toBe("fil-red");
+  });
+
+  it("quantizes artwork onto nearest owner inventory colors (max 4)", () => {
+    const w = 32;
+    const h = 32;
+    const rgba = new Uint8Array(w * h * 4);
+    for (let i = 0; i < w * h; i++) {
+      const band = i % 6;
+      const colors = [
+        [220, 38, 38],
+        [37, 99, 235],
+        [234, 179, 8],
+        [124, 58, 237],
+        [27, 42, 74],
+        [107, 114, 128],
+      ];
+      const c = colors[band]!;
+      rgba[i * 4] = c[0]!;
+      rgba[i * 4 + 1] = c[1]!;
+      rgba[i * 4 + 2] = c[2]!;
+      rgba[i * 4 + 3] = 255;
+    }
+    const art = prepareManufacturableArtwork({
+      rgba,
+      width: w,
+      height: h,
+      maxColors: 4,
+      inventory: DEFAULT_FILAMENT_INVENTORY,
+      removeBackground: false,
+    });
+    expect(art.colors.length).toBeLessThanOrEqual(4);
+    for (const c of art.colors) {
+      expect(c.filamentId).toBeTruthy();
+      expect(
+        DEFAULT_FILAMENT_INVENTORY.some((f) => f.colorHex.toUpperCase() === c.hex),
+      ).toBe(true);
+    }
   });
 
   it("produces manufacturable artwork with warnings when needed", () => {

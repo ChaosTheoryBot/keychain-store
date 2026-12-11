@@ -44,9 +44,9 @@ export function PricingAdmin({
     name: "",
     min_qty: 1,
     max_qty: "" as string | number,
-    unit_price_cents: 1500,
+    unit_price_cents: 1499,
     nfc_surcharge_cents: 500,
-    complexity_surcharge_cents: 200,
+    complexity_surcharge_cents: 0,
     sort_order: 0,
     is_active: true,
   });

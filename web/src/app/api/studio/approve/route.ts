@@ -4,14 +4,41 @@ import { requireStudioUser, assertOwnsResource } from "@/lib/studio/authz";
 import { getPublicSupabaseEnv } from "@/lib/env";
 import { resolveStudioSession } from "@/lib/studio/session";
 import { createClient } from "@/lib/supabase/server";
+import { AMS_MAX_FILAMENT_COLORS, PRINT_DEFAULTS } from "@/config/print-defaults";
+import { convertApprovedImageToKeychain } from "@/lib/studio/convert-to-keychain";
+import { DEFAULT_FILAMENT_INVENTORY } from "@/lib/studio/default-filaments";
+import { PNG } from "pngjs";
+import {
+  buildUserObjectPath,
+  createSignedUrl,
+  uploadPrivateBytes,
+} from "@/lib/storage/signed-url";
+import { studioConfig } from "@/config/studio";
 
 export const dynamic = "force-dynamic";
+
+const paletteSchema = z
+  .array(
+    z.object({
+      hex: z.string().regex(/^#[0-9A-Fa-f]{6}$/),
+      filamentId: z.string().nullable().optional(),
+      filamentName: z.string().nullable().optional(),
+    }),
+  )
+  .max(AMS_MAX_FILAMENT_COLORS)
+  .optional();
 
 const bodySchema = z.object({
   designId: z.string().uuid(),
   assetId: z.string().uuid(),
+  palette: paletteSchema,
+  text: z.string().max(48).optional(),
 });
 
+/**
+ * Approve the customer's image, then run automatic image-to-keychain conversion
+ * (bg remove, AMS ≤4 color reduction, silhouette print defaults).
+ */
 export async function POST(request: Request) {
   const { user: session, mode } = await resolveStudioSession();
   const authz = requireStudioUser(session);
@@ -22,26 +49,67 @@ export async function POST(request: Request) {
     );
   }
 
+  const raw = await request.json().catch(() => null);
+  let parsed: z.infer<typeof bodySchema> | null = null;
+  try {
+    parsed = bodySchema.parse(raw);
+  } catch {
+    // Dev-local path may send non-uuid design ids
+    if (!raw || typeof raw !== "object") {
+      return NextResponse.json(
+        { error: "Invalid body", code: "invalid_body" },
+        { status: 400 },
+      );
+    }
+  }
+
   const { configured } = getPublicSupabaseEnv();
   if (!configured || mode === "dev_only_local") {
-    const raw = await request.json().catch(() => null);
     const designId =
-      raw && typeof raw === "object" && "designId" in raw
+      parsed?.designId ??
+      (raw && typeof raw === "object" && "designId" in raw
         ? String((raw as { designId: string }).designId)
-        : "local";
+        : "local");
+    const palette =
+      parsed?.palette?.slice(0, AMS_MAX_FILAMENT_COLORS) ??
+      DEFAULT_FILAMENT_INVENTORY.slice(0, 2).map((f) => ({
+        hex: f.colorHex,
+        filamentId: f.id,
+        filamentName: f.colorName,
+      }));
+
+    // Synthetic conversion for local/dev without storage.
+    const png = new PNG({ width: 64, height: 64 });
+    for (let i = 0; i < 64 * 64; i++) {
+      const o = i << 2;
+      png.data[o] = 15;
+      png.data[o + 1] = 118;
+      png.data[o + 2] = 110;
+      png.data[o + 3] = 255;
+    }
+    const conversion = convertApprovedImageToKeychain({
+      rgba: Uint8Array.from(png.data),
+      width: 64,
+      height: 64,
+      maxColors: AMS_MAX_FILAMENT_COLORS,
+      inventory: DEFAULT_FILAMENT_INVENTORY,
+    });
+    conversion.snapshot.palette = palette;
+    if (parsed?.text) conversion.snapshot.text = parsed.text;
+
     return NextResponse.json({
       ok: true,
       designId,
       status: "approved",
       storageConfigured: false,
       mode: "dev_only_local",
+      conversion: conversion.snapshot,
+      printDefaults: PRINT_DEFAULTS,
+      maxColors: AMS_MAX_FILAMENT_COLORS,
     });
   }
 
-  let parsed: z.infer<typeof bodySchema>;
-  try {
-    parsed = bodySchema.parse(await request.json());
-  } catch {
+  if (!parsed) {
     return NextResponse.json(
       { error: "Invalid body", code: "invalid_body" },
       { status: 400 },
@@ -51,7 +119,7 @@ export async function POST(request: Request) {
   const supabase = await createClient();
   const { data: design } = await supabase
     .from("designs")
-    .select("id, user_id, status")
+    .select("id, user_id, status, configuration")
     .eq("id", parsed.designId)
     .maybeSingle();
 
@@ -64,7 +132,7 @@ export async function POST(request: Request) {
 
   const { data: asset } = await supabase
     .from("uploaded_assets")
-    .select("id, user_id, design_id")
+    .select("id, user_id, design_id, storage_bucket, storage_path")
     .eq("id", parsed.assetId)
     .maybeSingle();
 
@@ -79,11 +147,118 @@ export async function POST(request: Request) {
     );
   }
 
+  // Download approved image bytes for automatic conversion.
+  const { data: fileData, error: dlErr } = await supabase.storage
+    .from(asset.storage_bucket as string)
+    .download(asset.storage_path as string);
+
+  let conversionSnapshot: Record<string, unknown> | null = null;
+  let convertedAssetId: string | null = null;
+
+  if (!dlErr && fileData) {
+    const buf = Buffer.from(await fileData.arrayBuffer());
+    let rgba: Uint8Array;
+    let width: number;
+    let height: number;
+    try {
+      const decoded = PNG.sync.read(buf);
+      width = decoded.width;
+      height = decoded.height;
+      rgba = Uint8Array.from(decoded.data);
+    } catch {
+      return NextResponse.json(
+        { error: "Approved asset is not a readable PNG", code: "bad_asset" },
+        { status: 400 },
+      );
+    }
+
+    const { data: inventoryRows } = await supabase
+      .from("filament_inventory")
+      .select("id, color_name, color_hex, brand")
+      .eq("is_available", true);
+
+    const inventory =
+      inventoryRows?.map((row) => ({
+        id: row.id as string,
+        colorName: row.color_name as string,
+        colorHex: row.color_hex as string,
+        brand: (row.brand as string) ?? undefined,
+      })) ?? DEFAULT_FILAMENT_INVENTORY;
+
+    const conversion = convertApprovedImageToKeychain({
+      rgba,
+      width,
+      height,
+      maxColors: AMS_MAX_FILAMENT_COLORS,
+      inventory,
+    });
+
+    if (parsed.palette?.length) {
+      conversion.snapshot.palette = parsed.palette.slice(
+        0,
+        AMS_MAX_FILAMENT_COLORS,
+      );
+    }
+    if (parsed.text?.trim()) {
+      conversion.snapshot.text = parsed.text.trim().slice(0, 48);
+    }
+
+    const path = buildUserObjectPath(authz.user.id, "converted-keychain.png");
+    const uploaded = await uploadPrivateBytes(supabase, {
+      bucket: studioConfig.storage.outputsBucket,
+      path,
+      bytes: conversion.png,
+      contentType: "image/png",
+    });
+
+    if (!("error" in uploaded)) {
+      const { data: convertedAsset } = await supabase
+        .from("uploaded_assets")
+        .insert({
+          user_id: authz.user.id,
+          design_id: parsed.designId,
+          storage_bucket: studioConfig.storage.outputsBucket,
+          storage_path: path,
+          mime_type: "image/png",
+          byte_size: conversion.png.byteLength,
+          width_px: conversion.width,
+          height_px: conversion.height,
+          is_private: true,
+          metadata: {
+            kind: "converted_artwork",
+            maxColors: AMS_MAX_FILAMENT_COLORS,
+            colors: conversion.colors,
+          },
+        })
+        .select("id")
+        .single();
+      convertedAssetId = (convertedAsset?.id as string) ?? null;
+    }
+
+    conversionSnapshot = {
+      ...conversion.snapshot,
+      convertedAssetId,
+    };
+  }
+
+  const prevConfig =
+    design.configuration && typeof design.configuration === "object"
+      ? (design.configuration as Record<string, unknown>)
+      : {};
+
   const { error } = await supabase
     .from("designs")
     .update({
       status: "approved",
       approved_asset_id: parsed.assetId,
+      configuration: {
+        ...prevConfig,
+        conversion: conversionSnapshot,
+        printDefaults: PRINT_DEFAULTS,
+        maxColors: AMS_MAX_FILAMENT_COLORS,
+        approvedPalette: parsed.palette?.slice(0, AMS_MAX_FILAMENT_COLORS) ?? null,
+        text: parsed.text?.trim() || prevConfig.text || "",
+      },
     })
     .eq("id", parsed.designId)
     .eq("user_id", authz.user.id);
@@ -97,16 +272,33 @@ export async function POST(request: Request) {
 
   await supabase.from("audit_logs").insert({
     actor_id: authz.user.id,
-    action: "design.approved",
+    action: "design.approved_and_converted",
     entity_type: "design",
     entity_id: parsed.designId,
-    metadata: { assetId: parsed.assetId },
+    metadata: {
+      assetId: parsed.assetId,
+      convertedAssetId,
+      maxColors: AMS_MAX_FILAMENT_COLORS,
+    },
   });
+
+  let previewUrl: string | null = null;
+  if (asset.storage_bucket && asset.storage_path) {
+    const signed = await createSignedUrl(
+      supabase,
+      asset.storage_bucket as string,
+      asset.storage_path as string,
+    );
+    if ("signedUrl" in signed) previewUrl = signed.signedUrl;
+  }
 
   return NextResponse.json({
     ok: true,
     designId: parsed.designId,
     status: "approved",
     storageConfigured: true,
+    conversion: conversionSnapshot,
+    previewUrl,
+    maxColors: AMS_MAX_FILAMENT_COLORS,
   });
 }

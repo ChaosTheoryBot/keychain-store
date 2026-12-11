@@ -1,16 +1,18 @@
 import { colorDistance, hexToRgb } from "@/lib/image-pipeline/color";
 import type { FilamentColor, MappedColor } from "@/lib/image-pipeline/types";
 
-const MAX_MATCH_DISTANCE = 80;
-
 /**
  * Map quantized palette colors onto filament inventory (nearest hex).
+ * Always snaps to the closest stocked color — owner inventory is closed.
  */
 export function mapPaletteToFilaments(
   palette: { hex: string; count: number }[],
   inventory: FilamentColor[],
 ): MappedColor[] {
-  return palette.map((swatch) => {
+  const used = new Set<string>();
+  const mapped: MappedColor[] = [];
+
+  for (const swatch of palette) {
     const target = hexToRgb(swatch.hex);
     let best: FilamentColor | null = null;
     let bestD = Infinity;
@@ -21,23 +23,52 @@ export function mapPaletteToFilaments(
         best = filament;
       }
     }
-
-    if (!best || bestD > MAX_MATCH_DISTANCE) {
-      return {
+    if (!best) {
+      mapped.push({
         hex: swatch.hex,
         filamentId: null,
         filamentName: null,
         pixelCount: swatch.count,
-      };
+      });
+      continue;
     }
 
-    return {
+    // Prefer unused inventory slots so AMS gets distinct filaments when possible.
+    if (used.has(best.id)) {
+      const alternates = inventory
+        .filter((f) => !used.has(f.id))
+        .sort(
+          (a, b) =>
+            colorDistance(target, hexToRgb(a.colorHex)) -
+            colorDistance(target, hexToRgb(b.colorHex)),
+        );
+      if (alternates[0]) best = alternates[0];
+    }
+
+    used.add(best.id);
+    mapped.push({
       hex: best.colorHex.toUpperCase(),
       filamentId: best.id,
       filamentName: best.colorName,
       pixelCount: swatch.count,
-    };
-  });
+    });
+  }
+
+  // Collapse accidental duplicate filament ids (keep first, sum counts).
+  const byId = new Map<string, MappedColor>();
+  for (const m of mapped) {
+    if (!m.filamentId) continue;
+    const prev = byId.get(m.filamentId);
+    if (prev) {
+      prev.pixelCount += m.pixelCount;
+    } else {
+      byId.set(m.filamentId, { ...m });
+    }
+  }
+  if (byId.size > 0 && byId.size < mapped.length) {
+    return [...byId.values()];
+  }
+  return mapped;
 }
 
 /**

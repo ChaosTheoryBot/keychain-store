@@ -765,11 +765,15 @@ values (
   'Custom Keychain',
   'Personalized multicolor 3D-printed keychain. Up to 4 AMS filament colors.',
   'keychain',
-  1500,
+  1499,
   jsonb_build_object(
     'max_colors', 4,
     'nozzles_mm', jsonb_build_array(0.2, 0.4),
-    'attachment', 'keyring_hole'
+    'attachment', 'keyring_hole',
+    'thickness_mm', 4,
+    'hole_diameter_mm', 5,
+    'hole_wall_mm', 3,
+    'multicolor_surcharge', false
   )
 );
 
@@ -778,8 +782,8 @@ values (
   '11111111-1111-1111-1111-111111111111',
   'Standard',
   jsonb_build_object(
-    'width_mm', 40,
-    'height_mm', 40,
+    'width_mm', 60,
+    'height_mm', 60,
     'thickness_mm', 3,
     'hole_diameter_mm', 4
   ),
@@ -795,20 +799,22 @@ values (
 
 insert into public.pricing_tiers (product_id, name, min_qty, max_qty, unit_price_cents, nfc_surcharge_cents, sort_order)
 values
-  ('11111111-1111-1111-1111-111111111111', 'Single', 1, 1, 1500, 500, 1),
-  ('11111111-1111-1111-1111-111111111111', 'Small pack', 2, 4, 1400, 500, 2),
-  ('11111111-1111-1111-1111-111111111111', 'Medium pack', 5, 9, 1300, 450, 3),
-  ('11111111-1111-1111-1111-111111111111', 'Large pack', 10, 24, 1200, 400, 4),
-  ('11111111-1111-1111-1111-111111111111', 'Bulk', 25, null, 1100, 350, 5);
+  ('11111111-1111-1111-1111-111111111111', 'Single', 1, 1, 1499, 500, 1),
+  ('11111111-1111-1111-1111-111111111111', 'Small pack', 2, 4, 1399, 500, 2),
+  ('11111111-1111-1111-1111-111111111111', 'Medium pack', 5, 9, 1299, 450, 3),
+  ('11111111-1111-1111-1111-111111111111', 'Large pack', 10, 24, 1199, 400, 4),
+  ('11111111-1111-1111-1111-111111111111', 'Bulk', 25, null, 1099, 350, 5);
 
 insert into public.filament_inventory (brand, material, color_name, color_hex, stock_grams, estimated_cost_per_kg_cents, is_available)
 values
-  ('Overture', 'Matte PLA', 'Matte White', '#F5F5F0', 1000, 2200, true),
-  ('Overture', 'Matte PLA', 'Matte Black', '#1A1A1A', 1000, 2200, true),
-  ('Overture', 'Matte PLA', 'Matte Red', '#B91C1C', 800, 2200, true),
-  ('Overture', 'Matte PLA', 'Matte Blue', '#1D4ED8', 800, 2200, true),
-  ('Overture', 'Matte PLA', 'Matte Green', '#15803D', 600, 2200, true),
-  ('Overture', 'Matte PLA', 'Matte Yellow', '#CA8A04', 600, 2200, true);
+  ('Owner', 'PLA', 'Black', '#1A1A1A', 1000, 2200, true),
+  ('Owner', 'PLA', 'White', '#F5F5F0', 1000, 2200, true),
+  ('Owner', 'PLA', 'Navy', '#1B2A4A', 800, 2200, true),
+  ('Owner', 'PLA', 'Blue', '#2563EB', 800, 2200, true),
+  ('Owner', 'PLA', 'Red', '#DC2626', 800, 2200, true),
+  ('Owner', 'PLA', 'Yellow', '#EAB308', 800, 2200, true),
+  ('Owner', 'PLA', 'Purple', '#7C3AED', 800, 2200, true),
+  ('Owner', 'PLA', 'Gray', '#6B7280', 800, 2200, true);
 
 -- END 20261206120000_phase1_foundation.sql
 
@@ -967,10 +973,10 @@ where product_id = '11111111-1111-1111-1111-111111111111'
   and is_default = true;
 
 -- Seed complexity surcharge on tiers (admin-editable thereafter)
+-- Multicolor carries NO surcharge (owner 2026-12-11); complexity stays 0.
 update public.pricing_tiers
-set complexity_surcharge_cents = 200
-where product_id = '11111111-1111-1111-1111-111111111111'
-  and complexity_surcharge_cents = 0;
+set complexity_surcharge_cents = 0
+where product_id = '11111111-1111-1111-1111-111111111111';
 
 -- END 20261207000000_phase4_ecommerce.sql
 
@@ -1168,3 +1174,141 @@ revoke all on function public.requeue_manufacturing_job(uuid, integer, text) fro
 grant execute on function public.requeue_manufacturing_job(uuid, integer, text) to service_role;
 
 -- END 20261207120000_phase5_production.sql
+
+-- ========== 20261211160000_owner_print_pricing.sql ==========
+-- Owner decisions (2026-12-11):
+--   · Base price $14.99 (1499¢) per keychain
+--   · No multicolor / color-count surcharge
+--   · Max size 60×60 mm, thickness 4 mm, hole 5 mm with ≥3 mm wall
+-- Idempotent updates for already-seeded environments.
+
+update public.products
+set
+  base_price_cents = 1499,
+  metadata = coalesce(metadata, '{}'::jsonb) || jsonb_build_object(
+    'max_colors', 4,
+    'max_width_mm', 60,
+    'max_height_mm', 60,
+    'thickness_mm', 4,
+    'hole_diameter_mm', 5,
+    'hole_wall_mm', 3,
+    'multicolor_surcharge', false
+  ),
+  updated_at = now()
+where id = '11111111-1111-1111-1111-111111111111';
+
+update public.product_configurations
+set
+  options = jsonb_build_object(
+    'width_mm', 60,
+    'height_mm', 60,
+    'thickness_mm', 4,
+    'hole_diameter_mm', 5,
+    'hole_wall_mm', 3,
+    'border_mm', 3,
+    'shape', 'silhouette'
+  ),
+  constraints = jsonb_build_object(
+    'min_width_mm', 25,
+    'max_width_mm', 60,
+    'min_height_mm', 25,
+    'max_height_mm', 60,
+    'min_thickness_mm', 4,
+    'max_thickness_mm', 4,
+    'max_colors', 4,
+    'min_hole_diameter_mm', 5,
+    'max_hole_diameter_mm', 5,
+    'min_hole_wall_mm', 3,
+    'complexity_color_threshold', 999,
+    'nfc_allowed', true,
+    'nfc_mount_types', jsonb_build_array('surface', 'recessed'),
+    'max_text_length', 48,
+    'max_notes_length', 500,
+    'allowed_shapes', jsonb_build_array('silhouette', 'rounded_rect', 'circle', 'tag'),
+    'allowed_fonts', jsonb_build_array('Outfit', 'DM Sans', 'Georgia'),
+    'allowed_hole_placements', jsonb_build_object(
+      'silhouette', jsonb_build_array('top_center', 'top_left', 'top_right'),
+      'rounded_rect', jsonb_build_array('top_center', 'top_left', 'top_right'),
+      'circle', jsonb_build_array('top_center'),
+      'tag', jsonb_build_array('top_center', 'top_left')
+    )
+  ),
+  updated_at = now()
+where product_id = '11111111-1111-1111-1111-111111111111'
+  and is_default = true;
+
+-- Single-unit base price; volume tiers stay quantity discounts (relative).
+update public.pricing_tiers
+set unit_price_cents = 1499
+where product_id = '11111111-1111-1111-1111-111111111111'
+  and name = 'Single'
+  and min_qty = 1;
+
+update public.pricing_tiers
+set unit_price_cents = 1399
+where product_id = '11111111-1111-1111-1111-111111111111'
+  and name = 'Small pack';
+
+update public.pricing_tiers
+set unit_price_cents = 1299
+where product_id = '11111111-1111-1111-1111-111111111111'
+  and name = 'Medium pack';
+
+update public.pricing_tiers
+set unit_price_cents = 1199
+where product_id = '11111111-1111-1111-1111-111111111111'
+  and name = 'Large pack';
+
+update public.pricing_tiers
+set unit_price_cents = 1099
+where product_id = '11111111-1111-1111-1111-111111111111'
+  and name = 'Bulk';
+
+-- Multicolor carries NO surcharge (AMS ≤4 included in base).
+update public.pricing_tiers
+set complexity_surcharge_cents = 0
+where product_id = '11111111-1111-1111-1111-111111111111';
+
+-- ========== 20261211170000_owner_filament_inventory.sql ==========
+-- Owner filament inventory (2026-12-11):
+--   Exactly 8 colors: black, white, navy, blue, red, yellow, purple, gray.
+--   Customers pick from these only; ≤4 distinct per keychain (AMS).
+-- Idempotent for already-seeded environments.
+
+-- Retire legacy demo SKUs (Overture Matte / green / orange, etc.).
+update public.filament_inventory
+set is_available = false, updated_at = now()
+where color_name not in (
+  'Black', 'White', 'Navy', 'Blue', 'Red', 'Yellow', 'Purple', 'Gray'
+);
+
+-- Ensure each owner color exists (insert missing names only).
+insert into public.filament_inventory (
+  brand, material, color_name, color_hex, stock_grams, estimated_cost_per_kg_cents, is_available
+)
+select v.brand, v.material, v.color_name, v.color_hex, v.stock_grams, v.estimated_cost_per_kg_cents, true
+from (
+  values
+    ('Owner', 'PLA', 'Black', '#1A1A1A', 1000::numeric, 2200),
+    ('Owner', 'PLA', 'White', '#F5F5F0', 1000::numeric, 2200),
+    ('Owner', 'PLA', 'Navy', '#1B2A4A', 800::numeric, 2200),
+    ('Owner', 'PLA', 'Blue', '#2563EB', 800::numeric, 2200),
+    ('Owner', 'PLA', 'Red', '#DC2626', 800::numeric, 2200),
+    ('Owner', 'PLA', 'Yellow', '#EAB308', 800::numeric, 2200),
+    ('Owner', 'PLA', 'Purple', '#7C3AED', 800::numeric, 2200),
+    ('Owner', 'PLA', 'Gray', '#6B7280', 800::numeric, 2200)
+) as v(brand, material, color_name, color_hex, stock_grams, estimated_cost_per_kg_cents)
+where not exists (
+  select 1 from public.filament_inventory fi where fi.color_name = v.color_name
+);
+
+-- Refresh hex/brand/availability for the eight owner colors.
+update public.filament_inventory set brand = 'Owner', material = 'PLA', color_hex = '#1A1A1A', is_available = true, updated_at = now() where color_name = 'Black';
+update public.filament_inventory set brand = 'Owner', material = 'PLA', color_hex = '#F5F5F0', is_available = true, updated_at = now() where color_name = 'White';
+update public.filament_inventory set brand = 'Owner', material = 'PLA', color_hex = '#1B2A4A', is_available = true, updated_at = now() where color_name = 'Navy';
+update public.filament_inventory set brand = 'Owner', material = 'PLA', color_hex = '#2563EB', is_available = true, updated_at = now() where color_name = 'Blue';
+update public.filament_inventory set brand = 'Owner', material = 'PLA', color_hex = '#DC2626', is_available = true, updated_at = now() where color_name = 'Red';
+update public.filament_inventory set brand = 'Owner', material = 'PLA', color_hex = '#EAB308', is_available = true, updated_at = now() where color_name = 'Yellow';
+update public.filament_inventory set brand = 'Owner', material = 'PLA', color_hex = '#7C3AED', is_available = true, updated_at = now() where color_name = 'Purple';
+update public.filament_inventory set brand = 'Owner', material = 'PLA', color_hex = '#6B7280', is_available = true, updated_at = now() where color_name = 'Gray';
+

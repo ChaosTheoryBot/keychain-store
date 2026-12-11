@@ -26,6 +26,7 @@ describe("brand config", () => {
   });
 
   it("keeps starting price aligned with seed assumptions", () => {
-    expect(brand.pricing.startingFromUsd).toBe(15);
+    expect(brand.pricing.startingFromUsd).toBe(14.99);
+    expect(brand.pricing.startingFromCents).toBe(1499);
   });
 });

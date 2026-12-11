@@ -31,8 +31,9 @@ def prepare_manufacturable_artwork(
     - optional nearest-filament remapping
     - fine-detail warning heuristic
     """
-    if max_colors < 1 or max_colors > 8:
-        raise ValueError("max_colors must be between 1 and 8")
+    # AMS hard limit: 4 total filament colors (base/border/artwork/text).
+    if max_colors < 1 or max_colors > 4:
+        raise ValueError("max_colors must be between 1 and 4 (AMS hard limit)")
 
     rgba = image.convert("RGBA")
     cleaned = _remove_corner_background(rgba)

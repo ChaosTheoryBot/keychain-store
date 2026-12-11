@@ -22,8 +22,8 @@ export async function mockCustomerJourneyApis(page: Page) {
         provider: "dev_only_mock",
         warnings: [],
         colors: [
-          { hex: "#F5F5F0", filamentId: null, filamentName: "Matte White" },
-          { hex: "#0F766E", filamentId: null, filamentName: "Teal" },
+          { hex: "#F5F5F0", filamentId: "fil-white", filamentName: "White" },
+          { hex: "#1B2A4A", filamentId: "fil-navy", filamentName: "Navy" },
         ],
         previewUrl: null,
         maxColors: 4,
@@ -47,16 +47,16 @@ export async function mockCustomerJourneyApis(page: Page) {
         quote: {
           tierName: "Single",
           quantity: 1,
-          unitPriceCents: 1500,
+          unitPriceCents: 1499,
           nfcSurchargeCents: 0,
           complexitySurchargeCents: 0,
-          lineSubtotalCents: 1500,
+          lineSubtotalCents: 1499,
           discountCents: 0,
-          totalCents: 1500,
+          totalCents: 1499,
         },
         display: {
-          unit: "$15.00",
-          total: "$15.00",
+          unit: "$14.99",
+          total: "$14.99",
           nfc: "$0.00",
           complexity: "$0.00",
           discount: "$0.00",
@@ -89,7 +89,7 @@ export async function mockCustomerJourneyApis(page: Page) {
         publicToken,
         sessionId,
         checkoutUrl: `${origin}/checkout/success?order_id=${orderId}&token=${publicToken}&session_id=${sessionId}`,
-        quoteTotalCents: 1500,
+        quoteTotalCents: 1499,
       }),
     });
   });
@@ -104,10 +104,10 @@ export async function mockCustomerJourneyApis(page: Page) {
           email: "e2e@example.com",
           status: "paid",
           currency: "usd",
-          subtotal_cents: 1500,
+          subtotal_cents: 1499,
           shipping_cents: 0,
           tax_cents: 0,
-          total_cents: 1500,
+          total_cents: 1499,
           shipping_address: {},
           notes: null,
           created_at: new Date().toISOString(),
@@ -117,7 +117,7 @@ export async function mockCustomerJourneyApis(page: Page) {
           {
             id: "eeeeeeee-eeee-4eee-8eee-eeeeeeeeeeee",
             quantity: 1,
-            unit_price_cents: 1500,
+            unit_price_cents: 1499,
             product_id: DEFAULT_PRODUCT_ID,
             configuration_snapshot: {
               shape: "rounded_rect",
@@ -129,7 +129,7 @@ export async function mockCustomerJourneyApis(page: Page) {
           {
             id: "pay_mock",
             status: "succeeded",
-            amount_cents: 1500,
+            amount_cents: 1499,
           },
         ],
         shipping: [],

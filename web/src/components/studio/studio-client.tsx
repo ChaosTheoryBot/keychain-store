@@ -1,9 +1,15 @@
 "use client";
 
-import { useCallback, useState } from "react";
+import { useCallback, useEffect, useState } from "react";
 import dynamic from "next/dynamic";
 import { STUDIO_STYLES, type StudioStyle, studioConfig } from "@/config/studio";
+import { AMS_MAX_FILAMENT_COLORS } from "@/config/print-defaults";
 import { brand } from "@/config/brand";
+import {
+  ColorSwatchEditor,
+  type FilamentOption,
+  type SwatchColor,
+} from "@/components/studio/color-swatch-editor";
 
 const KeychainPreview = dynamic(
   () =>
@@ -29,6 +35,7 @@ type HistoryItem = {
     colors?: { hex: string; filamentName?: string | null }[];
     warnings?: { code: string; message: string }[];
     latestAssetId?: string;
+    conversion?: Record<string, unknown>;
   };
   approved_asset_id?: string | null;
 };
@@ -39,7 +46,11 @@ type GenResult = {
   assetId: string | null;
   provider: string;
   warnings: { code: string; message: string }[];
-  colors: { hex: string; filamentId: string | null; filamentName: string | null }[];
+  colors: {
+    hex: string;
+    filamentId: string | null;
+    filamentName: string | null;
+  }[];
   previewUrl: string | null;
   maxColors: number;
 };
@@ -54,15 +65,16 @@ export function StudioClient({ signedIn, userEmail }: Props) {
     "Make a cartoon-style keychain of my golden retriever.",
   );
   const [style, setStyle] = useState<StudioStyle>("Cartoon");
-  const [maxColors, setMaxColors] = useState<number>(
-    studioConfig.maxColorsDefault,
-  );
+  const [maxColors, setMaxColors] = useState<number>(AMS_MAX_FILAMENT_COLORS);
   const [file, setFile] = useState<File | null>(null);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [result, setResult] = useState<GenResult | null>(null);
   const [history, setHistory] = useState<HistoryItem[]>([]);
   const [approved, setApproved] = useState(false);
+  const [swatches, setSwatches] = useState<SwatchColor[]>([]);
+  const [filaments, setFilaments] = useState<FilamentOption[]>([]);
+  const [nameText, setNameText] = useState("");
 
   const loadHistory = useCallback(async () => {
     if (!signedIn) return;
@@ -76,6 +88,43 @@ export function StudioClient({ signedIn, userEmail }: Props) {
     }
   }, [signedIn]);
 
+  useEffect(() => {
+    void (async () => {
+      try {
+        const res = await fetch("/api/studio/filaments");
+        if (!res.ok) return;
+        const data = await res.json();
+        const raw = (data.filaments ?? []) as Array<
+          FilamentOption & {
+            colorName?: string;
+            colorHex?: string;
+            color_name?: string;
+            color_hex?: string;
+          }
+        >;
+        const list: FilamentOption[] = raw.map((f) => ({
+          id: f.id,
+          color_name: f.color_name ?? f.colorName ?? "Color",
+          color_hex: f.color_hex ?? f.colorHex ?? "#F5F5F0",
+        }));
+        if (list.length) setFilaments(list);
+      } catch {
+        /* inventory optional in local/dev */
+      }
+    })();
+  }, []);
+
+  useEffect(() => {
+    if (!result?.colors?.length) return;
+    setSwatches(
+      result.colors.slice(0, AMS_MAX_FILAMENT_COLORS).map((c) => ({
+        hex: c.hex,
+        filamentId: c.filamentId,
+        filamentName: c.filamentName,
+      })),
+    );
+  }, [result]);
+
   async function onGenerate(regenerate = false) {
     setError(null);
     setApproved(false);
@@ -88,7 +137,7 @@ export function StudioClient({ signedIn, userEmail }: Props) {
       const form = new FormData();
       form.set("prompt", prompt);
       form.set("style", style);
-      form.set("maxColors", String(maxColors));
+      form.set("maxColors", String(Math.min(AMS_MAX_FILAMENT_COLORS, maxColors)));
       if (regenerate && result?.designId) {
         form.set("designId", result.designId);
       }
@@ -130,6 +179,8 @@ export function StudioClient({ signedIn, userEmail }: Props) {
         body: JSON.stringify({
           designId: result.designId,
           assetId,
+          palette: swatches.slice(0, AMS_MAX_FILAMENT_COLORS),
+          text: nameText.trim() || undefined,
         }),
       });
       const data = await res.json();
@@ -146,6 +197,13 @@ export function StudioClient({ signedIn, userEmail }: Props) {
     }
   }
 
+  const previewColors =
+    swatches.length > 0
+      ? swatches.map((c) => ({ hex: c.hex }))
+      : result?.colors?.length
+        ? result.colors.map((c) => ({ hex: c.hex }))
+        : [{ hex: "#F5F5F0" }, { hex: brand.accent }];
+
   return (
     <div className="mx-auto grid max-w-6xl gap-10 px-4 py-10 sm:px-6 lg:grid-cols-[1.05fr_0.95fr] lg:py-14">
       <section>
@@ -153,12 +211,14 @@ export function StudioClient({ signedIn, userEmail }: Props) {
           Design Studio
         </p>
         <h1 className="mt-2 font-display text-3xl font-semibold tracking-tight text-charcoal sm:text-4xl">
-          Create your keychain
+          Design your image
         </h1>
         <p className="mt-3 max-w-xl text-muted">
-          Describe an idea or upload a photo. We generate manufacturable artwork
-          with limited colors for {brand.name} — never raw AI images straight to
-          3D.
+          Describe an idea or upload a logo. Our AI creates a flat, bold,
+          few-color illustration. Iterate until you love the{" "}
+          <span className="font-medium text-charcoal">image</span> — then we
+          automatically convert it into a printable keychain (max{" "}
+          {AMS_MAX_FILAMENT_COLORS} AMS colors total).
         </p>
 
         {!signedIn ? (
@@ -177,6 +237,24 @@ export function StudioClient({ signedIn, userEmail }: Props) {
           <p className="mt-4 text-sm text-muted">Signed in as {userEmail}</p>
         )}
 
+        <ol className="mt-6 grid gap-2 text-xs text-muted sm:grid-cols-3">
+          <li className="rounded-xl border border-border bg-background-elevated px-3 py-2">
+            <span className="font-semibold text-charcoal">1. Image</span>
+            <br />
+            Generate & regenerate
+          </li>
+          <li className="rounded-xl border border-border bg-background-elevated px-3 py-2">
+            <span className="font-semibold text-charcoal">2. Approve</span>
+            <br />
+            Auto keychain conversion
+          </li>
+          <li className="rounded-xl border border-border bg-background-elevated px-3 py-2">
+            <span className="font-semibold text-charcoal">3. Adjust</span>
+            <br />
+            Colors · text · ring · size
+          </li>
+        </ol>
+
         <label className="mt-8 block text-sm font-medium text-charcoal">
           Prompt
           <textarea
@@ -186,6 +264,10 @@ export function StudioClient({ signedIn, userEmail }: Props) {
             className="mt-2 w-full rounded-xl border border-border bg-background-elevated px-3 py-2.5 text-sm outline-none ring-accent focus:ring-2"
             placeholder="Describe your keychain idea…"
           />
+          <span className="mt-1 block text-xs text-soft-gray">
+            We wrap prompts for flat, bold, ≤{AMS_MAX_FILAMENT_COLORS}-color,
+            clean-silhouette art that converts well.
+          </span>
         </label>
 
         <div className="mt-5">
@@ -209,7 +291,7 @@ export function StudioClient({ signedIn, userEmail }: Props) {
         </div>
 
         <label className="mt-5 block text-sm font-medium text-charcoal">
-          Upload photo or logo (optional)
+          Upload logo or photo (optional — AI restyles it)
           <input
             type="file"
             accept="image/png,image/jpeg,image/webp"
@@ -223,17 +305,22 @@ export function StudioClient({ signedIn, userEmail }: Props) {
         </label>
 
         <label className="mt-5 block text-sm font-medium text-charcoal">
-          Max filament colors ({maxColors})
+          Color budget ({maxColors}/{AMS_MAX_FILAMENT_COLORS} AMS slots)
           <input
             type="range"
             min={1}
-            max={8}
+            max={AMS_MAX_FILAMENT_COLORS}
             value={maxColors}
-            onChange={(e) => setMaxColors(Number(e.target.value))}
+            onChange={(e) =>
+              setMaxColors(
+                Math.min(AMS_MAX_FILAMENT_COLORS, Number(e.target.value)),
+              )
+            }
             className="mt-2 w-full accent-[var(--accent)]"
           />
           <span className="text-xs text-soft-gray">
-            Default {studioConfig.maxColorsDefault} (Bambu AMS). Mapped to inventory.
+            Hard limit {AMS_MAX_FILAMENT_COLORS} total — base, border, artwork,
+            and text share these slots.
           </span>
         </label>
 
@@ -244,7 +331,7 @@ export function StudioClient({ signedIn, userEmail }: Props) {
             onClick={() => void onGenerate(false)}
             className="rounded-full bg-accent px-5 py-2.5 text-sm font-semibold text-white transition hover:bg-accent-hover disabled:opacity-50"
           >
-            {busy ? "Working…" : "Generate"}
+            {busy ? "Working…" : "Generate image"}
           </button>
           <button
             type="button"
@@ -260,14 +347,14 @@ export function StudioClient({ signedIn, userEmail }: Props) {
             onClick={() => void onApprove()}
             className="rounded-full border border-accent px-5 py-2.5 text-sm font-semibold text-accent disabled:opacity-50"
           >
-            {approved ? "Approved" : "Approve design"}
+            {approved ? "Approved — converting" : "Approve image"}
           </button>
           {approved && result ? (
             <a
               href={`/configure?design=${encodeURIComponent(result.designId)}`}
               className="rounded-full bg-accent px-5 py-2.5 text-sm font-semibold text-white transition hover:bg-accent-hover"
             >
-              Configure & checkout
+              Adjust & checkout
             </a>
           ) : null}
         </div>
@@ -279,9 +366,9 @@ export function StudioClient({ signedIn, userEmail }: Props) {
         ) : null}
 
         {result ? (
-          <div className="mt-6 space-y-3 rounded-2xl border border-border bg-background-elevated p-4">
+          <div className="mt-6 space-y-4 rounded-2xl border border-border bg-background-elevated p-4">
             <p className="text-xs font-semibold uppercase tracking-wider text-soft-gray">
-              Latest result · provider{" "}
+              Latest image · provider{" "}
               <span className="text-charcoal">{result.provider}</span>
               {result.provider === "dev_only_mock" ? " (DEV_ONLY)" : ""}
             </p>
@@ -289,24 +376,46 @@ export function StudioClient({ signedIn, userEmail }: Props) {
               // eslint-disable-next-line @next/next/no-img-element
               <img
                 src={result.previewUrl}
-                alt="Generated manufacturable artwork"
+                alt="Generated keychain illustration"
                 className="max-h-64 w-full rounded-xl object-contain bg-warm-wash"
               />
             ) : null}
-            <div className="flex flex-wrap gap-2">
-              {result.colors.map((c) => (
-                <span
-                  key={c.hex + (c.filamentId ?? "")}
-                  className="inline-flex items-center gap-1.5 rounded-full border border-border px-2 py-1 text-xs"
-                >
+
+            <label className="block text-sm font-medium text-charcoal">
+              Optional name on keychain
+              <input
+                value={nameText}
+                onChange={(e) => setNameText(e.target.value.slice(0, 16))}
+                maxLength={16}
+                placeholder="e.g. MAX"
+                className="mt-2 w-full rounded-xl border border-border px-3 py-2 text-sm"
+              />
+            </label>
+
+            {filaments.length > 0 ? (
+              <ColorSwatchEditor
+                colors={swatches}
+                filaments={filaments}
+                onChange={setSwatches}
+                maxColors={AMS_MAX_FILAMENT_COLORS}
+              />
+            ) : (
+              <div className="flex flex-wrap gap-2">
+                {result.colors.slice(0, AMS_MAX_FILAMENT_COLORS).map((c) => (
                   <span
-                    className="h-3 w-3 rounded-full border border-black/10"
-                    style={{ background: c.hex }}
-                  />
-                  {c.filamentName ?? c.hex}
-                </span>
-              ))}
-            </div>
+                    key={c.hex + (c.filamentId ?? "")}
+                    className="inline-flex items-center gap-1.5 rounded-full border border-border px-2 py-1 text-xs"
+                  >
+                    <span
+                      className="h-3 w-3 rounded-full border border-black/10"
+                      style={{ background: c.hex }}
+                    />
+                    {c.filamentName ?? c.hex}
+                  </span>
+                ))}
+              </div>
+            )}
+
             {result.warnings.length ? (
               <ul className="space-y-1 text-xs text-amber-800">
                 {result.warnings.map((w) => (
@@ -335,8 +444,7 @@ export function StudioClient({ signedIn, userEmail }: Props) {
           </div>
           {history.length === 0 ? (
             <p className="mt-2 text-sm text-muted">
-              Your generations will appear here after you create one. Use
-              Refresh to load saved designs.
+              Your generations will appear here after you create one.
             </p>
           ) : (
             <ul className="mt-3 space-y-2">
@@ -375,12 +483,15 @@ export function StudioClient({ signedIn, userEmail }: Props) {
 
       <section className="lg:sticky lg:top-24 lg:self-start">
         <KeychainPreview
-          colors={
-            result?.colors?.length
-              ? result.colors.map((c) => ({ hex: c.hex }))
-              : [{ hex: "#F5F5F0" }, { hex: brand.accent }]
-          }
+          colors={previewColors}
+          artworkUrl={result?.previewUrl ?? null}
+          nameText={nameText || undefined}
         />
+        <p className="mt-2 text-xs text-muted">
+          Preview of the automatic conversion after you approve the image —
+          subject silhouette, not a round plaque. Max {AMS_MAX_FILAMENT_COLORS}{" "}
+          AMS colors.
+        </p>
       </section>
     </div>
   );

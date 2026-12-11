@@ -2,16 +2,37 @@
 
 import { useCallback, useEffect, useMemo, useState, useTransition } from "react";
 import Link from "next/link";
+import dynamic from "next/dynamic";
 import {
   DEFAULT_PRODUCT_ID,
   FONT_OPTIONS,
   HOLE_PLACEMENT_OPTIONS,
   NFC_MOUNT_OPTIONS,
-  SHAPE_OPTIONS,
   FALLBACK_CONSTRAINTS,
 } from "@/config/product";
+import {
+  AMS_MAX_FILAMENT_COLORS,
+  PRINT_DEFAULTS,
+} from "@/config/print-defaults";
 import { brand } from "@/config/brand";
 import { formatUsd } from "@/lib/pricing/engine";
+import {
+  ColorSwatchEditor,
+  type SwatchColor,
+} from "@/components/studio/color-swatch-editor";
+
+const KeychainPreview = dynamic(
+  () =>
+    import("@/components/preview/keychain-preview").then(
+      (m) => m.KeychainPreview,
+    ),
+  {
+    ssr: false,
+    loading: () => (
+      <div className="aspect-square animate-pulse rounded-2xl bg-warm-wash" />
+    ),
+  },
+);
 
 type Filament = {
   id: string;
@@ -61,7 +82,11 @@ export function ConfigureClient({
   const reorder = (initialReorder ?? {}) as {
     text?: string;
     font?: string;
-    palette?: { hex: string; filamentId?: string | null; filamentName?: string | null }[];
+    palette?: {
+      hex: string;
+      filamentId?: string | null;
+      filamentName?: string | null;
+    }[];
     size?: { widthMm: number; heightMm: number; thicknessMm: number };
     shape?: string;
     holePlacement?: string;
@@ -72,26 +97,35 @@ export function ConfigureClient({
 
   const [text, setText] = useState(reorder.text ?? "");
   const [font, setFont] = useState(reorder.font ?? "Outfit");
-  const [shape, setShape] = useState(reorder.shape ?? "rounded_rect");
   const [holePlacement, setHolePlacement] = useState(
     reorder.holePlacement ?? "top_center",
   );
-  const [widthMm, setWidthMm] = useState(reorder.size?.widthMm ?? 40);
-  const [heightMm, setHeightMm] = useState(reorder.size?.heightMm ?? 40);
-  const [thicknessMm, setThicknessMm] = useState(reorder.size?.thicknessMm ?? 3);
+  const [widthMm, setWidthMm] = useState(
+    reorder.size?.widthMm ?? PRINT_DEFAULTS.widthMm,
+  );
+  const [heightMm, setHeightMm] = useState(
+    reorder.size?.heightMm ?? PRINT_DEFAULTS.heightMm,
+  );
+  const thicknessMm = PRINT_DEFAULTS.thicknessMm;
   const [quantity, setQuantity] = useState(reorder.quantity ?? 1);
   const [nfcEnabled, setNfcEnabled] = useState(reorder.nfc?.enabled ?? false);
   const [nfcUrl, setNfcUrl] = useState(reorder.nfc?.targetUrl ?? "");
   const [nfcMount, setNfcMount] = useState(reorder.nfc?.mountType ?? "surface");
   const [notes, setNotes] = useState(reorder.notes ?? "");
   const [discountCode, setDiscountCode] = useState("");
-  const [selectedFilaments, setSelectedFilaments] = useState<string[]>(() => {
+  const [swatches, setSwatches] = useState<SwatchColor[]>(() => {
     if (reorder.palette?.length) {
-      return reorder.palette
-        .map((p) => p.filamentId)
-        .filter((id): id is string => Boolean(id));
+      return reorder.palette.slice(0, AMS_MAX_FILAMENT_COLORS).map((p) => ({
+        hex: p.hex,
+        filamentId: p.filamentId,
+        filamentName: p.filamentName,
+      }));
     }
-    return filaments.slice(0, 2).map((f) => f.id);
+    return filaments.slice(0, 2).map((f) => ({
+      hex: f.color_hex,
+      filamentId: f.id,
+      filamentName: f.color_name,
+    }));
   });
   const [email, setEmail] = useState(userEmail ?? "");
   const [quote, setQuote] = useState<QuoteDisplay | null>(null);
@@ -99,30 +133,58 @@ export function ConfigureClient({
   const [error, setError] = useState<string | null>(null);
   const [pending, startTransition] = useTransition();
   const [checkoutBusy, setCheckoutBusy] = useState(false);
+  const [artworkUrl, setArtworkUrl] = useState<string | null>(null);
 
-  const allowedHoles = useMemo(() => {
-    const map = FALLBACK_CONSTRAINTS.allowed_hole_placements as Record<
-      string,
-      readonly string[]
-    >;
-    return map[shape] ?? ["top_center"];
-  }, [shape]);
+  const shape = "silhouette";
+  const allowedHoles =
+    FALLBACK_CONSTRAINTS.allowed_hole_placements.silhouette ?? [
+      "top_center",
+      "top_left",
+      "top_right",
+    ];
+  const effectiveHolePlacement: "top_center" | "top_left" | "top_right" = (
+    allowedHoles as readonly string[]
+  ).includes(holePlacement)
+    ? (holePlacement as "top_center" | "top_left" | "top_right")
+    : "top_center";
 
-  const effectiveHolePlacement = allowedHoles.includes(holePlacement)
-    ? holePlacement
-    : (allowedHoles[0] ?? "top_center");
+  useEffect(() => {
+    if (!designId || !signedIn) return;
+    void (async () => {
+      try {
+        const res = await fetch("/api/studio/designs");
+        if (!res.ok) return;
+        const data = await res.json();
+        const match = (data.designs ?? []).find(
+          (d: { id: string }) => d.id === designId,
+        );
+        if (match?.previewUrl) setArtworkUrl(match.previewUrl as string);
+        const conv = match?.configuration?.conversion as
+          | { palette?: SwatchColor[]; text?: string }
+          | undefined;
+        if (conv?.palette?.length) {
+          setSwatches(conv.palette.slice(0, AMS_MAX_FILAMENT_COLORS));
+        }
+        if (typeof conv?.text === "string" && conv.text && !reorder.text) {
+          setText(conv.text);
+        }
+      } catch {
+        /* preview optional */
+      }
+    })();
+  }, [designId, signedIn, reorder.text]);
 
   const palette = useMemo(() => {
-    const selected = filaments.filter((f) => selectedFilaments.includes(f.id));
+    const selected = swatches.slice(0, AMS_MAX_FILAMENT_COLORS);
     if (selected.length === 0) {
-      return [{ hex: "#F5F5F0", filamentId: null, filamentName: "Default" }];
+      return [{ hex: "#F5F5F0", filamentId: "fil-white", filamentName: "White" }];
     }
-    return selected.map((f) => ({
-      hex: f.color_hex,
-      filamentId: f.id,
-      filamentName: f.color_name,
+    return selected.map((s) => ({
+      hex: s.hex,
+      filamentId: s.filamentId ?? null,
+      filamentName: s.filamentName ?? null,
     }));
-  }, [filaments, selectedFilaments]);
+  }, [swatches]);
 
   const configuration = useMemo(
     () => ({
@@ -134,6 +196,10 @@ export function ConfigureClient({
       size: { widthMm, heightMm, thicknessMm },
       shape,
       holePlacement: effectiveHolePlacement,
+      holeDiameterMm: PRINT_DEFAULTS.holeDiameterMm,
+      borderMm: PRINT_DEFAULTS.borderMm,
+      artworkHeightMm: PRINT_DEFAULTS.artworkHeightMm,
+      maxColors: AMS_MAX_FILAMENT_COLORS,
       quantity,
       nfc: {
         enabled: nfcEnabled,
@@ -151,7 +217,6 @@ export function ConfigureClient({
       widthMm,
       heightMm,
       thicknessMm,
-      shape,
       effectiveHolePlacement,
       quantity,
       nfcEnabled,
@@ -196,17 +261,6 @@ export function ConfigureClient({
     const t = setTimeout(() => refreshQuote(), 200);
     return () => clearTimeout(t);
   }, [refreshQuote]);
-
-  function toggleFilament(id: string) {
-    setSelectedFilaments((prev) => {
-      if (prev.includes(id)) {
-        if (prev.length <= 1) return prev;
-        return prev.filter((x) => x !== id);
-      }
-      if (prev.length >= FALLBACK_CONSTRAINTS.max_colors) return prev;
-      return [...prev, id];
-    });
-  }
 
   async function onCheckout() {
     setError(null);
@@ -260,18 +314,28 @@ export function ConfigureClient({
     }
   }
 
+  const syncSize = (side: number) => {
+    const clamped = Math.min(
+      FALLBACK_CONSTRAINTS.max_width_mm,
+      Math.max(FALLBACK_CONSTRAINTS.min_width_mm, side),
+    );
+    setWidthMm(clamped);
+    setHeightMm(clamped);
+  };
+
   return (
-    <div className="mx-auto grid max-w-6xl gap-10 px-4 py-10 sm:px-6 lg:grid-cols-[1.1fr_0.9fr] lg:py-14">
+    <div className="mx-auto grid max-w-6xl gap-10 px-4 py-10 sm:px-6 lg:grid-cols-[1.05fr_0.95fr] lg:py-14">
       <section className="animate-fade-up">
         <p className="font-display text-sm font-semibold uppercase tracking-[0.16em] text-accent">
-          Configure
+          Adjust
         </p>
         <h1 className="mt-2 font-display text-3xl font-semibold tracking-tight text-charcoal sm:text-4xl">
-          Make it yours
+          Simple keychain tweaks
         </h1>
         <p className="mt-3 max-w-xl text-muted">
-          Choose size, shape, colors, and optional NFC. Prices update from our
-          server — never hardcoded in the browser.
+          Your approved image was converted automatically. Change colors, name,
+          ring position, and size — everything else uses safe P1S defaults (max{" "}
+          {AMS_MAX_FILAMENT_COLORS} AMS colors total).
         </p>
 
         {!designId ? (
@@ -280,7 +344,7 @@ export function ConfigureClient({
             <Link href="/studio" className="font-semibold text-accent">
               Design Studio
             </Link>{" "}
-            first, then return here. You can still order a blank/text keychain.
+            first so we can run automatic conversion.
           </p>
         ) : (
           <p className="mt-4 text-sm text-muted">
@@ -288,15 +352,27 @@ export function ConfigureClient({
           </p>
         )}
 
+        <div className="mt-8">
+          <ColorSwatchEditor
+            colors={swatches}
+            filaments={filaments}
+            onChange={setSwatches}
+            maxColors={AMS_MAX_FILAMENT_COLORS}
+          />
+        </div>
+
         <label className="mt-8 block text-sm font-medium text-charcoal">
-          Text on keychain
+          Name / text
           <input
             value={text}
             onChange={(e) => setText(e.target.value)}
             maxLength={FALLBACK_CONSTRAINTS.max_text_length}
             className="mt-2 w-full rounded-xl border border-border bg-background-elevated px-3 py-2.5 text-sm outline-none ring-accent focus:ring-2"
-            placeholder="Optional short text"
+            placeholder="Optional short name"
           />
+          <span className="mt-1 block text-xs text-soft-gray">
+            Text reuses a palette color — it does not add a 5th AMS slot.
+          </span>
         </label>
 
         <fieldset className="mt-6">
@@ -319,95 +395,28 @@ export function ConfigureClient({
           </div>
         </fieldset>
 
-        <fieldset className="mt-6">
-          <legend className="text-sm font-medium text-charcoal">
-            Color palette (max {FALLBACK_CONSTRAINTS.max_colors})
-          </legend>
-          <div className="mt-2 flex flex-wrap gap-2">
-            {filaments.map((f) => {
-              const on = selectedFilaments.includes(f.id);
-              return (
-                <button
-                  key={f.id}
-                  type="button"
-                  onClick={() => toggleFilament(f.id)}
-                  className={`inline-flex items-center gap-2 rounded-full border px-3 py-1.5 text-xs font-semibold transition ${
-                    on
-                      ? "border-accent bg-accent-muted text-charcoal"
-                      : "border-border bg-background-elevated text-muted"
-                  }`}
-                >
-                  <span
-                    className="h-3 w-3 rounded-full border border-black/10"
-                    style={{ background: f.color_hex }}
-                  />
-                  {f.color_name}
-                </button>
-              );
-            })}
-          </div>
-        </fieldset>
-
-        <div className="mt-6 grid gap-4 sm:grid-cols-3">
-          <label className="text-sm font-medium text-charcoal">
-            Width (mm)
-            <input
-              type="number"
-              min={FALLBACK_CONSTRAINTS.min_width_mm}
-              max={FALLBACK_CONSTRAINTS.max_width_mm}
-              value={widthMm}
-              onChange={(e) => setWidthMm(Number(e.target.value))}
-              className="mt-2 w-full rounded-xl border border-border bg-background-elevated px-3 py-2 text-sm"
-            />
-          </label>
-          <label className="text-sm font-medium text-charcoal">
-            Height (mm)
-            <input
-              type="number"
-              min={FALLBACK_CONSTRAINTS.min_height_mm}
-              max={FALLBACK_CONSTRAINTS.max_height_mm}
-              value={heightMm}
-              onChange={(e) => setHeightMm(Number(e.target.value))}
-              className="mt-2 w-full rounded-xl border border-border bg-background-elevated px-3 py-2 text-sm"
-            />
-          </label>
-          <label className="text-sm font-medium text-charcoal">
-            Thickness (mm)
-            <input
-              type="number"
-              min={FALLBACK_CONSTRAINTS.min_thickness_mm}
-              max={FALLBACK_CONSTRAINTS.max_thickness_mm}
-              step={0.5}
-              value={thicknessMm}
-              onChange={(e) => setThicknessMm(Number(e.target.value))}
-              className="mt-2 w-full rounded-xl border border-border bg-background-elevated px-3 py-2 text-sm"
-            />
-          </label>
-        </div>
-
-        <fieldset className="mt-6">
-          <legend className="text-sm font-medium text-charcoal">Shape</legend>
-          <div className="mt-2 flex flex-wrap gap-2">
-            {SHAPE_OPTIONS.map((s) => (
-              <button
-                key={s.id}
-                type="button"
-                onClick={() => setShape(s.id)}
-                className={`rounded-full px-3 py-1.5 text-xs font-semibold transition ${
-                  shape === s.id
-                    ? "bg-accent text-white"
-                    : "border border-border bg-background-elevated text-charcoal"
-                }`}
-              >
-                {s.label}
-              </button>
-            ))}
-          </div>
-        </fieldset>
+        <label className="mt-6 block text-sm font-medium text-charcoal">
+          Size ({widthMm} mm)
+          <input
+            type="range"
+            min={FALLBACK_CONSTRAINTS.min_width_mm}
+            max={FALLBACK_CONSTRAINTS.max_width_mm}
+            value={widthMm}
+            onChange={(e) => syncSize(Number(e.target.value))}
+            className="mt-2 w-full accent-[var(--accent)]"
+          />
+          <span className="text-xs text-soft-gray">
+            Thickness {thicknessMm} mm · border {PRINT_DEFAULTS.borderMm} mm ·
+            hole {PRINT_DEFAULTS.holeDiameterMm} mm with ≥
+            {PRINT_DEFAULTS.holeWallMm} mm wall · max 60×60 mm · from $
+            {(PRINT_DEFAULTS.basePriceCents / 100).toFixed(2)} (no multicolor
+            surcharge)
+          </span>
+        </label>
 
         <fieldset className="mt-6">
           <legend className="text-sm font-medium text-charcoal">
-            Hole placement
+            Ring position
           </legend>
           <div className="mt-2 flex flex-wrap gap-2">
             {HOLE_PLACEMENT_OPTIONS.filter((h) =>
@@ -427,11 +436,6 @@ export function ConfigureClient({
               </button>
             ))}
           </div>
-          {shape === "circle" ? (
-            <p className="mt-2 text-xs text-soft-gray">
-              Circles support top-center holes only.
-            </p>
-          ) : null}
         </fieldset>
 
         <label className="mt-6 block text-sm font-medium text-charcoal">
@@ -513,7 +517,22 @@ export function ConfigureClient({
         </label>
       </section>
 
-      <aside className="animate-fade-up-delay lg:sticky lg:top-24 lg:self-start">
+      <aside className="animate-fade-up-delay space-y-6 lg:sticky lg:top-24 lg:self-start">
+        <KeychainPreview
+          controlled
+          colors={palette.map((p) => ({ hex: p.hex }))}
+          widthMm={widthMm}
+          heightMm={heightMm}
+          thicknessMm={thicknessMm}
+          holeDiameterMm={PRINT_DEFAULTS.holeDiameterMm}
+          borderMm={PRINT_DEFAULTS.borderMm}
+          holePlacement={
+            effectiveHolePlacement as "top_center" | "top_left" | "top_right"
+          }
+          artworkUrl={artworkUrl}
+          nameText={text || undefined}
+        />
+
         <div className="rounded-3xl border border-border bg-background-elevated p-6 shadow-[0_20px_50px_-40px_rgba(28,25,23,0.45)]">
           <h2 className="font-display text-xl font-semibold text-charcoal">
             Price
@@ -528,7 +547,9 @@ export function ConfigureClient({
             <dl className="mt-6 space-y-2 text-sm">
               <div className="flex justify-between gap-4">
                 <dt className="text-muted">Tier</dt>
-                <dd className="font-medium text-charcoal">{quote.quote.tierName}</dd>
+                <dd className="font-medium text-charcoal">
+                  {quote.quote.tierName}
+                </dd>
               </div>
               <div className="flex justify-between gap-4">
                 <dt className="text-muted">Unit</dt>
@@ -559,7 +580,10 @@ export function ConfigureClient({
                 </dd>
               </div>
               <p className="text-xs text-soft-gray">
-                ≈ {formatUsd(Math.round(quote.quote.totalCents / quote.quote.quantity))}{" "}
+                ≈{" "}
+                {formatUsd(
+                  Math.round(quote.quote.totalCents / quote.quote.quantity),
+                )}{" "}
                 each before shipping
               </p>
             </dl>
