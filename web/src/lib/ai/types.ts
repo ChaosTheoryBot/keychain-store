@@ -3,7 +3,9 @@ import type { StudioStyle } from "@/config/studio";
 export type ImageGenerationRequest = {
   prompt: string;
   style: StudioStyle;
-  /** Optional source image bytes (photo-to-keychain / edit path). */
+  /** Optional AMS color budget for prompt wrapping (default 4). */
+  maxColors?: number;
+  /** Optional source image bytes (logo restyle / edit path). */
   sourceImage?: {
     bytes: Uint8Array;
     mimeType: string;

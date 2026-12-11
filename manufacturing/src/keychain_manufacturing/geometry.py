@@ -107,6 +107,7 @@ def resolve_silhouette(
         tolerances=cfg.tolerances,
         auto_ring=auto_ring,
         hole_override=hole_override,
+        ring_x_bias=cfg.ring_x_bias,
     )
 
 
@@ -427,7 +428,29 @@ def generate_model(
                     "name/text geometry too small after fitting — "
                     "shorten the text or increase keychain size"
                 )
-            hx, ex, fid = filament_for(text_spec.color_hex, len(art_meshes) + 2)
+            # Text must reuse an existing AMS palette slot — never a 5th color.
+            text_hex = text_spec.color_hex
+            if cfg.colors:
+                palette_keys = {c.hex.upper() for c in cfg.colors}
+                if text_hex.upper() not in palette_keys:
+                    # Prefer a dark contrast slot, else last palette color.
+                    pick = min(
+                        cfg.colors,
+                        key=lambda c: sum(
+                            int(c.hex.lstrip("#")[i : i + 2], 16) for i in (0, 2, 4)
+                        ),
+                    )
+                    text_hex = pick.hex
+                    text_spec = TextSpec(
+                        content=text_spec.content,
+                        font_size_mm=text_spec.font_size_mm,
+                        height_mm=text_spec.height_mm,
+                        x_mm=text_spec.x_mm,
+                        y_mm=text_spec.y_mm,
+                        color_hex=text_hex,
+                    )
+                    cfg.text = text_spec
+            hx, ex, fid = filament_for(text_hex, 1 if not cfg.colors else cfg.colors[-1].extruder)
             if cfg.artwork_mode == ArtworkMode.RAISED:
                 mesh = extrude_polygon(merged, text_spec.height_mm, z0=thickness)
             else:

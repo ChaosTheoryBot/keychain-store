@@ -4,6 +4,8 @@ from __future__ import annotations
 
 from typing import Any
 
+from keychain_manufacturing.config import AMS_MAX_FILAMENT_COLORS
+
 
 def hole_from_placement(
     placement: str,
@@ -29,6 +31,16 @@ def hole_from_placement(
     }
     x, y = table.get(placement.lower().replace(" ", "-"), (0.0, top))
     return {"x_mm": x, "y_mm": y, "diameter_mm": diameter_mm, "auto": auto}
+
+
+def ring_x_bias_from_placement(placement: str) -> float:
+    """Horizontal bias for silhouette auto ring boss (-1 left … +1 right)."""
+    key = placement.lower().replace(" ", "_").replace("-", "_")
+    if key in ("top_left", "topleft"):
+        return -0.55
+    if key in ("top_right", "topright"):
+        return 0.55
+    return 0.0
 
 
 def shape_to_engine(shape: str) -> str:
@@ -65,17 +77,23 @@ def build_job_dict(
     height = float(size.get("heightMm") or size.get("height_mm") or 60)
     thickness = float(size.get("thicknessMm") or size.get("thickness_mm") or 4)
     shape = shape_to_engine(str(cfg.get("shape") or "silhouette"))
-    hole_placement = str(cfg.get("holePlacement") or cfg.get("hole_placement") or "top")
+    hole_placement = str(cfg.get("holePlacement") or cfg.get("hole_placement") or "top_center")
+    hole_diameter = float(
+        cfg.get("holeDiameterMm") or cfg.get("hole_diameter_mm") or 4.0
+    )
+    hole_diameter = min(6.0, max(3.0, hole_diameter))
     hole = hole_from_placement(
         hole_placement,
         width,
         height,
+        diameter_mm=hole_diameter,
         auto=(shape == "silhouette"),
     )
 
     palette = cfg.get("palette") or []
     colors: list[dict[str, Any]] = []
-    for i, swatch in enumerate(palette[:8]):
+    # AMS hard limit: TOTAL filaments incl. base/border/artwork/text.
+    for i, swatch in enumerate(palette[:AMS_MAX_FILAMENT_COLORS]):
         if not isinstance(swatch, dict):
             continue
         hex_val = str(swatch.get("hex") or "#FFFFFF")
@@ -90,7 +108,12 @@ def build_job_dict(
 
     nfc_cfg = nfc or cfg.get("nfc") or {}
     nfc_enabled = bool(nfc_cfg.get("enabled"))
-    mount = str(nfc_cfg.get("mountType") or nfc_cfg.get("mount_type") or nfc_cfg.get("mode") or "none")
+    mount = str(
+        nfc_cfg.get("mountType")
+        or nfc_cfg.get("mount_type")
+        or nfc_cfg.get("mode")
+        or "none"
+    )
     if mount in ("none", ""):
         mount = "surface"
     nfc_spec = {
@@ -101,13 +124,26 @@ def build_job_dict(
     text_content = str(cfg.get("text") or "").strip()
     text_spec = None
     if text_content:
+        # Text reuses a palette color (prefer last / darkest later in geometry).
+        text_hex = colors[-1]["hex"] if colors else "#1A1A1A"
+        if len(colors) >= 2:
+            text_hex = colors[-1]["hex"]
         text_spec = {
             "content": text_content[:80],
             "font_size_mm": 4.0,
             "height_mm": 0.6,
+            "color_hex": text_hex,
         }
 
     base_hex = colors[0]["hex"] if colors else "#FFFFFF"
+    border = float(cfg.get("borderMm") or cfg.get("border_mm") or 1.6)
+    border = min(3.0, max(0.8, border))
+    art_h = float(cfg.get("artworkHeightMm") or cfg.get("artwork_height_mm") or 0.8)
+    art_h = min(1.6, max(0.4, art_h))
+    max_colors = min(
+        AMS_MAX_FILAMENT_COLORS,
+        max(1, int(cfg.get("maxColors") or cfg.get("max_colors") or AMS_MAX_FILAMENT_COLORS)),
+    )
 
     return {
         "job_id": job_id,
@@ -121,14 +157,15 @@ def build_job_dict(
         "shape": shape,
         "corner_radius_mm": 4.0,
         "hole": hole,
+        "ring_x_bias": ring_x_bias_from_placement(hole_placement),
         "artwork_mode": "raised",
-        "artwork_height_mm": 0.8,
-        "max_colors": 4,
+        "artwork_height_mm": art_h,
+        "max_colors": max_colors,
         "colors": colors,
         "nfc": nfc_spec,
         "text": text_spec,
         "auto_fit_text": True,
-        "silhouette_border_mm": 1.6,
+        "silhouette_border_mm": border,
         "nozzle_mm": float(cfg.get("nozzleMm") or cfg.get("nozzle_mm") or 0.4),
         "base_color_hex": base_hex,
         "notes": str(cfg.get("notes") or ""),

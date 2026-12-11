@@ -64,15 +64,27 @@ def map_to_inventory(
     return min(candidates, key=lambda s: color_distance(hex_color, s.color_hex))
 
 
+# Bambu AMS hard limit — total filaments per keychain (base/border/art/text).
+AMS_MAX_FILAMENT_COLORS = 4
+
+
 def assign_extruders(
     colors: list[str],
     inventory: list[FilamentSku] | None = None,
     nozzle_mm: float = 0.4,
-    max_slots: int = 4,
+    max_slots: int = AMS_MAX_FILAMENT_COLORS,
 ) -> list[FilamentColor]:
-    """Map hex colors to AMS extruder slots (1-based) via filament inventory."""
+    """Map hex colors to AMS extruder slots (1-based) via filament inventory.
+
+    ``max_slots`` is hard-capped at ``AMS_MAX_FILAMENT_COLORS`` (4). The count is
+    the TOTAL palette for the keychain (body/base, border, artwork, text).
+    """
+    max_slots = min(max_slots, AMS_MAX_FILAMENT_COLORS)
     if len(colors) > max_slots:
-        raise ValueError(f"color count {len(colors)} exceeds max AMS slots {max_slots}")
+        raise ValueError(
+            f"color count {len(colors)} exceeds AMS hard limit of {max_slots} "
+            "(includes base/border/artwork/text)"
+        )
     result: list[FilamentColor] = []
     used_ids: set[str] = set()
     for i, hx in enumerate(colors):

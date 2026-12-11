@@ -37,7 +37,7 @@ export const configurationInputSchema = z.object({
       }),
     )
     .min(1)
-    .max(8),
+    .max(4), // AMS hard limit: total filaments incl. base/border/text
   size: z.object({
     widthMm: z.number().positive(),
     heightMm: z.number().positive(),
@@ -54,6 +54,11 @@ export const configurationInputSchema = z.object({
   notes: z.string().max(1000).optional().default(""),
   discountCode: z.string().max(64).optional().nullable(),
   complexity: z.boolean().optional(),
+  /** Automatic conversion defaults — customer-facing knobs stay limited. */
+  holeDiameterMm: z.number().positive().max(6).optional(),
+  borderMm: z.number().positive().max(3).optional(),
+  artworkHeightMm: z.number().positive().max(1.6).optional(),
+  maxColors: z.number().int().min(1).max(4).optional(),
 });
 
 export type ConfigurationInput = z.infer<typeof configurationInputSchema>;
@@ -233,10 +238,12 @@ export function validateConfiguration(
     });
   }
 
-  if (input.palette.length > c.max_colors) {
+  // AMS hard limit: palette is the TOTAL filament count (base/border/artwork/text).
+  const amsMax = Math.min(4, c.max_colors);
+  if (input.palette.length > amsMax) {
     issues.push({
       code: "too_many_colors",
-      message: `At most ${c.max_colors} filament colors are supported.`,
+      message: `At most ${amsMax} filament colors total (AMS limit — includes base, border, artwork, and text).`,
       field: "palette",
     });
   }
@@ -308,10 +315,14 @@ export function validateConfiguration(
     designId: input.designId ?? null,
     text,
     font: input.font,
-    palette: input.palette,
+    palette: input.palette.slice(0, amsMax),
     size: input.size,
     shape: input.shape,
     holePlacement: input.holePlacement,
+    holeDiameterMm: input.holeDiameterMm ?? 4,
+    borderMm: input.borderMm ?? 1.6,
+    artworkHeightMm: input.artworkHeightMm ?? 0.8,
+    maxColors: amsMax,
     quantity: input.quantity,
     nfc: {
       enabled: input.nfc.enabled,

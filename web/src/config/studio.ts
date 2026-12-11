@@ -4,6 +4,7 @@
  */
 
 import { brand } from "@/config/brand";
+import { AMS_MAX_FILAMENT_COLORS } from "@/config/print-defaults";
 
 export const STUDIO_STYLES = [
   "Cartoon",
@@ -63,15 +64,21 @@ export const studioConfig = {
   },
 } as const;
 
+/**
+ * Resolve color budget for AI + conversion.
+ * Hard-capped at AMS_MAX_FILAMENT_COLORS (4) — total filaments including
+ * base/body, border, and text. Values above 4 are clamped, never allowed.
+ */
 export function resolveMaxColors(override?: number | null): number {
-  if (typeof override === "number" && override >= 1 && override <= 8) {
-    return override;
+  const hardMax = AMS_MAX_FILAMENT_COLORS;
+  if (typeof override === "number" && Number.isFinite(override)) {
+    return Math.min(hardMax, Math.max(1, Math.floor(override)));
   }
   const fromEnv = Number(process.env.STUDIO_MAX_COLORS ?? NaN);
-  if (Number.isFinite(fromEnv) && fromEnv >= 1 && fromEnv <= 8) {
-    return fromEnv;
+  if (Number.isFinite(fromEnv)) {
+    return Math.min(hardMax, Math.max(1, Math.floor(fromEnv)));
   }
-  return studioConfig.maxColorsDefault;
+  return Math.min(hardMax, studioConfig.maxColorsDefault);
 }
 
 export function isStudioStyle(value: string): value is StudioStyle {

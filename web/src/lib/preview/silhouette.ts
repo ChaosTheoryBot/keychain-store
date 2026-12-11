@@ -226,6 +226,8 @@ function toCenteredMm(
 /**
  * Extract a printable silhouette path from an ImageData / RGBA buffer.
  */
+export type HolePlacement = "top_center" | "top_left" | "top_right";
+
 export function extractSilhouetteFromRgba(
   rgba: Uint8ClampedArray | Uint8Array,
   width: number,
@@ -233,8 +235,9 @@ export function extractSilhouetteFromRgba(
   targetWidthMm: number,
   targetHeightMm: number,
   holeDiameterMm = 5,
-  borderMm = 1.6,
+  borderMm = 3,
   ringWallMm = 3,
+  holePlacement: HolePlacement = "top_center",
 ): SilhouettePath | null {
   const mask = new Uint8Array(width * height);
   for (let i = 0; i < width * height; i++) {
@@ -284,12 +287,19 @@ export function extractSilhouetteFromRgba(
   const body = shift(bordered);
   const bodyHoles = holes.map(shift);
 
-  // Ring hole near top center; wall ≥ ringWallMm (boss OD ≥ hole + 2×wall)
+  // Ring hole near top; wall ≥ ringWallMm; optional left/right bias
   const holeR = holeDiameterMm / 2;
   const wall = ringWallMm;
   const topY = Math.max(...body.map((p) => p.y));
+  const halfW = w / 2;
+  const xBias =
+    holePlacement === "top_left"
+      ? -halfW * 0.28
+      : holePlacement === "top_right"
+        ? halfW * 0.28
+        : 0;
   const hole = {
-    x: 0,
+    x: xBias,
     y: topY - wall - holeR * 0.2,
     radiusMm: holeR,
   };
@@ -343,6 +353,9 @@ export async function extractSilhouetteFromImageUrl(
   targetWidthMm: number,
   targetHeightMm: number,
   holeDiameterMm = 5,
+  borderMm = 3,
+  holePlacement: HolePlacement = "top_center",
+  ringWallMm = 3,
 ): Promise<SilhouettePath | null> {
   const img = await loadImage(url);
   const maxDim = 256;
@@ -364,6 +377,9 @@ export async function extractSilhouetteFromImageUrl(
     targetWidthMm,
     targetHeightMm,
     holeDiameterMm,
+    borderMm,
+    ringWallMm,
+    holePlacement,
   );
 }
 

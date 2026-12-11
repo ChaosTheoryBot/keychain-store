@@ -5,6 +5,7 @@ import { Canvas } from "@react-three/fiber";
 import { OrbitControls, ContactShadows, Environment } from "@react-three/drei";
 import { KeychainMesh, type PreviewColor } from "@/components/preview/keychain-mesh";
 import { studioConfig } from "@/config/studio";
+import { PRINT_DEFAULTS, AMS_MAX_FILAMENT_COLORS } from "@/config/print-defaults";
 import {
   demoAppleSilhouette,
   extractSilhouetteFromImageUrl,
@@ -16,11 +17,16 @@ type Props = {
   widthMm?: number;
   heightMm?: number;
   thicknessMm?: number;
+  holeDiameterMm?: number;
+  borderMm?: number;
+  holePlacement?: "top_center" | "top_left" | "top_right";
   className?: string;
   /** Manufacturable artwork URL — drives subject-shaped body */
   artworkUrl?: string | null;
   /** Name / text placed on the keychain face */
   nameText?: string;
+  /** When true, hide the local size/color tinkering (configure owns those knobs). */
+  controlled?: boolean;
 };
 
 export function KeychainPreview({
@@ -28,26 +34,26 @@ export function KeychainPreview({
   widthMm = studioConfig.preview.defaultWidthMm,
   heightMm = studioConfig.preview.defaultHeightMm,
   thicknessMm = studioConfig.preview.defaultThicknessMm,
+  holeDiameterMm = PRINT_DEFAULTS.holeDiameterMm,
+  borderMm = PRINT_DEFAULTS.borderMm,
+  holePlacement = "top_center",
   className,
   artworkUrl,
   nameText,
+  controlled = false,
 }: Props) {
   const [face, setFace] = useState<1 | -1>(1);
-  const [colorOverrides, setColorOverrides] = useState<PreviewColor[] | null>(
-    null,
-  );
-  const [sizeMm, setSizeMm] = useState(widthMm);
   const [silhouette, setSilhouette] = useState<SilhouettePath | null>(() =>
     demoAppleSilhouette(widthMm),
   );
   const [silError, setSilError] = useState<string | null>(null);
 
-  const activeColors = colorOverrides ?? colors;
-  const colorKey = colors.map((c) => c.hex).join("|");
+  const activeColors = colors.slice(0, AMS_MAX_FILAMENT_COLORS);
+  const colorKey = activeColors.map((c) => c.hex).join("|");
 
   const clamped = Math.min(
     studioConfig.preview.maxWidthMm,
-    Math.max(studioConfig.preview.minWidthMm, sizeMm),
+    Math.max(studioConfig.preview.minWidthMm, widthMm),
   );
   const heightScaled = (heightMm / widthMm) * clamped;
 
@@ -64,7 +70,9 @@ export function KeychainPreview({
           artworkUrl,
           clamped,
           heightScaled,
-          studioConfig.preview.holeDiameterMm,
+          holeDiameterMm,
+          borderMm,
+          holePlacement,
         );
         if (cancelled) return;
         if (path) {
@@ -84,13 +92,20 @@ export function KeychainPreview({
     return () => {
       cancelled = true;
     };
-  }, [artworkUrl, clamped, heightScaled]);
+  }, [
+    artworkUrl,
+    clamped,
+    heightScaled,
+    holeDiameterMm,
+    borderMm,
+    holePlacement,
+  ]);
 
   return (
     <div className={className}>
       <div className="relative aspect-square w-full overflow-hidden rounded-2xl border border-border bg-warm-wash">
         <p className="absolute left-3 top-3 z-10 rounded-md bg-charcoal/80 px-2 py-1 text-[10px] font-semibold uppercase tracking-wider text-white">
-          Subject-shaped preview · matches manufacturing silhouette
+          Subject-shaped preview · auto conversion
         </p>
         <Suspense
           fallback={
@@ -100,7 +115,7 @@ export function KeychainPreview({
           }
         >
           <Canvas
-            key={`${colorKey}|${artworkUrl ?? "demo"}|${clamped}`}
+            key={`${colorKey}|${artworkUrl ?? "demo"}|${clamped}|${holePlacement}|${holeDiameterMm}`}
             camera={{ position: [0, 0, 0.9], fov: 35 }}
             dpr={[1, 1.5]}
             gl={{ antialias: true, powerPreference: "low-power" }}
@@ -112,7 +127,7 @@ export function KeychainPreview({
               widthMm={clamped}
               heightMm={heightScaled}
               thicknessMm={thicknessMm}
-              holeDiameterMm={studioConfig.preview.holeDiameterMm}
+              holeDiameterMm={holeDiameterMm}
               colors={activeColors}
               face={face}
               silhouette={silhouette}
@@ -145,57 +160,21 @@ export function KeychainPreview({
         >
           Show {face === 1 ? "back" : "front"}
         </button>
-        <button
-          type="button"
-          onClick={() => setColorOverrides(null)}
-          className="rounded-full border border-border bg-background-elevated px-3 py-1.5 text-xs font-semibold text-charcoal"
-        >
-          Reset colors
-        </button>
-        <label className="flex items-center gap-2 text-xs text-muted">
-          Size
-          <input
-            type="range"
-            min={studioConfig.preview.minWidthMm}
-            max={studioConfig.preview.maxWidthMm}
-            value={clamped}
-            onChange={(e) => setSizeMm(Number(e.target.value))}
-            className="w-24 accent-[var(--accent)]"
-          />
-          <span className="tabular-nums text-charcoal">{clamped} mm</span>
-        </label>
+        {!controlled ? (
+          <p className="text-[11px] text-soft-gray">
+            ≤{AMS_MAX_FILAMENT_COLORS} AMS colors · ~
+            {clamped}×{Math.round(heightScaled)}×{thicknessMm} mm
+          </p>
+        ) : (
+          <p className="text-[11px] text-soft-gray">
+            Matches conversion defaults used for 3MF export
+          </p>
+        )}
       </div>
 
-      <div className="mt-3">
-        <p className="text-xs font-medium text-muted">Preview colors</p>
-        <div className="mt-2 flex flex-wrap gap-2">
-          {activeColors.map((c, i) => (
-            <label key={`${c.hex}-${i}`} className="flex items-center gap-1.5 text-xs">
-              <input
-                type="color"
-                value={c.hex}
-                onChange={(e) => {
-                  const next = activeColors.map((color, idx) =>
-                    idx === i ? { hex: e.target.value } : color,
-                  );
-                  setColorOverrides(next);
-                }}
-                className="h-8 w-8 cursor-pointer rounded border border-border bg-transparent p-0"
-                aria-label={`Color ${i + 1}`}
-              />
-              <span className="text-soft-gray">{c.hex}</span>
-            </label>
-          ))}
-        </div>
-        <p className="mt-2 text-[11px] text-soft-gray">
-          Body follows your artwork silhouette (not a round plaque). Keyring
-          hole sits on a top boss. Estimated size ~
-          {clamped}×{Math.round(heightScaled)}×{thicknessMm} mm.
-        </p>
-        {silError ? (
-          <p className="mt-1 text-[11px] text-amber-800">{silError}</p>
-        ) : null}
-      </div>
+      {silError ? (
+        <p className="mt-2 text-[11px] text-amber-800">{silError}</p>
+      ) : null}
     </div>
   );
 }

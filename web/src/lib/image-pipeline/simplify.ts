@@ -20,6 +20,11 @@ export type SimplifyInput = {
   inventory?: FilamentColor[];
   /** Corner flood-fill threshold for background removal (0–255 distance). */
   bgTolerance?: number;
+  /**
+   * When true (default), flood-fill light corner backgrounds to transparent.
+   * Automatic conversion after image approval uses the safe default.
+   */
+  removeBackground?: boolean;
 };
 
 /**
@@ -34,15 +39,18 @@ export function prepareManufacturableArtwork(
 ): ManufacturableArtwork {
   const maxColors = resolveMaxColors(input.maxColors);
   const warnings: PipelineWarning[] = [];
+  const shouldRemoveBg = input.removeBackground !== false;
 
-  const withBgRemoved = removeCornerBackground(
-    input.rgba,
-    input.width,
-    input.height,
-    input.bgTolerance ?? 28,
-  );
+  const withBg = shouldRemoveBg
+    ? removeCornerBackground(
+        input.rgba,
+        input.width,
+        input.height,
+        input.bgTolerance ?? 28,
+      )
+    : new Uint8Array(input.rgba);
 
-  const cleaned = cleanupEdges(withBgRemoved, input.width, input.height);
+  const cleaned = cleanupEdges(withBg, input.width, input.height);
   const edgeRatio = estimateFineDetailRatio(cleaned, input.width, input.height);
   if (edgeRatio > 0.18) {
     warnings.push({
@@ -114,7 +122,7 @@ export function prepareManufacturableArtwork(
     colors,
     maxColors,
     warnings,
-    backgroundRemoved: true,
+    backgroundRemoved: shouldRemoveBg,
   };
 }
 

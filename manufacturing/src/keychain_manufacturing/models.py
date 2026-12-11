@@ -171,6 +171,7 @@ class JobConfig:
     hole: HoleSpec = field(default_factory=lambda: HoleSpec(auto=True))
     artwork_mode: ArtworkMode = ArtworkMode.RAISED
     artwork_height_mm: float = 0.8
+    # AMS hard limit: TOTAL distinct filaments incl. base/border/artwork/text.
     max_colors: int = 4
     colors: list[FilamentColor] = field(default_factory=list)
     nfc: NfcSpec = field(default_factory=NfcSpec)
@@ -184,6 +185,8 @@ class JobConfig:
     silhouette_border_mm: float = 1.6
     # When True, fit/scale customer text inside the silhouette automatically.
     auto_fit_text: bool = True
+    # Horizontal bias for auto ring boss (-1 left … +1 right).
+    ring_x_bias: float = 0.0
 
     @classmethod
     def from_dict(cls, data: dict[str, Any]) -> JobConfig:
@@ -219,7 +222,7 @@ class JobConfig:
         colors = [
             FilamentColor(**{k: v for k, v in c.items() if k in FilamentColor.__dataclass_fields__})
             for c in data.get("colors", [])
-        ]
+        ][:4]  # AMS hard limit: total incl. base/border/artwork/text
         tol_raw = data.get("tolerances") or {}
         tolerances = Tolerances(
             **{k: v for k, v in tol_raw.items() if k in Tolerances.__dataclass_fields__}
@@ -239,7 +242,7 @@ class JobConfig:
             hole=hole,
             artwork_mode=ArtworkMode(data.get("artwork_mode", "raised")),
             artwork_height_mm=float(data.get("artwork_height_mm", 0.8)),
-            max_colors=int(data.get("max_colors", 4)),
+            max_colors=min(4, max(1, int(data.get("max_colors", 4)))),
             colors=colors,
             nfc=nfc,
             text=text,
@@ -250,6 +253,7 @@ class JobConfig:
             notes=str(data.get("notes", "")),
             silhouette_border_mm=float(data.get("silhouette_border_mm", 1.6)),
             auto_fit_text=bool(data.get("auto_fit_text", True)),
+            ring_x_bias=float(data.get("ring_x_bias", 0.0)),
         )
 
     def to_dict(self) -> dict[str, Any]:
