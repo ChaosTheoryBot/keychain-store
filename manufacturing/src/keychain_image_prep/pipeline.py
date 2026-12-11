@@ -181,7 +181,10 @@ def remove_solid_background(img: Image.Image, tolerance: int = 40) -> Image.Imag
                 out_px = out.load()
                 assert out_px is not None
 
-    # Pass 3 — strip exterior majority plate from transparent edge
+    # Pass 3 — strip exterior majority *rectangular plate* from transparent edge.
+    # Circular logo discs and letter wordmarks also touch transparency after the
+    # canvas is cleared; only strip when the majority outline is rectangular
+    # (Enerprise-style plate), not a disc/wordmark subject.
     before_plate = opaque_count()
     if before_plate >= 64:
         hist: Counter[tuple[int, int, int]] = Counter()
@@ -193,7 +196,11 @@ def remove_solid_background(img: Image.Image, tolerance: int = 40) -> Image.Imag
                 hist[(c[0] >> 4, c[1] >> 4, c[2] >> 4)] += 1
         if len(hist) >= 2:
             top_key, top_count = hist.most_common(1)[0]
-            if 0.45 <= top_count / before_plate <= 0.97:
+            rectangular_plate = _majority_outline_is_rectangular(out, top_key)
+            if (
+                0.45 <= top_count / before_plate <= 0.97
+                and rectangular_plate
+            ):
                 tr = (top_key[0] * 17, top_key[1] * 17, top_key[2] * 17)
                 snapshot = out.copy()
                 stack = []
@@ -229,6 +236,44 @@ def remove_solid_background(img: Image.Image, tolerance: int = 40) -> Image.Imag
                     out = snapshot
 
     return out
+
+
+def _majority_outline_is_rectangular(
+    img: Image.Image, top_key: tuple[int, int, int]
+) -> bool:
+    """True when the leading color's exterior outline is a rectangular plate."""
+    try:
+        import cv2
+        import numpy as np
+    except Exception:  # pragma: no cover
+        return False
+    arr = np.array(img.convert("RGBA"))
+    lo = (top_key[0] << 4, top_key[1] << 4, top_key[2] << 4)
+    hi = (lo[0] + 15, lo[1] + 15, lo[2] + 15)
+    mask = (
+        (arr[:, :, 3] >= 32)
+        & (arr[:, :, 0] >= lo[0])
+        & (arr[:, :, 0] <= hi[0])
+        & (arr[:, :, 1] >= lo[1])
+        & (arr[:, :, 1] <= hi[1])
+        & (arr[:, :, 2] >= lo[2])
+        & (arr[:, :, 2] <= hi[2])
+    )
+    u8 = mask.astype(np.uint8) * 255
+    contours, _ = cv2.findContours(u8, cv2.RETR_EXTERNAL, cv2.CHAIN_APPROX_SIMPLE)
+    if not contours:
+        return False
+    contour = max(contours, key=cv2.contourArea)
+    area = float(cv2.contourArea(contour))
+    if area < 64:
+        return False
+    peri = float(cv2.arcLength(contour, True))
+    approx = cv2.approxPolyDP(contour, 0.04 * peri, True)
+    rect = cv2.minAreaRect(contour)
+    rw, rh = float(rect[1][0]), float(rect[1][1])
+    extent = area / max(rw * rh, 1.0)
+    # Plates ≈ 4 corners + high extent; discs approx to 8+ verts at this eps.
+    return len(approx) <= 4 and extent >= 0.85
 
 
 def _fine_detail_ratio(img: Image.Image) -> float:

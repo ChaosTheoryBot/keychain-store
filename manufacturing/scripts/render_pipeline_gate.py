@@ -291,12 +291,21 @@ def render_one(logo: Path, out_dir: Path) -> tuple[Path, list[dict]]:
     ax5.set_title("5 assembled 3D", fontsize=11, fontweight="bold")
     # Render-only nudge (fixed below)
     from copy import deepcopy
+    from keychain_geometry.solids import SolidPart
+
     rparts = []
-    for p in model.parts:
+    base_parts = [p for p in model.parts if p.role == "base"]
+    art_parts = sorted(
+        [p for p in model.parts if p.role != "base"],
+        key=lambda p: float(abs(p.mesh.volume)) if len(p.mesh.vertices) else 0.0,
+        reverse=True,  # large plates first (lower), fine letter color last (higher)
+    )
+    for p in base_parts:
+        rparts.append(SolidPart(name=p.name, hex=p.hex, mesh=p.mesh.copy(), role=p.role))
+    for art_i, p in enumerate(art_parts):
         m = p.mesh.copy()
-        if p.role != "base":
-            m.apply_translation([0, 0, 0.15])
-        from keychain_geometry.solids import SolidPart
+        # Render-only: lift above base; stagger coplanar colors so wordmarks win.
+        m.apply_translation([0, 0, 0.15 + 0.05 * art_i])
         rparts.append(SolidPart(name=p.name, hex=p.hex, mesh=m, role=p.role))
     render_model = SolidModel(
         parts=rparts,
@@ -304,14 +313,23 @@ def render_one(logo: Path, out_dir: Path) -> tuple[Path, list[dict]]:
         artwork_height_mm=model.artwork_height_mm,
         bounds_mm=model.bounds_mm,
     )
-    view_a = _rasterize_meshes(render_model, size=480, elev_deg=32, azim_deg=-52)
-    view_b = _rasterize_meshes(render_model, size=480, elev_deg=14, azim_deg=50)
-    combo = Image.new("RGB", (view_a.width + view_b.width + 10, view_a.height), (236, 238, 242))
-    combo.paste(view_a, (0, 0))
-    combo.paste(view_b, (view_a.width + 10, 0))
+    # Top-down first so letterforms/logos read clearly; then ¾ and side.
+    view_top = _rasterize_meshes(render_model, size=420, elev_deg=88, azim_deg=-90)
+    view_a = _rasterize_meshes(render_model, size=420, elev_deg=32, azim_deg=-52)
+    view_b = _rasterize_meshes(render_model, size=420, elev_deg=14, azim_deg=50)
+    gap = 8
+    combo = Image.new(
+        "RGB",
+        (view_top.width + view_a.width + view_b.width + 2 * gap, view_top.height),
+        (236, 238, 242),
+    )
+    combo.paste(view_top, (0, 0))
+    combo.paste(view_a, (view_top.width + gap, 0))
+    combo.paste(view_b, (view_top.width + view_a.width + 2 * gap, 0))
     ax5.imshow(np.asarray(combo))
-    _caption(ax5, "3D model: each color as its own raised solid (front ¾ + side).")
+    _caption(ax5, "3D: top-down (logos) + front ¾ + side — each color its own raised solid.")
 
+    view_top.save(out_dir / f"gate-{name}-3d-top.png")
     view_a.save(out_dir / f"gate-{name}-3d-a.png")
     view_b.save(out_dir / f"gate-{name}-3d-b.png")
 
