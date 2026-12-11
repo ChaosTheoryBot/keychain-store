@@ -202,6 +202,7 @@ Configure UI → POST /api/checkout/session → Stripe hosted Checkout
 - Empty keys → clear 503 “not configured”
 - No production mocks that look like real charges
 - Test mode (`sk_test_`) until owner supplies live keys deliberately
+- `sk_live_` refused outside `NODE_ENV=production` unless `ALLOW_STRIPE_LIVE=true`
 
 ### Shipping (prepare only)
 
@@ -248,3 +249,30 @@ Stripe webhook → jobs status=queued
 
 QC labels match spec §19. “Approved for Printing” is owner-only after review.
 NFC flags are tracking only — do not advertise NFC ready until physically tested.
+
+---
+
+## 9. Phase 6 — Launch preparation (no deploy)
+
+### Security
+
+- Local Postgres RLS suite: `supabase/tests/run-rls-local.sh` (auth/storage stubs; no cloud keys)
+- Admin APIs: `requireAdminApi`; signed downloads path-traversal rejected; private buckets only
+- Stripe webhook signature required; live keys blocked outside production unless `ALLOW_STRIPE_LIVE=true`
+- `ALLOW_DEV_ONLY_MOCKS` / DEV_ONLY studio session refused when `NODE_ENV=production`
+- Secret-pattern scan in `web/src/__tests__/security-launch.test.ts`
+
+### E2E / journey
+
+- Vitest journey with Stripe + OpenAI mocked **in test code only**: `customer-journey.test.ts`
+- Playwright desktop + mobile: `web/e2e/` (`npm run test:e2e`)
+
+### Performance
+
+- Three.js preview is `next/dynamic` (`ssr: false`); mobile preview drops HDR Environment + ContactShadows, lowers DPR
+- Bundle report: `npm run analyze:bundle` after `npm run build`
+
+### Cloudflare / domain
+
+- `web/wrangler.jsonc` documents secrets, custom domain `customkeyworks.com`, Workers Paid expectation
+- Owner steps: `docs/launch-checklist.md` — **not production-ready until owner completes it**

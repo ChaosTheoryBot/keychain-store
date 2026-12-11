@@ -1,6 +1,6 @@
 # Launch checklist — Custom Keyworks
 
-**Honest scope:** this checklist is what the **owner** must do before claiming production readiness. Agents cannot deploy, invent credentials, or complete physical printer/NFC verification. Phases 1–5 code is on `main`. Phase 6 (separate PR) adds tests, security hardening, and performance work — complete those items when that PR is merged.
+**Honest scope:** this checklist is what the **owner** must do before claiming production readiness. Agents cannot deploy, invent credentials, or complete physical printer/NFC verification. Phases 1–5 code is on `main`; Phase 6 adds tests, security hardening, performance work, and this doc.
 
 Domain: **customkeyworks.com** · Support mailbox: **hello@customkeyworks.com**
 

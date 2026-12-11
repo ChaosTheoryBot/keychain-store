@@ -59,8 +59,9 @@ export function KeychainMesh({
       bevelEnabled: true,
       bevelThickness: t * 0.08,
       bevelSize: Math.min(w, h) * 0.02,
-      bevelSegments: 2,
-      curveSegments: 12,
+      // Keep segment counts low for mobile GPU budget.
+      bevelSegments: 1,
+      curveSegments: 8,
     });
     geo.center();
     return geo;

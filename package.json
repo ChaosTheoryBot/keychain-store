@@ -9,6 +9,8 @@
     "lint": "npm run lint --prefix web",
     "typecheck": "npm run typecheck --prefix web",
     "test": "npm run test --prefix web",
+    "test:e2e": "npm run test:e2e --prefix web",
+    "test:rls": "bash supabase/tests/run-rls-local.sh",
     "test:image-prep": "cd manufacturing && python -m pytest"
   },
   "engines": {

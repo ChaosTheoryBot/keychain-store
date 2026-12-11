@@ -1,6 +1,6 @@
-# Cost breakdown — Keychain platform
+# Cost breakdown — Custom Keyworks platform
 
-**Assumption:** prefer free tiers; document paid requirements. No paid service is enabled silently. Figures are approximate (USD, Dec 2026 research) and must be re-checked before launch.
+**Assumption:** prefer free tiers; document paid requirements. No paid service is enabled silently. Figures are approximate (USD, Dec 2026 research) and must be re-checked before launch. **No production spend has been incurred by agents** (no deploy, no purchased domain/keys).
 
 ## Summary (early production estimate)
 
@@ -9,13 +9,17 @@
 | Cloudflare Workers (storefront) | Smoke only | **~$5/mo** Workers Paid | Free 10 ms CPU is too tight for OpenNext SSR |
 | Supabase (DB/Auth/Storage) | Free tier OK initially | $0 → ~$25/mo Pro if limits hit | See DB section |
 | Python manufacturing worker | Not practical always-on free | **~$2–7/mo** | Fly.io shared-cpu preferred |
-| Domain | — | **~$10–15/yr** | Cloudflare Registrar or similar |
+| Domain `customkeyworks.com` | — | **~$10–15/yr** | Cloudflare Registrar or similar |
+| Mailbox `hello@customkeyworks.com` | Email Routing $0 | ~$0–7/mo if Google Workspace | Routing alone often enough at start |
 | Email (transactional) | Resend/Postmark free tier | ~$0–20/mo | Auth email via Supabase SMTP or provider |
 | Stripe | Test mode free | **2.9% + $0.30 / card** (US) | Live keys only when ready |
-| OpenAI Image API | Dev mocks only | Usage-based | Hard rate limits required |
+| OpenAI Image API | Dev mocks only | Usage-based (budget hard) | Hard rate limits required |
+| Legal review (Privacy/Terms) | — | One-time professional fee | Owner decision; drafts exist in-app |
+| Filament / NFC stickers / shipping | COGS | Variable | Not SaaS; track per order |
 | Cloudflare Images / R2 | Avoid initially | Optional later | Prefer Supabase Storage first |
 
-**Ballpark early live month (low volume):** ~$7–40 infra + Stripe fees + AI usage.
+**Ballpark early live month (low volume, infra only):** ~$7–45 + Stripe fees + AI usage + COGS.  
+**Year-1 fixed-ish:** domain ~$15 + Workers ~$60 + worker host ~$24–84 + optional mailbox/legal.
 
 ---
 
@@ -55,9 +59,9 @@ Start on Free; migrate to Pro when storage, backups, or concurrent load demand i
 | Per-image generation cost | Track in `ai_generations`; show remaining quota |
 | Abuse / anonymous spend | **No unlimited anonymous generation**; auth + rate limits |
 | Retries / duplicates | Deduplicate identical pending requests; cap retries |
-| Prod vs mock | Without `OPENAI_API_KEY`, only `DEV_ONLY` mock generator runs |
+| Prod vs mock | Without `OPENAI_API_KEY`, production **refuses** mocks; local needs `ALLOW_DEV_ONLY_MOCKS=true` |
 
-Budget a soft monthly AI spend cap in admin config (Phase 2). Never enable without key + limits.
+Budget a soft monthly AI spend cap (studio config + OpenAI dashboard hard limit). Never enable without key + limits.
 
 ---
 
@@ -129,6 +133,10 @@ Outbound SMTP ports are blocked on some free hosts — use an email API for app 
 
 ---
 
-## 10. What Phase 1 does *not* spend
+## 10. What agents do *not* spend
 
-No Cloudflare deploy, no Supabase project creation on owner’s behalf, no Stripe/OpenAI keys, no domain purchase. Owner supplies credentials when ready; until then the app builds and runs with labeled unconfigured/mock paths only.
+No Cloudflare deploy, no Supabase project creation on the owner’s behalf, no Stripe/OpenAI keys, no domain purchase, no mailbox provisioning. Owner supplies credentials when ready; until then the app builds and runs with labeled unconfigured / DEV_ONLY mock paths only. See `docs/launch-checklist.md`.
+
+## 11. Phase 6 readiness cost note
+
+Launch prep (tests, docs, bundle checks) adds **$0** infra. Going live still requires the paid rows above. Treat “Workers Free” as development smoke only — not a launch plan.

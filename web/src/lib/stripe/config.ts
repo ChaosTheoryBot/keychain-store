@@ -33,6 +33,8 @@ export function getStripeEnv(): StripeEnv {
 /**
  * Production must not run fake Stripe mocks that look real.
  * Checkout requires real keys; without them the API returns "not configured".
+ * Live keys (`sk_live_`) are refused outside NODE_ENV=production unless
+ * ALLOW_STRIPE_LIVE=true is set deliberately (still never invents keys).
  */
 export function assertStripeSafeForEnvironment(): {
   ok: boolean;
@@ -46,12 +48,18 @@ export function assertStripeSafeForEnvironment(): {
         "Stripe is not configured. Set STRIPE_SECRET_KEY and NEXT_PUBLIC_STRIPE_PUBLISHABLE_KEY (test mode).",
     };
   }
-  if (process.env.NODE_ENV === "production" && env.mode === "live") {
-    // Live is allowed only when owner explicitly sets sk_live_ — no mock fallback.
-    return { ok: true };
-  }
   if (env.mode === "unset") {
     return { ok: false, error: "Stripe secret key is invalid or unset." };
+  }
+  if (env.mode === "live" && process.env.NODE_ENV !== "production") {
+    const allowLive = process.env.ALLOW_STRIPE_LIVE === "true";
+    if (!allowLive) {
+      return {
+        ok: false,
+        error:
+          "Live Stripe keys are blocked outside production. Use sk_test_ keys, or set ALLOW_STRIPE_LIVE=true only if intentional.",
+      };
+    }
   }
   return { ok: true };
 }

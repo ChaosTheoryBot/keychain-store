@@ -1,8 +1,22 @@
-# RLS policy tests (Phase 1)
+# RLS policy tests
 
-These are practical checks to run against a real Supabase project after applying
-`supabase/migrations/20261206120000_phase1_foundation.sql`. They are not executed
-in CI without credentials (per process rules: never invent keys).
+## Automated local suite (no cloud credentials)
+
+```bash
+# Requires local Postgres (script defaults to keychain_rls DB)
+npm run test:rls
+# or: bash supabase/tests/run-rls-local.sh
+```
+
+Uses `local-auth-stub.sql` + Phase 1–5 migrations + `rls_isolation.sql` to assert
+cross-customer isolation, owner privileges, anon catalog reads, storage path rules,
+and that `claim_manufacturing_job` is service_role-only.
+
+## Manual checks on a real Supabase project
+
+These are practical checks after applying
+`supabase/migrations/20261206120000_phase1_foundation.sql` (plus later phases).
+They are not executed in CI without credentials (per process rules: never invent keys).
 
 ## Setup
 

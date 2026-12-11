@@ -2,12 +2,13 @@ import { NextResponse } from "next/server";
 import { z } from "zod";
 import { requireAdminApi } from "@/lib/admin/authz";
 import { createClient, getSessionUser } from "@/lib/supabase/server";
+import { uuidLike } from "@/lib/validation/uuid";
 
 export const dynamic = "force-dynamic";
 
 const tierSchema = z.object({
-  id: z.string().uuid().optional(),
-  product_id: z.string().uuid(),
+  id: uuidLike.optional(),
+  product_id: uuidLike,
   name: z.string().min(1).max(120),
   min_qty: z.number().int().positive(),
   max_qty: z.number().int().positive().nullable(),
@@ -19,8 +20,8 @@ const tierSchema = z.object({
 });
 
 const discountSchema = z.object({
-  id: z.string().uuid().optional(),
-  product_id: z.string().uuid().nullable().optional(),
+  id: uuidLike.optional(),
+  product_id: uuidLike.nullable().optional(),
   code: z.string().max(64).nullable().optional(),
   name: z.string().min(1).max(120),
   percent_off: z.number().positive().max(100).nullable().optional(),
