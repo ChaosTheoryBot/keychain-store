@@ -1,6 +1,7 @@
 import { encodePng } from "@/lib/uploads/decode";
 import { quantizeRgba } from "@/lib/image-pipeline/quantize";
 import { quantizeToInventory } from "@/lib/image-pipeline/quantize-to-inventory";
+import { buildFilledSubjectMask } from "@/lib/image-pipeline/subject-mask";
 import { luminance } from "@/lib/image-pipeline/color";
 import type {
   FilamentColor,
@@ -39,12 +40,12 @@ export function prepareManufacturableArtwork(
   const shouldRemoveBg = input.removeBackground !== false;
 
   const withBg = shouldRemoveBg
-    ? removeCornerBackground(
+    ? buildFilledSubjectMask(
         input.rgba,
         input.width,
         input.height,
-        input.bgTolerance ?? 28,
-      )
+        input.bgTolerance ?? 36,
+      ).rgba
     : new Uint8Array(input.rgba);
 
   const cleaned = cleanupEdges(withBg, input.width, input.height);

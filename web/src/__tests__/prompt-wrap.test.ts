@@ -13,6 +13,8 @@ describe("prompt wrapping for manufacturable AI images", () => {
     expect(wrapped).toMatch(/flat/i);
     expect(wrapped).toMatch(/silhouette/i);
     expect(wrapped).toMatch(/AMS/);
+    expect(wrapped).toMatch(/Do NOT draw a keychain ring/i);
+    expect(wrapped).toMatch(/plain light-gray or white background/i);
     expect(wrapped).toContain("User request: golden retriever cartoon");
     expect(steeringSummary).toMatch(/4/);
   });

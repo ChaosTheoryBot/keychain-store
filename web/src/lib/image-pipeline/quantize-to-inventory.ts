@@ -1,4 +1,4 @@
-import { colorDistance, hexToRgb } from "@/lib/image-pipeline/color";
+import { colorDistance, hexToRgb, luminance } from "@/lib/image-pipeline/color";
 import type { FilamentColor, MappedColor, RgbaColor } from "@/lib/image-pipeline/types";
 
 export type InventoryQuantizeResult = {
@@ -11,7 +11,9 @@ export type InventoryQuantizeResult = {
 /**
  * Quantize opaque pixels onto the owner filament inventory.
  * 1) Map every opaque pixel to the nearest stocked hex.
- * 2) Keep the top `maxColors` inventory colors by pixel count (AMS budget).
+ * 2) Keep ≤ maxColors inventory colors — prefer majority fills AND
+ *    high-contrast minorities (thin white text / banners) so they are
+ *    not collapsed into the body color.
  * 3) Remap leftover pixels onto the nearest kept color.
  */
 export function quantizeToInventory(
@@ -32,16 +34,19 @@ export function quantizeToInventory(
   const invRgb = inventory.map((f) => ({
     filament: f,
     rgb: hexToRgb(f.colorHex),
+    lum: luminance(hexToRgb(f.colorHex)),
   }));
 
   const counts = new Map<string, number>();
   const unique = new Set<string>();
   const nearestId = new Array<string | null>(width * height).fill(null);
+  let opaqueTotal = 0;
 
   for (let i = 0; i < width * height; i++) {
     const o = i * 4;
     const a = rgba[o + 3] ?? 0;
     if (a < 32) continue;
+    opaqueTotal++;
     const px: RgbaColor = {
       r: rgba[o] ?? 0,
       g: rgba[o + 1] ?? 0,
@@ -61,18 +66,47 @@ export function quantizeToInventory(
     counts.set(best.filament.id, (counts.get(best.filament.id) ?? 0) + 1);
   }
 
-  const ranked = [...counts.entries()]
-    .sort((a, b) => b[1] - a[1])
-    .slice(0, Math.min(maxColors, inventory.length));
-  const keptIds = new Set(ranked.map(([id]) => id));
-  const kept = ranked
+  const minKeep = Math.max(12, Math.floor(opaqueTotal * 0.0015));
+  const scored = [...counts.entries()]
+    .filter(([, c]) => c >= minKeep)
     .map(([id, count]) => {
+      const entry = invRgb.find((e) => e.filament.id === id);
+      const lum = entry?.lum ?? 128;
+      // Boost very light / very dark minorities (text, outlines).
+      const extremity = lum >= 200 || lum <= 45 ? 2.5 : 1;
+      return { id, count, score: count * extremity, lum };
+    })
+    .sort((a, b) => b.score - a.score || b.count - a.count);
+
+  // Always try to keep at least one light and one dark if present.
+  const picked: string[] = [];
+  for (const row of scored) {
+    if (picked.length >= maxColors) break;
+    picked.push(row.id);
+  }
+  if (picked.length < maxColors) {
+    const light = scored.find((s) => s.lum >= 200 && !picked.includes(s.id));
+    if (light) picked.push(light.id);
+  }
+  if (picked.length < maxColors) {
+    const dark = scored.find((s) => s.lum <= 45 && !picked.includes(s.id));
+    if (dark) picked.push(dark.id);
+  }
+  // Fill remaining by score
+  for (const row of scored) {
+    if (picked.length >= maxColors) break;
+    if (!picked.includes(row.id)) picked.push(row.id);
+  }
+
+  const kept = picked
+    .slice(0, maxColors)
+    .map((id) => {
       const filament = inventory.find((f) => f.id === id);
       if (!filament) return null;
       return {
         filament,
         rgb: hexToRgb(filament.colorHex),
-        count,
+        count: counts.get(id) ?? 0,
       };
     })
     .filter((x): x is NonNullable<typeof x> => Boolean(x));

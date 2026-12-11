@@ -4,6 +4,8 @@
  * so customers see a subject-shaped body, not a round plaque.
  */
 
+import { buildFilledSubjectMask } from "@/lib/image-pipeline/subject-mask";
+
 export type Point2 = { x: number; y: number };
 
 export type SilhouettePath = {
@@ -16,24 +18,67 @@ export type SilhouettePath = {
   hole: { x: number; y: number; radiusMm: number };
 };
 
-const ALPHA_THRESHOLD = 128;
+/** Keep the largest 4-connected opaque component; zero the rest. */
+function keepLargestComponent(
+  mask: Uint8Array,
+  width: number,
+  height: number,
+): Uint8Array {
+  const n = width * height;
+  const seen = new Uint8Array(n);
+  let best: number[] = [];
+  for (let i = 0; i < n; i++) {
+    if (!mask[i] || seen[i]) continue;
+    const blob: number[] = [];
+    const stack = [i];
+    seen[i] = 1;
+    while (stack.length) {
+      const j = stack.pop()!;
+      blob.push(j);
+      const x = j % width;
+      const y = (j / width) | 0;
+      const nbs = [
+        x > 0 ? j - 1 : -1,
+        x + 1 < width ? j + 1 : -1,
+        y > 0 ? j - width : -1,
+        y + 1 < height ? j + width : -1,
+      ];
+      for (const nb of nbs) {
+        if (nb < 0 || seen[nb] || !mask[nb]) continue;
+        seen[nb] = 1;
+        stack.push(nb);
+      }
+    }
+    if (blob.length > best.length) best = blob;
+  }
+  const out = new Uint8Array(n);
+  for (const i of best) out[i] = 1;
+  return out;
+}
 
-/** Marching-square-ish boundary trace on a binary mask → pixel rings. */
+/**
+ * Exterior contour via radial sampling from the subject centroid.
+ * More reliable than Moore tracing for badges with baked ring loops /
+ * light-gray backgrounds — always walks the outermost filled silhouette.
+ */
 function traceLargestContour(
   mask: Uint8Array,
   width: number,
   height: number,
 ): { exterior: Point2[]; holes: Point2[][] } | null {
-  // Find bounding box of opaque pixels and sample boundary via Moore neighborhood
   let minX = width;
   let minY = height;
   let maxX = 0;
   let maxY = 0;
   let count = 0;
+  let sumX = 0;
+  let sumY = 0;
   for (let y = 0; y < height; y++) {
     for (let x = 0; x < width; x++) {
       if (mask[y * width + x]) {
         count++;
+        sumX += x;
+        sumY += y;
         if (x < minX) minX = x;
         if (y < minY) minY = y;
         if (x > maxX) maxX = x;
@@ -43,135 +88,46 @@ function traceLargestContour(
   }
   if (count < 16) return null;
 
-  // Find a starting boundary pixel (leftmost opaque with transparent left neighbor)
-  let startX = -1;
-  let startY = -1;
-  outer: for (let y = minY; y <= maxY; y++) {
-    for (let x = minX; x <= maxX; x++) {
-      if (!mask[y * width + x]) continue;
-      const leftClear = x === 0 || !mask[y * width + (x - 1)];
-      if (leftClear) {
-        startX = x;
-        startY = y;
-        break outer;
-      }
-    }
-  }
-  if (startX < 0) return null;
-
-  // Moore neighborhood clockwise from W
-  const dirs: [number, number][] = [
-    [-1, 0],
-    [-1, -1],
-    [0, -1],
-    [1, -1],
-    [1, 0],
-    [1, 1],
-    [0, 1],
-    [-1, 1],
-  ];
-
-  const at = (x: number, y: number) =>
-    x >= 0 && y >= 0 && x < width && y < height && mask[y * width + x] === 1;
-
+  const cx = sumX / count;
+  const cy = sumY / count;
+  const maxR =
+    Math.hypot(Math.max(cx - minX, maxX - cx), Math.max(cy - minY, maxY - cy)) +
+    2;
+  const samples = 96;
   const exterior: Point2[] = [];
-  let x = startX;
-  let y = startY;
-  let dir = 0; // came from west-ish
-  const maxSteps = width * height * 2;
-  for (let step = 0; step < maxSteps; step++) {
-    exterior.push({ x, y });
-    // Start search from dir-2 (Moore backtrack)
-    let found = false;
-    for (let i = 0; i < 8; i++) {
-      const di = (dir + 6 + i) % 8; // turn left relative to previous
-      const nx = x + dirs[di]![0]!;
-      const ny = y + dirs[di]![1]!;
-      if (at(nx, ny)) {
-        x = nx;
-        y = ny;
-        dir = di;
-        found = true;
+
+  for (let i = 0; i < samples; i++) {
+    const ang = (i / samples) * Math.PI * 2;
+    const dx = Math.cos(ang);
+    const dy = Math.sin(ang);
+    let lastX = cx;
+    let lastY = cy;
+    let hit = false;
+    // Step outward; keep last opaque sample (outermost edge along this ray).
+    for (let r = 0; r <= maxR; r += 0.5) {
+      const px = cx + dx * r;
+      const py = cy + dy * r;
+      const ix = Math.round(px);
+      const iy = Math.round(py);
+      if (ix < 0 || iy < 0 || ix >= width || iy >= height) break;
+      if (mask[iy * width + ix]) {
+        lastX = px;
+        lastY = py;
+        hit = true;
+      } else if (hit) {
         break;
       }
     }
-    if (!found) break;
-    if (x === startX && y === startY && exterior.length > 8) break;
+    if (hit) exterior.push({ x: lastX, y: lastY });
   }
 
-  if (exterior.length < 8) return null;
+  if (exterior.length < 12) return null;
+  // Close the ring for downstream consumers.
+  const first = exterior[0]!;
+  exterior.push({ x: first.x, y: first.y });
 
-  // Detect simple interior holes via flood-fill of transparent regions enclosed in bbox
-  const holes: Point2[][] = [];
-  const visited = new Uint8Array(width * height);
-  const queue: number[] = [];
-  // Mark exterior-connected transparent as visited (background)
-  for (let x0 = 0; x0 < width; x0++) {
-    queue.push(x0, (height - 1) * width + x0);
-  }
-  for (let y0 = 0; y0 < height; y0++) {
-    queue.push(y0 * width, y0 * width + (width - 1));
-  }
-  while (queue.length) {
-    const i = queue.pop()!;
-    if (i < 0 || i >= visited.length || visited[i]) continue;
-    if (mask[i]) continue;
-    visited[i] = 1;
-    const px = i % width;
-    const py = (i / width) | 0;
-    if (px > 0) queue.push(i - 1);
-    if (px + 1 < width) queue.push(i + 1);
-    if (py > 0) queue.push(i - width);
-    if (py + 1 < height) queue.push(i + width);
-  }
-
-  // Remaining transparent blobs inside bbox are holes — approximate as ellipses from bbox
-  for (let y0 = minY; y0 <= maxY; y0++) {
-    for (let x0 = minX; x0 <= maxX; x0++) {
-      const i = y0 * width + x0;
-      if (visited[i] || mask[i]) continue;
-      // Flood this hole
-      const blob: Point2[] = [];
-      const q = [i];
-      visited[i] = 1;
-      let hx0 = x0;
-      let hy0 = y0;
-      let hx1 = x0;
-      let hy1 = y0;
-      while (q.length) {
-        const j = q.pop()!;
-        const px = j % width;
-        const py = (j / width) | 0;
-        blob.push({ x: px, y: py });
-        hx0 = Math.min(hx0, px);
-        hy0 = Math.min(hy0, py);
-        hx1 = Math.max(hx1, px);
-        hy1 = Math.max(hy1, py);
-        const nbs = [j - 1, j + 1, j - width, j + width];
-        for (const n of nbs) {
-          if (n < 0 || n >= visited.length || visited[n]) continue;
-          if (mask[n]) continue;
-          visited[n] = 1;
-          q.push(n);
-        }
-      }
-      const area = blob.length;
-      if (area < 40) continue; // tiny holes filled
-      // Approximate hole as ellipse ring
-      const ecx = (hx0 + hx1) / 2;
-      const ecy = (hy0 + hy1) / 2;
-      const rx = Math.max(1, (hx1 - hx0) / 2);
-      const ry = Math.max(1, (hy1 - hy0) / 2);
-      const ring: Point2[] = [];
-      for (let a = 0; a < 24; a++) {
-        const t = (a / 24) * Math.PI * 2;
-        ring.push({ x: ecx + rx * Math.cos(t), y: ecy + ry * Math.sin(t) });
-      }
-      holes.push(ring);
-    }
-  }
-
-  return { exterior, holes };
+  // Filled silhouette: no interior cutouts for preview body (text stays as color layers).
+  return { exterior, holes: [] };
 }
 
 function simplifyRdp(points: Point2[], epsilon: number): Point2[] {
@@ -239,12 +195,17 @@ export function extractSilhouetteFromRgba(
   ringWallMm = 3,
   holePlacement: HolePlacement = "top_center",
 ): SilhouettePath | null {
-  const mask = new Uint8Array(width * height);
-  for (let i = 0; i < width * height; i++) {
-    mask[i] = rgba[i * 4 + 3]! >= ALPHA_THRESHOLD ? 1 : 0;
-  }
+  // Light opaque backgrounds (AI gray) must be stripped before alpha-only mask.
+  const bytes = new Uint8Array(rgba);
+  const { mask } = buildFilledSubjectMask(bytes, width, height);
 
-  const traced = traceLargestContour(mask, width, height);
+  // Keep only the largest connected subject component (drop crumbs).
+  const cleaned = keepLargestComponent(mask, width, height);
+  let opaque = 0;
+  for (let i = 0; i < cleaned.length; i++) if (cleaned[i]) opaque++;
+  if (opaque < 16) return null;
+
+  const traced = traceLargestContour(cleaned, width, height);
   if (!traced) return null;
 
   let exterior = toCenteredMm(
