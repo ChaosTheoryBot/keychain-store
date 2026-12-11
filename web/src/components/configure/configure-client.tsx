@@ -7,7 +7,6 @@ import {
   DEFAULT_PRODUCT_ID,
   FONT_OPTIONS,
   HOLE_PLACEMENT_OPTIONS,
-  NFC_MOUNT_OPTIONS,
   FALLBACK_CONSTRAINTS,
   SHAPE_OPTIONS,
   normalizeHolePlacement,
@@ -24,6 +23,15 @@ import {
   ColorSwatchEditor,
   type SwatchColor,
 } from "@/components/studio/color-swatch-editor";
+import {
+  UpgradesPanel,
+  type NamePersonalizationState,
+  type NfcUpgradeState,
+} from "@/components/configure/upgrades-panel";
+import {
+  MIN_ORDER_SUBTOTAL_CENTS,
+  nameSurchargePerUnitCents,
+} from "@/config/upgrades";
 
 const KeychainPreview = dynamic(
   () =>
@@ -50,18 +58,30 @@ type QuoteDisplay = {
     quantity: number;
     unitPriceCents: number;
     nfcSurchargeCents: number;
+    nameSurchargeCents: number;
     complexitySurchargeCents: number;
+    baseSubtotalCents: number;
+    nameSubtotalCents: number;
+    nfcSubtotalCents: number;
     lineSubtotalCents: number;
+    effectiveUnitCents: number;
     discountCents: number;
     totalCents: number;
+    meetsMinOrder: boolean;
+    minOrderSubtotalCents: number;
   };
   display: {
     unit: string;
+    effectiveUnit?: string;
+    base?: string;
     total: string;
     nfc: string;
+    name?: string;
     complexity: string;
     discount: string;
+    minOrder?: string;
   };
+  warnings?: { code: string; message: string }[];
 };
 
 type Props = {
@@ -125,9 +145,33 @@ export function ConfigureClient({
   );
   const thicknessMm = PRINT_DEFAULTS.thicknessMm;
   const [quantity, setQuantity] = useState(reorder.quantity ?? 1);
-  const [nfcEnabled, setNfcEnabled] = useState(reorder.nfc?.enabled ?? false);
-  const [nfcUrl, setNfcUrl] = useState(reorder.nfc?.targetUrl ?? "");
-  const [nfcMount, setNfcMount] = useState(reorder.nfc?.mountType ?? "surface");
+  const [namePersonalization, setNamePersonalization] =
+    useState<NamePersonalizationState>(() => {
+      const raw = (reorder as { namePersonalization?: Partial<NamePersonalizationState> })
+        .namePersonalization;
+      return {
+        enabled: Boolean(raw?.enabled),
+        mode: raw?.mode === "unique" ? "unique" : "same",
+        sharedName: raw?.sharedName ?? reorder.text ?? "",
+        names: Array.isArray(raw?.names) ? raw!.names! : [],
+        font: raw?.font ?? "Outfit",
+        textColorHex: raw?.textColorHex ?? "#1A1A1A",
+        nameplateBgHex: raw?.nameplateBgHex ?? "#F5F5F0",
+      };
+    });
+  const [nfcUpgrade, setNfcUpgrade] = useState<NfcUpgradeState>(() => ({
+    enabled: reorder.nfc?.enabled ?? false,
+    contentType: "website",
+    destinationMode: "same",
+    targetUrl: reorder.nfc?.targetUrl ?? "",
+    destinations: [],
+    mountType:
+      (reorder.nfc?.mountType as NfcUpgradeState["mountType"]) ||
+      (reorder.nfc?.enabled ? "embedded" : "none"),
+  }));
+  const nfcEnabled = nfcUpgrade.enabled;
+  const nfcUrl = nfcUpgrade.targetUrl;
+  const nfcMount = nfcUpgrade.mountType;
   const [notes, setNotes] = useState(reorder.notes ?? "");
   const [discountCode, setDiscountCode] = useState("");
   const [swatches, setSwatches] = useState<SwatchColor[]>(() => {
@@ -199,12 +243,34 @@ export function ConfigureClient({
     }));
   }, [swatches]);
 
+  // Keep unique-name / NFC destination arrays sized to quantity
+  useEffect(() => {
+    setNamePersonalization((prev) => {
+      if (!prev.enabled || prev.mode !== "unique") return prev;
+      const names = prev.names.slice(0, quantity);
+      while (names.length < quantity) names.push("");
+      if (names.length === prev.names.length) return prev;
+      return { ...prev, names };
+    });
+    setNfcUpgrade((prev) => {
+      if (!prev.enabled || prev.destinationMode !== "individual") return prev;
+      const destinations = prev.destinations.slice(0, quantity);
+      while (destinations.length < quantity) destinations.push("");
+      if (destinations.length === prev.destinations.length) return prev;
+      return { ...prev, destinations };
+    });
+  }, [quantity]);
+
   const configuration = useMemo(
     () => ({
       productId: DEFAULT_PRODUCT_ID,
       designId,
-      text,
-      font,
+      text: namePersonalization.enabled
+        ? namePersonalization.mode === "same"
+          ? namePersonalization.sharedName
+          : text
+        : text,
+      font: namePersonalization.enabled ? namePersonalization.font : font,
       palette,
       size: { widthMm, heightMm, thicknessMm },
       shape,
@@ -214,10 +280,14 @@ export function ConfigureClient({
       artworkHeightMm: PRINT_DEFAULTS.artworkHeightMm,
       maxColors: AMS_MAX_FILAMENT_COLORS,
       quantity,
+      namePersonalization,
       nfc: {
         enabled: nfcEnabled,
         targetUrl: nfcEnabled ? nfcUrl : null,
-        mountType: nfcEnabled ? nfcMount : "none",
+        mountType: nfcEnabled ? nfcMount || "embedded" : "none",
+        contentType: nfcUpgrade.contentType,
+        destinationMode: nfcUpgrade.destinationMode,
+        destinations: nfcUpgrade.destinations,
       },
       notes,
       discountCode: discountCode || null,
@@ -233,9 +303,13 @@ export function ConfigureClient({
       shape,
       effectiveHolePlacement,
       quantity,
+      namePersonalization,
       nfcEnabled,
       nfcUrl,
       nfcMount,
+      nfcUpgrade.contentType,
+      nfcUpgrade.destinationMode,
+      nfcUpgrade.destinations,
       notes,
       discountCode,
     ],
@@ -252,6 +326,7 @@ export function ConfigureClient({
             productId: DEFAULT_PRODUCT_ID,
             quantity,
             nfcEnabled,
+            namePersonalizationEnabled: namePersonalization.enabled,
             discountCode: discountCode || null,
             configuration,
           }),
@@ -269,7 +344,13 @@ export function ConfigureClient({
         setError("Network error while pricing.");
       }
     });
-  }, [quantity, nfcEnabled, discountCode, configuration]);
+  }, [
+    quantity,
+    nfcEnabled,
+    namePersonalization.enabled,
+    discountCode,
+    configuration,
+  ]);
 
   useEffect(() => {
     const t = setTimeout(() => refreshQuote(), 200);
@@ -524,49 +605,14 @@ export function ConfigureClient({
           />
         </label>
 
-        <div className="mt-6 rounded-2xl border border-border bg-background-elevated p-4">
-          <label className="flex items-center gap-3 text-sm font-medium text-charcoal">
-            <input
-              type="checkbox"
-              checked={nfcEnabled}
-              onChange={(e) => setNfcEnabled(e.target.checked)}
-              className="size-4 accent-[var(--accent)]"
-            />
-            NFC upgrade (URL programmed after print — physical testing pending)
-          </label>
-          {nfcEnabled ? (
-            <div className="mt-4 space-y-3">
-              <label className="block text-sm text-charcoal">
-                Target URL (HTTPS)
-                <input
-                  value={nfcUrl}
-                  onChange={(e) => setNfcUrl(e.target.value)}
-                  placeholder="https://example.com/your-link"
-                  className="mt-2 w-full rounded-xl border border-border px-3 py-2 text-sm"
-                />
-              </label>
-              <fieldset>
-                <legend className="text-sm text-charcoal">Mount</legend>
-                <div className="mt-2 flex flex-wrap gap-2">
-                  {NFC_MOUNT_OPTIONS.map((m) => (
-                    <button
-                      key={m.id}
-                      type="button"
-                      onClick={() => setNfcMount(m.id)}
-                      className={`rounded-full px-3 py-1.5 text-xs font-semibold ${
-                        nfcMount === m.id
-                          ? "bg-accent text-white"
-                          : "border border-border text-charcoal"
-                      }`}
-                    >
-                      {m.label}
-                    </button>
-                  ))}
-                </div>
-              </fieldset>
-            </div>
-          ) : null}
-        </div>
+        <UpgradesPanel
+          quantity={quantity}
+          namePersonalization={namePersonalization}
+          onNameChange={setNamePersonalization}
+          nfc={nfcUpgrade}
+          onNfcChange={setNfcUpgrade}
+          inventoryHexes={filaments.map((f) => f.color_hex)}
+        />
 
         <label className="mt-6 block text-sm font-medium text-charcoal">
           Order notes
@@ -625,19 +671,28 @@ export function ConfigureClient({
                 </dd>
               </div>
               <div className="flex justify-between gap-4">
-                <dt className="text-muted">Unit</dt>
-                <dd className="text-charcoal">{quote.display.unit}</dd>
+                <dt className="text-muted">Base ({quote.quote.tierName})</dt>
+                <dd className="text-charcoal">
+                  {quote.display.base ?? quote.display.unit}
+                </dd>
               </div>
-              {quote.quote.nfcSurchargeCents > 0 ? (
+              {quote.quote.nameSubtotalCents > 0 ? (
                 <div className="flex justify-between gap-4">
-                  <dt className="text-muted">NFC / unit</dt>
-                  <dd className="text-charcoal">{quote.display.nfc}</dd>
+                  <dt className="text-muted">
+                    Names (+
+                    {formatUsd(quote.quote.nameSurchargeCents)}
+                    /ea)
+                  </dt>
+                  <dd className="text-charcoal">
+                    {quote.display.name ??
+                      formatUsd(quote.quote.nameSubtotalCents)}
+                  </dd>
                 </div>
               ) : null}
-              {quote.quote.complexitySurchargeCents > 0 ? (
+              {quote.quote.nfcSubtotalCents > 0 ? (
                 <div className="flex justify-between gap-4">
-                  <dt className="text-muted">Complexity / unit</dt>
-                  <dd className="text-charcoal">{quote.display.complexity}</dd>
+                  <dt className="text-muted">Embedded NFC</dt>
+                  <dd className="text-charcoal">{quote.display.nfc}</dd>
                 </div>
               ) : null}
               {quote.quote.discountCents > 0 ? (
@@ -653,12 +708,21 @@ export function ConfigureClient({
                 </dd>
               </div>
               <p className="text-xs text-soft-gray">
-                ≈{" "}
-                {formatUsd(
-                  Math.round(quote.quote.totalCents / quote.quote.quantity),
-                )}{" "}
-                each before shipping
+                {quote.display.effectiveUnit ??
+                  formatUsd(quote.quote.effectiveUnitCents)}{" "}
+                each · min order{" "}
+                {quote.display.minOrder ??
+                  formatUsd(MIN_ORDER_SUBTOTAL_CENTS)}
               </p>
+              {!quote.quote.meetsMinOrder ? (
+                <p className="text-xs text-amber-800" role="status">
+                  Add quantity or upgrades to reach the{" "}
+                  {formatUsd(quote.quote.minOrderSubtotalCents)} minimum
+                  (now {formatUsd(quote.quote.lineSubtotalCents)}). Name band{" "}
+                  {formatUsd(nameSurchargePerUnitCents(quantity))}/ea when
+                  enabled.
+                </p>
+              ) : null}
             </dl>
           ) : (
             <p className="mt-6 text-sm text-muted">
@@ -670,6 +734,13 @@ export function ConfigureClient({
             <ul className="mt-4 space-y-1 text-xs text-red-700" role="alert">
               {issues.map((i) => (
                 <li key={i.code + i.message}>{i.message}</li>
+              ))}
+            </ul>
+          ) : null}
+          {quote?.warnings?.length ? (
+            <ul className="mt-2 space-y-1 text-xs text-amber-800" role="status">
+              {quote.warnings.map((w) => (
+                <li key={w.code}>{w.message}</li>
               ))}
             </ul>
           ) : null}
@@ -699,7 +770,12 @@ export function ConfigureClient({
 
           <button
             type="button"
-            disabled={checkoutBusy || !!issues.length || !quote}
+            disabled={
+              checkoutBusy ||
+              !!issues.length ||
+              !quote ||
+              !quote.quote.meetsMinOrder
+            }
             onClick={() => void onCheckout()}
             className="mt-6 w-full rounded-full bg-accent px-5 py-3 text-sm font-semibold text-white transition hover:bg-accent-hover disabled:opacity-50"
           >

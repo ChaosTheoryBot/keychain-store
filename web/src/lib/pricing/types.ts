@@ -1,6 +1,7 @@
 /**
- * Pricing types. Authoritative tier amounts live in DB `pricing_tiers`.
- * Frontend never hardcodes unit prices or surcharges.
+ * Pricing types. Authoritative base tier amounts live in DB `pricing_tiers`.
+ * Name + NFC upgrade surcharges are owner-locked constants recomputed server-side.
+ * Frontend never hardcodes checkout totals.
  */
 
 export type PricingTierRow = {
@@ -32,7 +33,9 @@ export type QuoteInput = {
   productId: string;
   quantity: number;
   nfcEnabled: boolean;
-  /** When true, apply the tier's complexity surcharge (e.g. many colors / fine detail). */
+  /** Individual name personalization enabled → apply qty-band name surcharge. */
+  namePersonalizationEnabled?: boolean;
+  /** When true, apply the tier's complexity surcharge (legacy; always $0 for AMS). */
   complexity: boolean;
   /** Optional discount code (admin-configured in DB). */
   discountCode?: string | null;
@@ -42,13 +45,28 @@ export type QuoteBreakdown = {
   tierId: string;
   tierName: string;
   quantity: number;
+  /** Base unit price from DB tier (no upgrades). */
   unitPriceCents: number;
+  /** Per-unit NFC surcharge (0 if disabled). */
   nfcSurchargeCents: number;
+  /** Per-unit name personalization surcharge (0 if disabled). */
+  nameSurchargeCents: number;
   complexitySurchargeCents: number;
+  /** Base line only: unitPrice × qty */
+  baseSubtotalCents: number;
+  /** Name surcharge × qty */
+  nameSubtotalCents: number;
+  /** NFC surcharge × qty */
+  nfcSubtotalCents: number;
+  /** base + name + nfc (before discount) */
   lineSubtotalCents: number;
+  /** Effective unit after upgrades (before discount): base + name + nfc + complexity */
+  effectiveUnitCents: number;
   discountCents: number;
   discountName: string | null;
   totalCents: number;
+  minOrderSubtotalCents: number;
+  meetsMinOrder: boolean;
   currency: "usd";
 };
 
