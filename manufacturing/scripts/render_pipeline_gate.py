@@ -203,7 +203,25 @@ def _rasterize_meshes(
                     zbuf[yy, xx] = z
                     img_arr[yy, xx] = col
 
-    return Image.fromarray(img_arr, mode="RGB")
+    img = Image.fromarray(img_arr, mode="RGB")
+    # Crop to content so thin wordmarks (Baymont) fill the frame instead of
+    # sitting as a skinny strip in a mostly empty square.
+    bg = np.array((236, 238, 242), dtype=np.uint8)
+    content = np.any(img_arr != bg, axis=2)
+    if content.any():
+        ys, xs = np.where(content)
+        pad = 16
+        y0 = max(0, int(ys.min()) - pad)
+        y1 = min(size, int(ys.max()) + pad + 1)
+        x0 = max(0, int(xs.min()) - pad)
+        x1 = min(size, int(xs.max()) + pad + 1)
+        cropped = img.crop((x0, y0, x1, y1))
+        # Letterbox back to square for stable gate layout
+        side = max(cropped.size)
+        canvas = Image.new("RGB", (side, side), (236, 238, 242))
+        canvas.paste(cropped, ((side - cropped.size[0]) // 2, (side - cropped.size[1]) // 2))
+        img = canvas.resize((size, size), Image.Resampling.LANCZOS)
+    return img
 
 
 def _mesh_table(model: SolidModel) -> list[dict]:
