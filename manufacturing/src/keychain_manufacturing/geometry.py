@@ -22,6 +22,7 @@ from keychain_manufacturing.models import (
     ShapeKind,
     TextSpec,
 )
+from keychain_manufacturing.reinforcement import build_ring_reinforcement_modifier
 from keychain_manufacturing.silhouette import (
     SilhouetteError,
     SilhouetteResult,
@@ -596,10 +597,26 @@ def generate_model(
         combined = trimesh.util.concatenate([p.mesh for p in parts])
         bounds = tuple(float(x) for x in combined.bounds.flatten())
 
+    modifiers = []
+    if cfg.hole.diameter_mm > 0 and outline is not None:
+        try:
+            mod, _region = build_ring_reinforcement_modifier(
+                outline,
+                cfg.hole,
+                ring_boss_2d,
+                thickness_mm=thickness,
+                min_wall_mm=cfg.tolerances.min_wall_mm,
+            )
+            modifiers.append(mod)
+        except ValueError:
+            # Geometry QC still returns the printable model; export tests assert modifier
+            modifiers = []
+
     return ManufacturedModel(
         job_id=cfg.job_id,
         parts=parts,
         body_bounds=bounds,
+        modifiers=modifiers,
         ring_boss_2d=ring_boss_2d,
         body_2d=outline,
         hole=cfg.hole,

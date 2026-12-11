@@ -91,18 +91,17 @@ def export_bambu_style_3mf(
     path: Path,
     filaments: list[FilamentColor] | None = None,
 ) -> tuple[Path, dict]:
-    """Export 3MF plus researched Bambu-style sidecars.
+    """Export 3MF with Bambu-style sidecars, modifiers, and project settings.
 
-    Verified against public documentation of ``Metadata/model_settings.config``
-    extruder assignment (open-source bbs_3mf loader references). Full
-    ``project_settings.config`` printer profiles are NOT emitted as complete
-    Bambu Studio projects — actual Bambu Studio import cannot be verified here.
+    Includes ``Metadata/model_settings.config`` (normal_part + modifier_part),
+    ``Metadata/Slic3r_PE_model.config``, and ``Metadata/project_settings.config``
+    with owner process defaults (gyroid 15%, 3 walls, 5/5 shells). Live Bambu
+    Studio import cannot be verified in this environment — see package
+    ``IMPORT_NOTES.txt``.
 
     Returns (path, metadata_about_what_was_written).
     """
     path.parent.mkdir(parents=True, exist_ok=True)
-    # Build as multi-part assembly style closer to Bambu layout:
-    # root model with components + Objects/*.model + model_settings.config
     meta = write_bambu_sidecars(model, path, filaments=filaments)
     return path, meta
 
