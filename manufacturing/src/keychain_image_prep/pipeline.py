@@ -1,7 +1,12 @@
-"""Manufacturable artwork prep (Pillow). OpenCV is optional for edge cleanup."""
+"""Manufacturable artwork prep (Pillow / OpenCV-friendly).
+
+Stage 1 engine rebuild: remove solid backdrops (light AI canvases and dark
+rectangular plates) before quantization so a navy plate never becomes artwork.
+"""
 
 from __future__ import annotations
 
+from collections import Counter, defaultdict
 from dataclasses import dataclass, field
 from typing import Any
 
@@ -26,17 +31,16 @@ def prepare_manufacturable_artwork(
     """
     Simplify artwork for multicolor 3D printing:
     - RGBA conversion
-    - corner flood-fill background removal
+    - solid backdrop removal before quantization
     - palette quantization to max_colors
     - optional nearest-filament remapping
     - fine-detail warning heuristic
     """
-    # AMS hard limit: 4 total filament colors (base/border/artwork/text).
     if max_colors < 1 or max_colors > 4:
         raise ValueError("max_colors must be between 1 and 4 (AMS hard limit)")
 
     rgba = image.convert("RGBA")
-    cleaned = _remove_corner_background(rgba)
+    cleaned = remove_solid_background(rgba)
     warnings: list[dict[str, Any]] = []
 
     edge_ratio = _fine_detail_ratio(cleaned)
@@ -49,13 +53,9 @@ def prepare_manufacturable_artwork(
             }
         )
 
-    # RGBA requires FASTOCTREE (MEDIANCUT does not support alpha).
-    quantized = cleaned.quantize(
-        colors=max_colors, method=Image.Quantize.FASTOCTREE
-    )
+    quantized = cleaned.quantize(colors=max_colors, method=Image.Quantize.FASTOCTREE)
     palette_img = quantized.convert("RGBA")
 
-    # Collect opaque palette colors
     colors = _unique_opaque_hexes(palette_img)
     if len(colors) > max_colors:
         warnings.append(
@@ -79,8 +79,14 @@ def prepare_manufacturable_artwork(
     )
 
 
-def _remove_corner_background(img: Image.Image, tolerance: int = 28) -> Image.Image:
-    """Flood-fill from corners only when the corner looks like a light backdrop."""
+def remove_solid_background(img: Image.Image, tolerance: int = 40) -> Image.Image:
+    """
+    Remove solid backdrops while preserving intentional white artwork:
+
+    1. Light AI canvas flood from corners
+    2. Dominant border-color flood (navy/dark plates to the edge)
+    3. Exterior plate strip (majority flat color flooded from transparent)
+    """
     pixels = img.load()
     assert pixels is not None
     w, h = img.size
@@ -88,16 +94,24 @@ def _remove_corner_background(img: Image.Image, tolerance: int = 28) -> Image.Im
     out_px = out.load()
     assert out_px is not None
 
-    def close(a: tuple[int, ...], b: tuple[int, ...]) -> bool:
-        return sum((a[i] - b[i]) ** 2 for i in range(3)) ** 0.5 <= tolerance
+    def dist(a: tuple[int, ...], b: tuple[int, ...]) -> float:
+        return sum((a[i] - b[i]) ** 2 for i in range(3)) ** 0.5
 
-    def is_backdrop(rgb: tuple[int, ...]) -> bool:
-        # Avoid wiping solid-color subjects whose corners match the fill.
-        return min(rgb) >= 220 or (max(rgb) - min(rgb) < 18 and min(rgb) >= 200)
+    def is_light(rgb: tuple[int, ...]) -> bool:
+        return min(rgb) >= 188 or (max(rgb) - min(rgb) < 22 and min(rgb) >= 170)
 
+    def opaque_count() -> int:
+        n = 0
+        for y in range(h):
+            for x in range(w):
+                if out_px[x, y][3] >= 32:
+                    n += 1
+        return n
+
+    # Pass 1 — light corner flood
     for seed in ((0, 0), (w - 1, 0), (0, h - 1), (w - 1, h - 1)):
         target = pixels[seed][:3]
-        if not is_backdrop(target):
+        if not is_light(target):
             continue
         stack = [seed]
         seen: set[tuple[int, int]] = set()
@@ -106,13 +120,114 @@ def _remove_corner_background(img: Image.Image, tolerance: int = 28) -> Image.Im
             if (x, y) in seen:
                 continue
             seen.add((x, y))
-            cur = pixels[x, y]
-            if not close(cur[:3], target):
+            cur = out_px[x, y]
+            if cur[3] < 32:
+                continue
+            if dist(cur[:3], target) > tolerance:
+                continue
+            if not is_light(cur[:3]) and dist(cur[:3], target) > tolerance * 0.65:
                 continue
             out_px[x, y] = (0, 0, 0, 0)
             for nx, ny in ((x - 1, y), (x + 1, y), (x, y - 1), (x, y + 1)):
                 if 0 <= nx < w and 0 <= ny < h:
                     stack.append((nx, ny))
+
+    # Pass 2 — dominant border color
+    border: list[tuple[int, int, int]] = []
+    for x in range(w):
+        for y in (0, h - 1):
+            c = out_px[x, y]
+            if c[3] >= 32:
+                border.append(c[:3])
+    for y in range(h):
+        for x in (0, w - 1):
+            c = out_px[x, y]
+            if c[3] >= 32:
+                border.append(c[:3])
+
+    if border:
+        buckets: dict[tuple[int, int, int], list[tuple[int, int, int]]] = defaultdict(list)
+        for rgb in border:
+            buckets[(rgb[0] >> 4, rgb[1] >> 4, rgb[2] >> 4)].append(rgb)
+        _key, samples = max(buckets.items(), key=lambda kv: len(kv[1]))
+        if len(samples) / max(1, len(border)) >= 0.35:
+            tr = tuple(sum(c[i] for c in samples) // len(samples) for i in range(3))
+            before = opaque_count()
+            snapshot = out.copy()
+            visited: set[tuple[int, int]] = set()
+            stack = []
+            for x in range(w):
+                stack.append((x, 0))
+                stack.append((x, h - 1))
+            for y in range(h):
+                stack.append((0, y))
+                stack.append((w - 1, y))
+            while stack:
+                x, y = stack.pop()
+                if (x, y) in visited:
+                    continue
+                visited.add((x, y))
+                cur = out_px[x, y]
+                if cur[3] >= 32:
+                    if dist(cur[:3], tr) > tolerance:
+                        continue
+                    out_px[x, y] = (0, 0, 0, 0)
+                for nx, ny in ((x - 1, y), (x + 1, y), (x, y - 1), (x, y + 1)):
+                    if 0 <= nx < w and 0 <= ny < h:
+                        stack.append((nx, ny))
+            after = opaque_count()
+            if after < before * 0.04 or after < 48:
+                out = snapshot
+                out_px = out.load()
+                assert out_px is not None
+
+    # Pass 3 — strip exterior majority plate from transparent edge
+    before_plate = opaque_count()
+    if before_plate >= 64:
+        hist: Counter[tuple[int, int, int]] = Counter()
+        for y in range(h):
+            for x in range(w):
+                c = out_px[x, y]
+                if c[3] < 32:
+                    continue
+                hist[(c[0] >> 4, c[1] >> 4, c[2] >> 4)] += 1
+        if len(hist) >= 2:
+            top_key, top_count = hist.most_common(1)[0]
+            if 0.45 <= top_count / before_plate <= 0.97:
+                tr = (top_key[0] * 17, top_key[1] * 17, top_key[2] * 17)
+                snapshot = out.copy()
+                stack = []
+                for y in range(h):
+                    for x in range(w):
+                        if out_px[x, y][3] >= 32:
+                            continue
+                        for nx, ny in ((x - 1, y), (x + 1, y), (x, y - 1), (x, y + 1)):
+                            if not (0 <= nx < w and 0 <= ny < h):
+                                continue
+                            nb = out_px[nx, ny]
+                            if nb[3] < 32:
+                                continue
+                            if dist(nb[:3], tr) <= max(tolerance, 48):
+                                stack.append((nx, ny))
+                visited = set()
+                while stack:
+                    x, y = stack.pop()
+                    if (x, y) in visited:
+                        continue
+                    visited.add((x, y))
+                    cur = out_px[x, y]
+                    if cur[3] < 32:
+                        continue
+                    if dist(cur[:3], tr) > max(tolerance, 48):
+                        continue
+                    out_px[x, y] = (0, 0, 0, 0)
+                    for nx, ny in ((x - 1, y), (x + 1, y), (x, y - 1), (x, y + 1)):
+                        if 0 <= nx < w and 0 <= ny < h:
+                            stack.append((nx, ny))
+                after_plate = opaque_count()
+                if after_plate < before_plate * 0.04 or after_plate < 48:
+                    out = snapshot
+
     return out
 
 
