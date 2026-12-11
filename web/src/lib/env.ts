@@ -7,9 +7,31 @@
  * SUPABASE_PUBLISHABLE_KEY, SITE_URL. Keep aliases in sync with App Secrets.
  */
 
+function cleanEnvValue(raw: string | undefined): string | null {
+  if (!raw) return null;
+  // Strip accidental wrapping quotes from secret forms / .env pastes.
+  const value = raw.trim().replace(/^['"]|['"]$/g, "").trim();
+  return value || null;
+}
+
+/**
+ * Prefer static `process.env.NAME` reads (Next may not expose dynamic
+ * `process.env[name]` for every runtime secret in production).
+ */
 function firstEnv(...names: string[]): string | null {
+  const staticMap: Record<string, string | undefined> = {
+    NEXT_PUBLIC_SUPABASE_URL: process.env.NEXT_PUBLIC_SUPABASE_URL,
+    SUPABASE_URL: process.env.SUPABASE_URL,
+    NEXT_PUBLIC_SUPABASE_ANON_KEY: process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY,
+    SUPABASE_ANON_KEY: process.env.SUPABASE_ANON_KEY,
+    NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY:
+      process.env.NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY,
+    SUPABASE_PUBLISHABLE_KEY: process.env.SUPABASE_PUBLISHABLE_KEY,
+    NEXT_PUBLIC_SITE_URL: process.env.NEXT_PUBLIC_SITE_URL,
+    SITE_URL: process.env.SITE_URL,
+  };
   for (const name of names) {
-    const value = process.env[name]?.trim();
+    const value = cleanEnvValue(staticMap[name] ?? process.env[name]);
     if (value) return value;
   }
   return null;
@@ -50,9 +72,19 @@ export function getConfiguredSiteUrl(): string | null {
 
 export function resolveSiteOrigin(originHeader: string | null): string {
   const configured = getConfiguredSiteUrl();
-  if (configured) return configured.replace(/\/$/, "");
+  if (configured) {
+    try {
+      return new URL(configured).origin;
+    } catch {
+      return configured.replace(/\/$/, "");
+    }
+  }
   if (originHeader && /^https?:\/\//i.test(originHeader)) {
-    return originHeader.replace(/\/$/, "");
+    try {
+      return new URL(originHeader).origin;
+    } catch {
+      return originHeader.replace(/\/$/, "");
+    }
   }
   return "http://localhost:3000";
 }

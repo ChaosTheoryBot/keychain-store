@@ -1,8 +1,8 @@
 "use client";
 
 import Link from "next/link";
-import { useActionState } from "react";
-import type { AuthActionState } from "@/lib/auth/actions";
+import { useRouter } from "next/navigation";
+import { useState, useTransition } from "react";
 
 type Field = {
   name: string;
@@ -12,31 +12,66 @@ type Field = {
   required?: boolean;
 };
 
+type AuthResult = {
+  error: string | null;
+  success: string | null;
+  redirectTo?: string;
+};
+
 type Props = {
   title: string;
   subtitle?: string;
   fields: Field[];
   submitLabel: string;
-  action: (
-    prev: AuthActionState,
-    formData: FormData,
-  ) => Promise<AuthActionState>;
+  /** Prefer API routes on Cursor Apps (avoids Server Action Origin/Host CSRF). */
+  endpoint: string;
   footer?: React.ReactNode;
   hiddenFields?: Record<string, string>;
 };
 
-const initial: AuthActionState = { error: null, success: null };
+const initial: AuthResult = { error: null, success: null };
 
 export function AuthForm({
   title,
   subtitle,
   fields,
   submitLabel,
-  action,
+  endpoint,
   footer,
   hiddenFields,
 }: Props) {
-  const [state, formAction, pending] = useActionState(action, initial);
+  const router = useRouter();
+  const [state, setState] = useState<AuthResult>(initial);
+  const [pending, startTransition] = useTransition();
+
+  function onSubmit(formData: FormData) {
+    startTransition(async () => {
+      setState(initial);
+      try {
+        const res = await fetch(endpoint, {
+          method: "POST",
+          body: formData,
+          credentials: "same-origin",
+        });
+        const data = (await res.json()) as AuthResult;
+        if (data.redirectTo) {
+          router.push(data.redirectTo);
+          router.refresh();
+          return;
+        }
+        setState({
+          error: data.error ?? null,
+          success: data.success ?? null,
+        });
+        if (data.success) router.refresh();
+      } catch {
+        setState({
+          error: "Something went wrong. Please try again.",
+          success: null,
+        });
+      }
+    });
+  }
 
   return (
     <div className="mx-auto w-full max-w-md px-4 py-16 sm:px-6">
@@ -45,7 +80,7 @@ export function AuthForm({
       </h1>
       {subtitle ? <p className="mt-2 text-muted">{subtitle}</p> : null}
 
-      <form action={formAction} className="mt-8 space-y-4">
+      <form action={onSubmit} className="mt-8 space-y-4">
         {hiddenFields
           ? Object.entries(hiddenFields).map(([name, value]) => (
               <input key={name} type="hidden" name={name} value={value} />
@@ -65,7 +100,10 @@ export function AuthForm({
         ))}
 
         {state.error ? (
-          <p className="rounded-xl bg-red-50 px-3 py-2 text-sm text-red-700" role="alert">
+          <p
+            className="rounded-xl bg-red-50 px-3 py-2 text-sm text-red-700"
+            role="alert"
+          >
             {state.error}
           </p>
         ) : null}

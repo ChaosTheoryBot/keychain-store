@@ -139,6 +139,14 @@ describe("resolveSiteOrigin", () => {
     expect(getConfiguredSiteUrl()).toBe("https://preview.example/");
   });
 
+  it("strips wrapping quotes from SITE_URL", () => {
+    delete process.env.NEXT_PUBLIC_SITE_URL;
+    process.env.SITE_URL = '"https://custom-keyworks.apps.grok.bot"';
+    expect(resolveSiteOrigin(null)).toBe(
+      "https://custom-keyworks.apps.grok.bot",
+    );
+  });
+
   it("uses Origin when SITE_URL is unset", () => {
     delete process.env.NEXT_PUBLIC_SITE_URL;
     delete process.env.SITE_URL;
