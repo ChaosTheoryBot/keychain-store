@@ -57,10 +57,48 @@ export const NFC_MOUNT_OPTIONS = [
   { id: "recessed", label: "Recessed (when geometry allows)" },
 ] as const;
 
+/** Multi-level relief finish cards — Flat / Embossed (default) / Deep Embossed. */
+export const FINISH_OPTIONS = [
+  {
+    id: "flat",
+    label: "Flat",
+    description: "All surfaces flush with the body",
+    raiseMm: 0,
+  },
+  {
+    id: "embossed",
+    label: "Embossed",
+    description: "Logos & names raised 0.6 mm (default)",
+    raiseMm: 0.6,
+  },
+  {
+    id: "deep_embossed",
+    label: "Deep Embossed",
+    description: "Logos & names raised 1.0 mm",
+    raiseMm: 1.0,
+  },
+] as const;
+
 export type ShapeId = (typeof SHAPE_OPTIONS)[number]["id"];
 export type FontId = (typeof FONT_OPTIONS)[number]["id"];
 export type HolePlacementId = (typeof HOLE_PLACEMENT_OPTIONS)[number]["id"];
 export type NfcMountId = (typeof NFC_MOUNT_OPTIONS)[number]["id"];
+export type FinishId = (typeof FINISH_OPTIONS)[number]["id"];
+
+export function normalizeFinish(value: string | null | undefined): FinishId {
+  const key = String(value ?? "embossed")
+    .toLowerCase()
+    .replace(/[\s-]/g, "_");
+  if (key === "flat" || key === "flush") return "flat";
+  if (key === "deep" || key === "deep_embossed" || key === "deepembossed") {
+    return "deep_embossed";
+  }
+  return "embossed";
+}
+
+export function finishRaiseMm(finish: FinishId): number {
+  return FINISH_OPTIONS.find((f) => f.id === finish)?.raiseMm ?? 0.6;
+}
 
 const ALL_RING_POSITIONS = ["left_side", "top_center", "right_side"] as const;
 

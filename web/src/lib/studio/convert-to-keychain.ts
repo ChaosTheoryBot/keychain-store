@@ -41,6 +41,7 @@ export type KeychainConversion = {
     widthMm: number;
     heightMm: number;
     thicknessMm: number;
+    finish: "flat" | "embossed" | "deep_embossed";
     artworkHeightMm: number;
     borderMm: number;
     holeDiameterMm: number;
@@ -73,6 +74,8 @@ export function convertApprovedImageToKeychain(
     widthMm: PRINT_DEFAULTS.widthMm,
     heightMm: PRINT_DEFAULTS.heightMm,
     thicknessMm,
+    /** Embossed default — configure finish may override without AI regen. */
+    finish: "embossed" as const,
     artworkHeightMm: clampArtworkHeightMm(
       PRINT_DEFAULTS.artworkHeightMm,
       thicknessMm,
@@ -98,7 +101,9 @@ export function convertApprovedImageToKeychain(
       heightMm: print.heightMm,
       thicknessMm: print.thicknessMm,
     },
+    finish: print.finish,
     artworkHeightMm: print.artworkHeightMm,
+    regionOverrides: {},
     borderMm: print.borderMm,
     holeDiameterMm: print.holeDiameterMm,
     holePlacement: print.holePlacement,

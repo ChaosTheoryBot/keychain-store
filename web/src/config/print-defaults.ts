@@ -15,8 +15,11 @@ export const PRINT_DEFAULTS = {
   heightMm: 50,
   /** Owner decision: 4 mm total body thickness. */
   thicknessMm: 4,
-  /** Raised artwork / color-layer height on top of the body. */
-  artworkHeightMm: 0.8,
+  /**
+   * Raised artwork height when finish is Embossed (default).
+   * Flat → 0 · Deep Embossed → 1.0 (see FINISH_OPTIONS).
+   */
+  artworkHeightMm: 0.6,
   /**
    * Outward silhouette border. Must be ≥ hole wall clearance (3 mm) so the
    * ring keeps enough material around a 5 mm hole.
@@ -48,7 +51,8 @@ export const PRINT_LIMITS = {
   minHoleWallMm: 3,
   minBorderMm: 3,
   maxBorderMm: 3,
-  minArtworkHeightMm: 0.4,
+  /** 0 allowed for Flat finish (flush color film). */
+  minArtworkHeightMm: 0,
   maxArtworkHeightMm: 1.6,
   /** Keep artwork height below ~half of thickness so the body stays solid. */
   maxArtworkHeightFractionOfThickness: 0.45,

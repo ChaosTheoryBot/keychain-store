@@ -55,6 +55,32 @@ describe("configuration validation", () => {
     }
   });
 
+  it("stores finish and region overrides on the order snapshot", () => {
+    for (const finish of ["flat", "embossed", "deep_embossed"] as const) {
+      const result = validateConfiguration(
+        base({
+          finish,
+          regionOverrides: { "#1A1A1A": true, "#F5F5F0": false },
+        }),
+        FALLBACK_CONSTRAINTS,
+      );
+      expect(result.ok).toBe(true);
+      expect(result.snapshot.finish).toBe(finish);
+      expect(result.snapshot.artworkHeightMm).toBe(
+        finish === "flat" ? 0 : finish === "deep_embossed" ? 1.0 : 0.6,
+      );
+      expect(result.snapshot.regionOverrides).toEqual({
+        "#1A1A1A": true,
+        "#F5F5F0": false,
+      });
+    }
+  });
+
+  it("defaults finish to embossed when omitted", () => {
+    const parsed = configurationInputSchema.parse(base());
+    expect(parsed.finish).toBe("embossed");
+  });
+
   it("blocks unknown hole placement", () => {
     const result = validateConfiguration(
       base({ shape: "circle", holePlacement: "bottom_center" }),

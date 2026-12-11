@@ -189,7 +189,11 @@ class JobConfig:
     corner_radius_mm: float = 4.0
     hole: HoleSpec = field(default_factory=lambda: HoleSpec(auto=True))
     artwork_mode: ArtworkMode = ArtworkMode.RAISED
-    artwork_height_mm: float = 0.8
+    artwork_height_mm: float = 0.6  # embossed default; overridden by finish
+    # Multi-level relief finish: flat | embossed | deep_embossed
+    finish: str = "embossed"
+    # Per-color raised overrides: {"#AABBCC": true/false}
+    region_overrides: dict[str, bool] = field(default_factory=dict)
     # AMS hard limit: TOTAL distinct filaments incl. base/border/artwork/text.
     max_colors: int = 4
     colors: list[FilamentColor] = field(default_factory=list)
@@ -302,7 +306,12 @@ class JobConfig:
             corner_radius_mm=float(data.get("corner_radius_mm", 4.0)),
             hole=hole,
             artwork_mode=ArtworkMode(data.get("artwork_mode", "raised")),
-            artwork_height_mm=float(data.get("artwork_height_mm", 0.8)),
+            artwork_height_mm=float(data.get("artwork_height_mm", 0.6)),
+            finish=str(data.get("finish") or data.get("relief_finish") or "embossed"),
+            region_overrides={
+                str(k).upper(): bool(v)
+                for k, v in (data.get("region_overrides") or data.get("regionOverrides") or {}).items()
+            },
             max_colors=min(4, max(1, int(data.get("max_colors", 4)))),
             colors=colors,
             nfc=nfc,

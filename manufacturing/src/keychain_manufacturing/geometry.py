@@ -462,14 +462,35 @@ def generate_model(
         body_2d = max(pieces, key=lambda g: g.area) if pieces else body_2d
 
     thickness = cfg.dimensions.thickness_mm
-    artwork_h = cfg.artwork_height_mm
     parts: list[ColorMesh] = []
     nfc_pause_z: float | None = None
     nfc_cavity_2d = None
     from keychain_manufacturing.models import NOZZLE_PROFILES as _NP
+    from keychain_manufacturing.relief import (
+        build_relief_plan,
+        height_for_layer_hex,
+        normalize_finish,
+        quantize_height_mm,
+    )
 
     _prof = _NP.get(cfg.nozzle_mm) or next(iter(_NP.values()))
     layer_h = _prof.layer_height_mm
+    finish = normalize_finish(cfg.finish)
+    relief = build_relief_plan(
+        artwork,
+        finish=finish,
+        layer_height_mm=layer_h,
+        region_overrides=cfg.region_overrides,
+        min_feature_mm=cfg.tolerances.min_feature_mm,
+    )
+    # Keep cfg.artwork_height_mm aligned to finish raise for validation/export
+    artwork_h = relief.raise_mm if relief.raise_mm > 0 else quantize_height_mm(
+        cfg.artwork_height_mm, layer_h
+    )
+    if finish.value == "flat":
+        artwork_h = 0.0
+    cfg.artwork_height_mm = artwork_h
+    cfg.finish = finish.value
 
     # --- Embedded NFC cavity placement (may grow dims within 60 mm) ---
     if cfg.nfc.enabled and cfg.nfc.mode in (NfcMode.EMBEDDED, NfcMode.SURFACE):
@@ -604,14 +625,22 @@ def generate_model(
             if merged.is_empty:
                 continue
             hx, ex, fid = filament_for(layer.hex, i + 2)
+            layer_h_mm = height_for_layer_hex(relief, layer.hex)
 
             if cfg.artwork_mode == ArtworkMode.RAISED:
-                mesh = extrude_polygon(merged, artwork_h, z0=thickness)
+                if layer_h_mm <= 1e-6:
+                    # Flat / flush region — still a thin color film for AMS visibility
+                    film = max(layer_h, 0.08)
+                    mesh = extrude_polygon(merged, film, z0=thickness)
+                else:
+                    mesh = extrude_polygon(merged, layer_h_mm, z0=thickness)
                 if len(mesh.faces) == 0:
                     continue
                 art_meshes.append(ColorMesh(f"art_{hx}", hx, ex, mesh, fid))
             else:
-                depth = min(artwork_h, thickness * 0.6)
+                depth = min(max(layer_h_mm, artwork_h), thickness * 0.6)
+                if depth <= 1e-6:
+                    continue
                 cutter = extrude_polygon(merged, depth + 0.05, z0=thickness - depth)
                 base_mesh = boolean_difference(base_mesh, cutter)
                 fill = extrude_polygon(merged, depth, z0=thickness - depth)
@@ -691,10 +720,18 @@ def generate_model(
                     )
                     cfg.text = text_spec
             hx, ex, fid = filament_for(text_hex, 1 if not cfg.colors else cfg.colors[-1].extruder)
+            # Names follow finish raise (vector font outlines → same height band)
+            text_h = (
+                artwork_h
+                if artwork_h > 0
+                else quantize_height_mm(text_spec.height_mm, layer_h)
+            )
+            if finish.value == "flat":
+                text_h = max(layer_h, 0.08)
             if cfg.artwork_mode == ArtworkMode.RAISED:
-                mesh = extrude_polygon(merged, text_spec.height_mm, z0=thickness)
+                mesh = extrude_polygon(merged, text_h, z0=thickness)
             else:
-                depth = min(text_spec.height_mm, thickness * 0.5)
+                depth = min(text_h, thickness * 0.5)
                 cutter = extrude_polygon(merged, depth + 0.05, z0=thickness - depth)
                 base_mesh = boolean_difference(base_mesh, cutter)
                 mesh = extrude_polygon(merged, depth, z0=thickness - depth)
@@ -756,6 +793,19 @@ def generate_model(
         "job_id": cfg.job_id,
         "shape": cfg.shape.value,
         "ring_side": ring_side,
+        "finish": finish.value,
+        "relief_raise_mm": artwork_h,
+        "relief_regions": [
+            {
+                "hex": r.hex,
+                "role": r.role.value,
+                "raised": r.raised,
+                "height_mm": r.height_mm,
+                "thin_feature_warning": r.thin_feature_warning,
+            }
+            for r in relief.regions
+        ],
+        "relief_warnings": list(relief.warnings),
         "name": (cfg.text.content if cfg.text else "") or "",
         "nfc": {
             "enabled": bool(cfg.nfc.enabled and cfg.nfc.fit_ok),

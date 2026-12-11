@@ -353,6 +353,7 @@ def write_bambu_sidecars(
                 "Custom Keyworks Bambu-style 3MF\n"
                 "================================\n"
                 "- normal_part color meshes + modifier_part ring_reinforcement (100%).\n"
+                "- Relief finish: Flat / Embossed 0.6 mm (default) / Deep Embossed 1.0 mm.\n"
                 "- negative_part nfc_cavity_negative when Embedded NFC is on.\n"
                 "- custom_gcode_per_layer.xml pause (M400 U1) at cavity roof when NFC on.\n"
                 "- project_settings: gyroid 15%, wall_loops=3, top/bottom shells=5.\n\n"
@@ -360,7 +361,8 @@ def write_bambu_sidecars(
                 "1. ring_reinforcement = Modifier; nfc_cavity_negative = Negative part.\n"
                 "2. Pause layer at cavity roof; insert tag, then resume (no nozzle hit).\n"
                 "3. Slice: cavity empty (not infilled), 5 mm ring hole clear, AMS colors OK.\n"
-                "4. First P1S: pause height, sealed cavity, ring strength.\n"
+                "4. Check raised relief heights match finish; thin features not skipped.\n"
+                "5. First P1S: pause height, sealed cavity, ring strength, relief adhesion.\n"
             ),
         )
 

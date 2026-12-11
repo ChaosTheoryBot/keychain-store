@@ -239,8 +239,37 @@ def build_job_dict(
     base_hex = colors[0]["hex"] if colors else "#FFFFFF"
     border = float(cfg.get("borderMm") or cfg.get("border_mm") or 3.0)
     border = max(3.0, border)
-    art_h = float(cfg.get("artworkHeightMm") or cfg.get("artwork_height_mm") or 0.8)
-    art_h = min(1.6, max(0.4, art_h))
+    finish_raw = str(
+        cfg.get("finish") or cfg.get("reliefFinish") or cfg.get("relief_finish") or "embossed"
+    ).lower().replace("-", "_")
+    finish_aliases = {
+        "flat": "flat",
+        "flush": "flat",
+        "embossed": "embossed",
+        "default": "embossed",
+        "deep": "deep_embossed",
+        "deep_embossed": "deep_embossed",
+        "deepembossed": "deep_embossed",
+    }
+    finish = finish_aliases.get(finish_raw, "embossed")
+    finish_raise = {"flat": 0.0, "embossed": 0.6, "deep_embossed": 1.0}[finish]
+    art_h_raw = cfg.get("artworkHeightMm")
+    if art_h_raw is None:
+        art_h_raw = cfg.get("artwork_height_mm")
+    if art_h_raw is None:
+        art_h = finish_raise if finish_raise > 0 else 0.0
+    else:
+        art_h = float(art_h_raw)
+        if finish == "flat":
+            art_h = 0.0
+        else:
+            art_h = min(1.6, max(0.4, art_h))
+    region_overrides_raw = (
+        cfg.get("regionOverrides") or cfg.get("region_overrides") or {}
+    )
+    region_overrides = {
+        str(k).upper(): bool(v) for k, v in dict(region_overrides_raw).items()
+    }
     max_colors = min(
         AMS_MAX_FILAMENT_COLORS,
         max(
@@ -275,6 +304,8 @@ def build_job_dict(
         "hole_placement": hole_placement,
         "artwork_mode": "raised",
         "artwork_height_mm": art_h,
+        "finish": finish,
+        "region_overrides": region_overrides,
         "max_colors": max_colors,
         "colors": colors,
         "nfc": nfc_spec,
