@@ -29,6 +29,7 @@ import zipfile
 from pathlib import Path
 
 from keychain_manufacturing.models import FilamentColor, ManufacturedModel, ModifierMesh
+from keychain_manufacturing.nfc_cavity import build_custom_gcode_per_layer_xml
 from keychain_manufacturing.reinforcement import (
     BODY_BOTTOM_SHELL_LAYERS,
     BODY_SPARSE_INFILL_DENSITY,
@@ -79,20 +80,21 @@ def build_model_settings_config(model: ManufacturedModel) -> str:
     base_index = len(model.parts)
     for j, mod in enumerate(model.modifiers or []):
         part_id = _part_id(base_index + j)
+        subtype = getattr(mod, "subtype", None) or "modifier_part"
         meta_lines = [
             f'      <metadata key="name" value="{_xml_escape(mod.name)}"/>',
             '      <metadata key="matrix" value="1 0 0 0 0 1 0 0 0 0 1 0 0 0 0 1"/>',
-            # Inherit body filament; modifier only overrides process settings
             f'      <metadata key="extruder" value="{int(model.parts[0].extruder) if model.parts else 1}"/>',
         ]
         settings = dict(mod.settings or {})
-        settings.setdefault("sparse_infill_density", RING_MODIFIER_INFILL_DENSITY)
+        if subtype == "modifier_part":
+            settings.setdefault("sparse_infill_density", RING_MODIFIER_INFILL_DENSITY)
         for key, value in settings.items():
             meta_lines.append(
                 f'      <metadata key="{_xml_escape(key)}" value="{_xml_escape(str(value))}"/>'
             )
         parts_xml.append(
-            f'    <part id="{part_id}" subtype="modifier_part">\n'
+            f'    <part id="{part_id}" subtype="{_xml_escape(subtype)}">\n'
             + "\n".join(meta_lines)
             + "\n    </part>"
         )
@@ -142,13 +144,20 @@ def build_slic3r_pe_model_config(model: ManufacturedModel) -> str:
     base_index = len(model.parts)
     for j, mod in enumerate(model.modifiers or []):
         part_id = _part_id(base_index + j)
+        subtype = getattr(mod, "subtype", None) or "modifier_part"
         density = (mod.settings or {}).get(
             "sparse_infill_density", RING_MODIFIER_INFILL_DENSITY
         )
+        extra = ""
+        if subtype == "modifier_part":
+            extra = (
+                f'      <metadata key="sparse_infill_density" '
+                f'value="{_xml_escape(str(density))}"/>\n'
+            )
         parts_xml.append(
-            f'    <part id="{part_id}" type="modifier_part">\n'
+            f'    <part id="{part_id}" type="{_xml_escape(subtype)}">\n'
             f'      <metadata key="name" value="{_xml_escape(mod.name)}"/>\n'
-            f'      <metadata key="sparse_infill_density" value="{_xml_escape(str(density))}"/>\n'
+            f"{extra}"
             f"    </part>"
         )
     return (
@@ -306,6 +315,10 @@ def write_bambu_sidecars(
     slic3r_cfg = build_slic3r_pe_model_config(model)
     project = build_project_settings_config(model, filaments)
     filament_hint = build_filament_hint_json(model, filaments)
+    has_negative = any(
+        (getattr(m, "subtype", "") == "negative_part") for m in (model.modifiers or [])
+    )
+    has_pause = model.nfc_pause_z_mm is not None and model.nfc_pause_z_mm > 0
 
     with zipfile.ZipFile(path, "w", compression=zipfile.ZIP_DEFLATED) as zf:
         zf.writestr("[Content_Types].xml", content_types)
@@ -324,26 +337,30 @@ def write_bambu_sidecars(
             "Metadata/filament_colour_hint.json",
             json.dumps(filament_hint, indent=2),
         )
+        if model.manufacturing_manifest:
+            zf.writestr(
+                "Metadata/manufacturing_manifest.json",
+                json.dumps(model.manufacturing_manifest, indent=2),
+            )
+        if has_pause:
+            zf.writestr(
+                "Metadata/custom_gcode_per_layer.xml",
+                build_custom_gcode_per_layer_xml(pause_z_mm=float(model.nfc_pause_z_mm)),
+            )
         zf.writestr(
             "Metadata/IMPORT_NOTES.txt",
             (
                 "Custom Keyworks Bambu-style 3MF\n"
                 "================================\n"
-                "- Metadata/model_settings.config: normal_part meshes + modifier_part\n"
-                "  ring_reinforcement (sparse_infill_density=100%).\n"
-                "- Metadata/Slic3r_PE_model.config: mirror with type=modifier_part.\n"
-                "- Metadata/project_settings.config: gyroid 15%, wall_loops=3,\n"
-                "  top_shell_layers=5, bottom_shell_layers=5.\n"
-                "- Modifier is a part of the single assembly object (not an extra\n"
-                "  printable build item).\n\n"
-                "This environment cannot run Bambu Studio. Owner first-print checks:\n"
-                "1. Open in Bambu Studio — confirm ring_reinforcement appears as a\n"
-                "   Modifier (not a second printable object on the plate).\n"
-                "2. Process: sparse infill gyroid 15%, walls 3, top/bottom shells 5.\n"
-                "3. Modifier region: 100% infill over ring attachment + ≥3 mm into body.\n"
-                "4. AMS/color assignments unchanged vs previous exports.\n"
-                "5. Slice preview: solid attachment, gyroid body, 5 mm hole clear.\n"
-                "6. First P1S print: ring strength + no delamination at boss junction.\n"
+                "- normal_part color meshes + modifier_part ring_reinforcement (100%).\n"
+                "- negative_part nfc_cavity_negative when Embedded NFC is on.\n"
+                "- custom_gcode_per_layer.xml pause (M400 U1) at cavity roof when NFC on.\n"
+                "- project_settings: gyroid 15%, wall_loops=3, top/bottom shells=5.\n\n"
+                "This environment cannot run Bambu Studio. Owner first-print checklist:\n"
+                "1. ring_reinforcement = Modifier; nfc_cavity_negative = Negative part.\n"
+                "2. Pause layer at cavity roof; insert tag, then resume (no nozzle hit).\n"
+                "3. Slice: cavity empty (not infilled), 5 mm ring hole clear, AMS colors OK.\n"
+                "4. First P1S: pause height, sealed cavity, ring strength.\n"
             ),
         )
 
@@ -351,6 +368,9 @@ def write_bambu_sidecars(
         "includes_model_settings_extruders": True,
         "includes_full_project_settings": True,
         "includes_modifier_part": bool(model.modifiers),
+        "includes_nfc_negative_part": has_negative,
+        "includes_nfc_pause": has_pause,
+        "nfc_pause_z_mm": model.nfc_pause_z_mm,
         "modifier_count": len(model.modifiers or []),
         "printable_part_count": len(model.parts),
         "bambu_studio_import_verified": False,

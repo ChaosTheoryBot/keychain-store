@@ -612,6 +612,10 @@ export function ConfigureClient({
           nfc={nfcUpgrade}
           onNfcChange={setNfcUpgrade}
           inventoryHexes={filaments.map((f) => f.color_hex)}
+          widthMm={widthMm}
+          heightMm={heightMm}
+          thicknessMm={thicknessMm}
+          shape={shape}
         />
 
         <label className="mt-6 block text-sm font-medium text-charcoal">

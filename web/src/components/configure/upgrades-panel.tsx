@@ -17,6 +17,7 @@ import {
   type NfcContentTypeId,
 } from "@/config/upgrades";
 import { formatUsd } from "@/lib/pricing/engine";
+import { estimateNfcCavityFit } from "@/lib/nfc/cavity-fit";
 
 export type NamePersonalizationState = {
   enabled: boolean;
@@ -44,6 +45,10 @@ type Props = {
   nfc: NfcUpgradeState;
   onNfcChange: (next: NfcUpgradeState) => void;
   inventoryHexes: string[];
+  widthMm: number;
+  heightMm: number;
+  thicknessMm: number;
+  shape: string;
 };
 
 export function UpgradesPanel({
@@ -53,9 +58,17 @@ export function UpgradesPanel({
   nfc,
   onNfcChange,
   inventoryHexes,
+  widthMm,
+  heightMm,
+  thicknessMm,
+  shape,
 }: Props) {
   const fileRef = useRef<HTMLInputElement>(null);
   const namePerUnit = nameSurchargePerUnitCents(quantity);
+  const nfcFit = useMemo(
+    () => estimateNfcCavityFit({ widthMm, heightMm, thicknessMm, shape }),
+    [widthMm, heightMm, thicknessMm, shape],
+  );
   const previewNames = useMemo(
     () =>
       np.enabled
@@ -332,12 +345,13 @@ export function UpgradesPanel({
         <label className="flex items-start gap-3">
           <input
             type="checkbox"
-            checked={nfc.enabled}
+            checked={nfc.enabled && nfcFit.ok}
+            disabled={!nfcFit.ok}
             onChange={(e) =>
               onNfcChange({
                 ...nfc,
-                enabled: e.target.checked,
-                mountType: e.target.checked ? "embedded" : "none",
+                enabled: e.target.checked && nfcFit.ok,
+                mountType: e.target.checked && nfcFit.ok ? "embedded" : "none",
                 destinations:
                   e.target.checked && nfc.destinationMode === "individual"
                     ? syncDestinations(nfc.destinations, quantity)
@@ -466,10 +480,17 @@ export function UpgradesPanel({
                 Blank tags ship unprogrammed — you can write them later.
               </p>
             )}
-            <p className="text-[11px] text-soft-gray">
-              Max text length {FALLBACK_CONSTRAINTS.max_text_length}; name max{" "}
-              {NAME_MAX_LENGTH} chars.
-            </p>
+            {!nfcFit.ok ? (
+              <p className="rounded-xl border border-amber-200 bg-amber-50 px-3 py-2 text-xs text-amber-900">
+                NFC unavailable for this shape/size: {nfcFit.reason} Manufacturing
+                will disable the cavity for unsafe configs.
+              </p>
+            ) : (
+              <p className="text-[11px] text-soft-gray">
+                Embedded cavity ~25.5×0.5 mm with a print pause for tag insert.
+                Final fit is validated in manufacturing.
+              </p>
+            )}
           </div>
         ) : null}
       </section>

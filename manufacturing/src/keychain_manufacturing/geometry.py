@@ -22,6 +22,11 @@ from keychain_manufacturing.models import (
     ShapeKind,
     TextSpec,
 )
+from keychain_manufacturing.nfc_cavity import (
+    NfcCavitySettings,
+    nfc_spec_from_plan,
+    plan_nfc_cavity,
+)
 from keychain_manufacturing.reinforcement import build_ring_reinforcement_modifier
 from keychain_manufacturing.silhouette import (
     SilhouetteError,
@@ -389,6 +394,7 @@ def text_polygons(spec: TextSpec, clip: Polygon | None = None) -> list[Polygon]:
 
 
 def nfc_recess_polygon(cfg: JobConfig) -> Polygon | None:
+    """Legacy rectangular recess (top-face) for mode=recessed."""
     if not cfg.nfc.enabled or cfg.nfc.mode != NfcMode.RECESSED:
         return None
     hw, hh = cfg.nfc.width_mm / 2.0, cfg.nfc.height_mm / 2.0
@@ -398,6 +404,16 @@ def nfc_recess_polygon(cfg: JobConfig) -> Polygon | None:
         cfg.nfc.x_mm + hw,
         cfg.nfc.y_mm + hh,
     )
+
+
+def nfc_cavity_disk(cfg: JobConfig) -> Polygon | None:
+    """Embedded cylindrical cavity footprint (XY)."""
+    if not cfg.nfc.enabled or cfg.nfc.mode != NfcMode.EMBEDDED:
+        return None
+    if not cfg.nfc.fit_ok:
+        return None
+    r = (cfg.nfc.diameter_mm or cfg.nfc.width_mm) / 2.0
+    return Point(cfg.nfc.x_mm, cfg.nfc.y_mm).buffer(r, quad_segs=48)
 
 
 def generate_model(
@@ -448,6 +464,70 @@ def generate_model(
     thickness = cfg.dimensions.thickness_mm
     artwork_h = cfg.artwork_height_mm
     parts: list[ColorMesh] = []
+    nfc_pause_z: float | None = None
+    nfc_cavity_2d = None
+    from keychain_manufacturing.models import NOZZLE_PROFILES as _NP
+
+    _prof = _NP.get(cfg.nozzle_mm) or next(iter(_NP.values()))
+    layer_h = _prof.layer_height_mm
+
+    # --- Embedded NFC cavity placement (may grow dims within 60 mm) ---
+    if cfg.nfc.enabled and cfg.nfc.mode in (NfcMode.EMBEDDED, NfcMode.SURFACE):
+        # Product upgrade defaults to embedded cylindrical cavity
+        if cfg.nfc.mode == NfcMode.SURFACE:
+            cfg.nfc.mode = NfcMode.EMBEDDED
+        settings = NfcCavitySettings(
+            diameter_mm=cfg.nfc.diameter_mm or 25.5,
+            depth_mm=cfg.nfc.depth_mm or 0.5,
+            exterior_wall_mm=cfg.nfc.exterior_wall_mm or 0.8,
+            layer_height_mm=layer_h,
+        )
+        plan = plan_nfc_cavity(
+            outline,
+            thickness_mm=thickness,
+            ring_boss=ring_boss_2d,
+            hole=cfg.hole,
+            settings=settings,
+            enabled=True,
+        )
+        if not plan.fits and plan.suggested_width_mm:
+            # Auto-grow envelope and rebuild geometric/silhouette body once
+            from shapely.affinity import scale as shp_scale
+
+            minx, miny, maxx, maxy = outline.bounds
+            bw, bh = max(maxx - minx, 1e-3), max(maxy - miny, 1e-3)
+            sx = min(60.0 / bw, (plan.suggested_width_mm or bw) / bw)
+            sy = min(60.0 / bh, (plan.suggested_height_mm or bh) / bh)
+            s = min(sx, sy)
+            if s > 1.01:
+                outline = shp_scale(outline, xfact=s, yfact=s, origin=(0, 0))
+                if ring_boss_2d is not None:
+                    ring_boss_2d = shp_scale(ring_boss_2d, xfact=s, yfact=s, origin=(0, 0))
+                art_frame = shp_scale(art_frame, xfact=s, yfact=s, origin=(0, 0))
+                cfg.hole = HoleSpec(
+                    x_mm=cfg.hole.x_mm * s,
+                    y_mm=cfg.hole.y_mm * s,
+                    diameter_mm=cfg.hole.diameter_mm,
+                    auto=cfg.hole.auto,
+                )
+                cfg.dimensions.width_mm = min(60.0, cfg.dimensions.width_mm * s)
+                cfg.dimensions.height_mm = min(60.0, cfg.dimensions.height_mm * s)
+                hole = hole_polygon(cfg)
+                body_2d = outline.difference(hole)
+                plan = plan_nfc_cavity(
+                    outline,
+                    thickness_mm=thickness,
+                    ring_boss=ring_boss_2d,
+                    hole=cfg.hole,
+                    settings=settings,
+                    enabled=True,
+                )
+        cfg.nfc = nfc_spec_from_plan(plan)
+        cfg.nfc.fit_ok = plan.fits
+        cfg.nfc.fit_reason = plan.reason
+        if plan.fits:
+            nfc_cavity_2d = plan.region_2d
+            nfc_pause_z = plan.pause_z_mm
 
     # --- Base body ---
     base_height = thickness
@@ -456,7 +536,7 @@ def generate_model(
     if len(base_mesh.faces) == 0:
         raise SilhouetteError("base mesh extrusion produced no faces")
 
-    # NFC recessed pocket from top (clipped to body, clear of hole)
+    # Legacy NFC recessed pocket from top
     if nfc_poly is not None and cfg.nfc.depth_mm > 0:
         nfc_clipped = nfc_poly.intersection(body_2d)
         if not nfc_clipped.is_empty:
@@ -466,6 +546,18 @@ def generate_model(
                 z0=thickness - cfg.nfc.depth_mm,
             )
             base_mesh = boolean_difference(base_mesh, cutter)
+
+    # Embedded NFC: internal cavity above back wall (z = exterior_wall … roof)
+    if (
+        cfg.nfc.enabled
+        and cfg.nfc.mode == NfcMode.EMBEDDED
+        and cfg.nfc.fit_ok
+        and nfc_cavity_2d is not None
+    ):
+        floor_z = cfg.nfc.floor_z_mm or cfg.nfc.exterior_wall_mm
+        depth = cfg.nfc.depth_mm
+        cutter = extrude_polygon(nfc_cavity_2d, depth + 0.02, z0=floor_z)
+        base_mesh = boolean_difference(base_mesh, cutter)
 
     color_map = {c.hex.upper(): c for c in cfg.colors}
 
@@ -637,8 +729,49 @@ def generate_model(
             )
             modifiers.append(mod)
         except ValueError:
-            # Geometry QC still returns the printable model; export tests assert modifier
             modifiers = []
+
+    # Negative volume so slicer leaves cavity empty regardless of infill
+    if (
+        cfg.nfc.enabled
+        and cfg.nfc.mode == NfcMode.EMBEDDED
+        and cfg.nfc.fit_ok
+        and nfc_cavity_2d is not None
+    ):
+        floor_z = cfg.nfc.floor_z_mm or cfg.nfc.exterior_wall_mm
+        neg = extrude_polygon(nfc_cavity_2d, cfg.nfc.depth_mm + 0.02, z0=floor_z)
+        if len(neg.faces) > 0:
+            from keychain_manufacturing.models import ModifierMesh
+
+            modifiers.append(
+                ModifierMesh(
+                    name="nfc_cavity_negative",
+                    mesh=neg,
+                    settings={},
+                    subtype="negative_part",
+                )
+            )
+
+    manifest = {
+        "job_id": cfg.job_id,
+        "shape": cfg.shape.value,
+        "ring_side": ring_side,
+        "name": (cfg.text.content if cfg.text else "") or "",
+        "nfc": {
+            "enabled": bool(cfg.nfc.enabled and cfg.nfc.fit_ok),
+            "mode": cfg.nfc.mode.value,
+            "fit_ok": cfg.nfc.fit_ok,
+            "fit_reason": cfg.nfc.fit_reason,
+            "diameter_mm": cfg.nfc.diameter_mm,
+            "depth_mm": cfg.nfc.depth_mm,
+            "pause_z_mm": nfc_pause_z,
+            "programming": (
+                "insert_tag_at_pause_then_resume"
+                if cfg.nfc.enabled and cfg.nfc.fit_ok
+                else "none"
+            ),
+        },
+    }
 
     return ManufacturedModel(
         job_id=cfg.job_id,
@@ -649,6 +782,9 @@ def generate_model(
         body_2d=outline,
         hole=cfg.hole,
         ring_side=ring_side,
+        nfc_pause_z_mm=nfc_pause_z,
+        nfc_cavity_2d=nfc_cavity_2d,
+        manufacturing_manifest=manifest,
     )
 
 

@@ -80,3 +80,20 @@ where product_id = '11111111-1111-1111-1111-111111111111'
 ```
 
 Order `configuration_snapshot` stores `namePersonalization`, `nfc` (content type + destinations), and per-unit `units[]` (name, NFC destination, shape, size, colors, ring position).
+
+## Embedded NFC cavity admin defaults (2026-12-11)
+
+Optional product metadata for cavity diameter / depth / exterior wall (manufacturing also reads `configuration.nfcCavity`).
+
+```sql
+update public.products
+set metadata = coalesce(metadata, '{}'::jsonb) || jsonb_build_object(
+  'nfc_cavity', jsonb_build_object(
+    'diameter_mm', 25.5,
+    'depth_mm', 0.5,
+    'exterior_wall_mm', 0.8
+  )
+),
+updated_at = now()
+where id = '11111111-1111-1111-1111-111111111111';
+```
