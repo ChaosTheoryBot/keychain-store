@@ -138,6 +138,8 @@ def build_solid_model(
         for g in geoms:
             if g.is_empty or g.area < 1e-4:
                 continue
+            # Sit on the base top face (manufacturing stack). Preview rasterizer
+            # depth-biases artwork so coplanar tops do not z-fight on screen.
             mesh = _extrude(g, artwork_height_mm, thickness_mm)
             if mesh is not None and len(mesh.faces):
                 island_meshes.append(mesh)

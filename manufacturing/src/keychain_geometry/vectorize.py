@@ -13,6 +13,7 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any, Literal
 
+import cv2
 import numpy as np
 import vtracer
 from PIL import Image
@@ -243,8 +244,50 @@ def _vtracer_svg(img: Image.Image, max_colors: int) -> str:
 
 
 
+def _mask_to_polygons(mask: np.ndarray, min_area: float = 8.0) -> list[Polygon]:
+    """OpenCV contours with holes — avoids VTracer SVG sampling slits/wedges."""
+    u8 = (mask.astype(np.uint8) * 255)
+    contours, hierarchy = cv2.findContours(u8, cv2.RETR_CCOMP, cv2.CHAIN_APPROX_NONE)
+    if not contours or hierarchy is None:
+        return []
+    hier = hierarchy[0]
+    polys: list[Polygon] = []
+    for i, contour in enumerate(contours):
+        # Only outer contours (no parent)
+        if hier[i][3] != -1:
+            continue
+        if len(contour) < 3:
+            continue
+        exterior = [(float(pt[0][0]), float(pt[0][1])) for pt in contour]
+        holes: list[list[tuple[float, float]]] = []
+        child = hier[i][2]
+        while child != -1:
+            hole_c = contours[child]
+            if len(hole_c) >= 3:
+                holes.append([(float(pt[0][0]), float(pt[0][1])) for pt in hole_c])
+            child = hier[child][0]
+        poly = Polygon(exterior, holes)
+        if not poly.is_valid:
+            poly = poly.buffer(0)
+        if poly.is_empty:
+            continue
+        if poly.geom_type == "Polygon":
+            if poly.area >= min_area:
+                # Drop spike edges via light simplification (preserves logo shape)
+                poly = poly.simplify(0.25, preserve_topology=True)
+                if poly.area >= min_area:
+                    polys.append(poly)  # type: ignore[arg-type]
+        elif poly.geom_type == "MultiPolygon":
+            for g in poly.geoms:
+                if g.area >= min_area:
+                    g2 = g.simplify(0.25, preserve_topology=True)
+                    if g2.area >= min_area and g2.geom_type == "Polygon":
+                        polys.append(g2)
+    return polys
+
+
 def _vectorize_per_color(img: Image.Image, max_colors: int) -> tuple[list[ColorPath], str]:
-    """Vectorize each quantized color mask independently, then merge SVG."""
+    """Per-color masks → OpenCV closed polygons (+ optional VTracer SVG diagnostic)."""
     arr = np.array(img.convert("RGBA"))
     h, w = arr.shape[:2]
     counts: dict[tuple[int, int, int], int] = {}
@@ -257,55 +300,35 @@ def _vectorize_per_color(img: Image.Image, max_colors: int) -> tuple[list[ColorP
     ranked = sorted(counts.items(), key=lambda kv: -kv[1])[:max_colors]
     colors: list[ColorPath] = []
     svg_parts: list[str] = [
-        f'<?xml version="1.0" encoding="UTF-8"?>',
+        '<?xml version="1.0" encoding="UTF-8"?>',
         f'<svg xmlns="http://www.w3.org/2000/svg" width="{w}" height="{h}">',
     ]
     for rgb, _cnt in ranked:
-        layer = np.zeros_like(arr)
         m = (
             (arr[:, :, 0] == rgb[0])
             & (arr[:, :, 1] == rgb[1])
             & (arr[:, :, 2] == rgb[2])
             & (arr[:, :, 3] >= 128)
         )
-        layer[m, 0] = rgb[0]
-        layer[m, 1] = rgb[1]
-        layer[m, 2] = rgb[2]
-        layer[m, 3] = 255
-        cfg = vtracer.Config()
-        cfg.mode = "polygon"
-        cfg.filter_speckle = 2
-        cfg.corner_threshold = 30
-        cfg.length_threshold = 3.0
-        cfg.path_precision = 2
-        cfg.hierarchical = "stacked"
-        svg = vtracer.convert_pixels(list(layer.tobytes()), w, h, cfg)
-        parsed = _parse_svg_color_paths(svg)
         hx = _rgb_to_hex(*rgb)
-        polys: list[Polygon] = []
-        for c in parsed:
-            polys.extend(c.polygons)
+        polys = _mask_to_polygons(m)
         if not polys:
             continue
-        # Union same-color islands for stability, keep MultiPolygon components
-        merged = unary_union(polys)
-        out: list[Polygon] = []
-        if merged.geom_type == "Polygon":
-            out = [merged]  # type: ignore[list-item]
-        elif merged.geom_type == "MultiPolygon":
-            out = [g for g in merged.geoms if g.area > 1e-4]
-        if out:
-            colors.append(ColorPath(hex=hx, polygons=out, source="vtracer"))
-        # Collect path elements for combined SVG diagnostic
-        try:
-            root = ET.fromstring(svg)
-            for el in root.iter():
-                if el.tag.endswith("path"):
-                    d = el.attrib.get("d")
-                    if d:
-                        svg_parts.append(f'<path d="{d}" fill="{hx}"/>')
-        except ET.ParseError:
-            pass
+        colors.append(ColorPath(hex=hx, polygons=polys, source="mask"))
+        # Diagnostic SVG from polygons (not VTracer sampling — no wedge slits)
+        for poly in polys:
+            def ring_to_d(ring) -> str:
+                pts = list(ring.coords)
+                if len(pts) < 2:
+                    return ""
+                d = f"M{pts[0][0]:.2f},{pts[0][1]:.2f}"
+                for x, y in pts[1:]:
+                    d += f" L{x:.2f},{y:.2f}"
+                return d + " Z"
+            d = ring_to_d(poly.exterior)
+            for hole in poly.interiors:
+                d += " " + ring_to_d(hole)
+            svg_parts.append(f'<path d="{d}" fill="{hx}" fill-rule="evenodd"/>')
     svg_parts.append("</svg>")
     colors.sort(key=lambda c: sum(p.area for p in c.polygons), reverse=True)
     return colors, "\n".join(svg_parts)
