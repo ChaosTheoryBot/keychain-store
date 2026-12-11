@@ -39,7 +39,7 @@ We reuse the **conversion ideas**, not the product shape:
 | --- | --- |
 | Upload / prep image | In-house AI creates or restyles the image first |
 | Keep background / remove | Automatic on approve (safe default: remove) |
-| Color count / swatches | **Hard AMS limit: 4 total filaments** (base + border + artwork + text); customer remaps within that budget |
+| Color count / swatches | **Owner inventory of 8** (black/white/navy/blue/red/yellow/purple/gray); **max 4 distinct** per keychain (base + border + artwork + text); AI snaps to nearest stocked hex |
 | Stroke / outline | Automatic silhouette border (fixed safe default) |
 | Thickness / layers | Automatic P1S defaults (not a modeling panel) |
 | Hole size / place | Default diameter; customer picks ring **position** |
@@ -90,11 +90,26 @@ Treat **4 as the TOTAL number of filament colors** on any keychain — including
 - Manufacturing validation + 3MF extruder assignment  
 - Text forced onto an existing palette slot (never a 5th color)  
 
-## Owner decisions still needed
+## Owner decisions applied (2026-12-11)
 
-- Default size (40 mm vs gift sizes) and whether size changes price  
-- Default thickness (2 mm MakerLab-like vs 3 mm durability)  
-- Physical ring hardware → lock default hole diameter  
-- Whether using all 4 colors / larger size should change complexity surcharge  
-- First P1S scrap print to confirm hole + AMS flush for silhouette 3MF  
+| Decision | Value |
+| --- | --- |
+| Max size | **60×60 mm** |
+| Thickness | **4 mm** (fixed) |
+| Ring hole | **5 mm** diameter with **≥3 mm** wall |
+| Multicolor surcharge | **None** (≤4 AMS included in base) |
+| Base price | **$14.99** (1499¢) — seeded in `pricing_tiers` / `products.base_price_cents` |
+| Filament inventory | **8 colors** — Black, White, Navy, Blue, Red, Yellow, Purple, Gray (single config list) |
+| Colors per keychain | **≤4 distinct** from that inventory (AMS total incl. base/border/artwork/text) |
+
+Volume pack tiers remain quantity discounts relative to the single-unit base.
+
+## Still open / manual owner follow-up
+
+- **Live Supabase:** run migrations `20261211160000_owner_print_pricing.sql` and `20261211170000_owner_filament_inventory.sql` (or re-seed) if already provisioned  
+- **Stripe:** Checkout uses price_data from our quote (no fixed Stripe Price ID required); no Stripe Catalog change unless the owner created one manually  
+- First real **P1S scrap print** to confirm 5 mm hole + 3 mm wall + AMS flush for silhouette 3MF  
+- Whether volume-tier amounts (2–4 / 5–9 / …) should be retuned further  
+- Confirm physical spool brand/hex matches the preview hexes in `web/src/config/filament-inventory.ts` (and manufacturing mirror) when adding stock  
+
 

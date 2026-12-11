@@ -102,7 +102,7 @@ export function KeychainMesh({
   }, [shape, t, w, h]);
 
   const baseColor = colors[0]?.hex ?? "#F5F5F0";
-  const accent = colors[1]?.hex ?? colors[0]?.hex ?? "#0F766E";
+  const accent = colors[1]?.hex ?? colors[0]?.hex ?? "#1A1A1A";
   const textColor = colors[2]?.hex ?? "#1A1A1A";
 
   const artGeometry = useMemo(() => {

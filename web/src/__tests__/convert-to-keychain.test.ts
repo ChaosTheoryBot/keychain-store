@@ -20,13 +20,14 @@ function paintSubject(w: number, h: number): Uint8Array {
         continue;
       }
       const band = Math.floor((x / w) * 6);
+      // Colors near owner inventory (red/blue/yellow/purple/navy/gray).
       const palette = [
-        [185, 28, 28],
-        [29, 78, 216],
-        [21, 128, 61],
-        [202, 138, 4],
+        [220, 38, 38],
+        [37, 99, 235],
+        [234, 179, 8],
         [124, 58, 237],
-        [15, 118, 110],
+        [27, 42, 74],
+        [107, 114, 128],
       ];
       const c = palette[band % palette.length]!;
       rgba[i] = c[0]!;
@@ -54,6 +55,13 @@ describe("automatic image-to-keychain conversion", () => {
     expect(result.print.shape).toBe("silhouette");
     expect(result.snapshot.maxColors).toBe(AMS_MAX_FILAMENT_COLORS);
     expect(result.png.byteLength).toBeGreaterThan(0);
+    // Every mapped color must be an owner inventory filament.
+    for (const c of result.colors) {
+      expect(c.filamentId).toBeTruthy();
+      expect(DEFAULT_FILAMENT_INVENTORY.some((f) => f.id === c.filamentId)).toBe(
+        true,
+      );
+    }
   });
 
   it("honors keep-background when removeBackground is false", () => {
@@ -74,13 +82,13 @@ describe("automatic image-to-keychain conversion", () => {
         productId: DEFAULT_PRODUCT_ID,
         font: "Outfit",
         palette: [
-          { hex: "#111111" },
-          { hex: "#222222" },
-          { hex: "#333333" },
-          { hex: "#444444" },
-          { hex: "#555555" },
+          { hex: "#1A1A1A", filamentName: "Black" },
+          { hex: "#F5F5F0", filamentName: "White" },
+          { hex: "#1B2A4A", filamentName: "Navy" },
+          { hex: "#2563EB", filamentName: "Blue" },
+          { hex: "#DC2626", filamentName: "Red" },
         ],
-        size: { widthMm: 40, heightMm: 40, thicknessMm: 3 },
+        size: { widthMm: 40, heightMm: 40, thicknessMm: 4 },
         shape: "silhouette",
         holePlacement: "top_center",
         quantity: 1,

@@ -30,7 +30,7 @@ type Props = {
 };
 
 export function KeychainPreview({
-  colors = [{ hex: "#F5F5F0" }, { hex: "#0F766E" }],
+  colors = [{ hex: "#F5F5F0" }, { hex: "#1A1A1A" }],
   widthMm = studioConfig.preview.defaultWidthMm,
   heightMm = studioConfig.preview.defaultHeightMm,
   thicknessMm = studioConfig.preview.defaultThicknessMm,

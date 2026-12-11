@@ -46,7 +46,7 @@ def test_payload_builder_from_checkout_snapshot():
             "shape": "rounded_rect",
             "size": {"widthMm": 40, "heightMm": 40, "thicknessMm": 3},
             "holePlacement": "top",
-            "palette": [{"hex": "#F5F5F0", "filamentName": "Matte White"}],
+            "palette": [{"hex": "#F5F5F0", "filamentName": "White"}],
             "text": "Hi",
             "nfc": {"enabled": True, "mountType": "surface"},
             "notes": "test",

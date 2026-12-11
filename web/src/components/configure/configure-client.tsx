@@ -177,7 +177,7 @@ export function ConfigureClient({
   const palette = useMemo(() => {
     const selected = swatches.slice(0, AMS_MAX_FILAMENT_COLORS);
     if (selected.length === 0) {
-      return [{ hex: "#F5F5F0", filamentId: null, filamentName: "Default" }];
+      return [{ hex: "#F5F5F0", filamentId: "fil-white", filamentName: "White" }];
     }
     return selected.map((s) => ({
       hex: s.hex,
@@ -407,7 +407,10 @@ export function ConfigureClient({
           />
           <span className="text-xs text-soft-gray">
             Thickness {thicknessMm} mm · border {PRINT_DEFAULTS.borderMm} mm ·
-            hole {PRINT_DEFAULTS.holeDiameterMm} mm (automatic safe defaults)
+            hole {PRINT_DEFAULTS.holeDiameterMm} mm with ≥
+            {PRINT_DEFAULTS.holeWallMm} mm wall · max 60×60 mm · from $
+            {(PRINT_DEFAULTS.basePriceCents / 100).toFixed(2)} (no multicolor
+            surcharge)
           </span>
         </label>
 

@@ -103,12 +103,15 @@ set
     'default_shape', 'rounded_rect',
     'default_font', 'Outfit',
     'default_hole_placement', 'top_center',
-    'default_size_mm', jsonb_build_object('width', 40, 'height', 40, 'thickness', 3)
+    'default_size_mm', jsonb_build_object('width', 40, 'height', 40, 'thickness', 4),
+    'hole_diameter_mm', 5,
+    'hole_wall_mm', 3
   ),
   constraints = constraints || jsonb_build_object(
-    'allowed_shapes', jsonb_build_array('rounded_rect', 'circle', 'tag'),
+    'allowed_shapes', jsonb_build_array('silhouette', 'rounded_rect', 'circle', 'tag'),
     'allowed_fonts', jsonb_build_array('Outfit', 'DM Sans', 'Georgia'),
     'allowed_hole_placements', jsonb_build_object(
+      'silhouette', jsonb_build_array('top_center', 'top_left', 'top_right'),
       'rounded_rect', jsonb_build_array('top_center', 'top_left', 'top_right'),
       'circle', jsonb_build_array('top_center'),
       'tag', jsonb_build_array('top_center', 'top_left')
@@ -119,13 +122,10 @@ set
     'nfc_mount_types', jsonb_build_array('surface', 'recessed'),
     'max_text_length', 48,
     'max_notes_length', 500,
-    'complexity_color_threshold', 3
+    'complexity_color_threshold', 999
   )
 where product_id = '11111111-1111-1111-1111-111111111111'
   and is_default = true;
 
--- Seed complexity surcharge on tiers (admin-editable thereafter)
-update public.pricing_tiers
-set complexity_surcharge_cents = 200
-where product_id = '11111111-1111-1111-1111-111111111111'
-  and complexity_surcharge_cents = 0;
+-- Multicolor (≤4 AMS) carries NO surcharge. Keep column for admin flexibility;
+-- default stays 0 (owner decision 2026-12-11). Do not seed a color-count fee.

@@ -52,13 +52,11 @@ export const studioConfig = {
     signedUrlSeconds: 60 * 30,
   },
   preview: {
-    /** Physical size estimate bounds (mm) — owner-locked product geometry. */
-    defaultWidthMm: 60,
-    defaultHeightMm: 60,
+    /** Physical size estimate bounds (mm) for the lightweight 3D preview. */
+    defaultWidthMm: 40,
+    defaultHeightMm: 40,
     defaultThicknessMm: 4,
     holeDiameterMm: 5,
-    /** Ring boss wall around hole (mm); boss OD ≥ hole + 2×wall = 11 mm. */
-    ringWallMm: 3,
     minWidthMm: 25,
     maxWidthMm: 60,
   },

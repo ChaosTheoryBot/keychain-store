@@ -1,9 +1,6 @@
 import { encodePng } from "@/lib/uploads/decode";
 import { quantizeRgba } from "@/lib/image-pipeline/quantize";
-import {
-  applyFilamentMapping,
-  mapPaletteToFilaments,
-} from "@/lib/image-pipeline/filament-map";
+import { quantizeToInventory } from "@/lib/image-pipeline/quantize-to-inventory";
 import { luminance } from "@/lib/image-pipeline/color";
 import type {
   FilamentColor,
@@ -61,37 +58,41 @@ export function prepareManufacturableArtwork(
     });
   }
 
-  const quantized = quantizeRgba(cleaned, input.width, input.height, maxColors);
-
-  if (quantized.uniqueBefore > maxColors) {
-    warnings.push({
-      code: "too_many_colors",
-      message: `Image had ~${quantized.uniqueBefore} color clusters; reduced to ${maxColors} for AMS manufacturability.`,
-      detail: { count: quantized.uniqueBefore, max: maxColors },
-    });
-  }
-
   const inventory = input.inventory ?? [];
-  let colors = quantized.palette.map((p) => ({
-    hex: p.hex,
-    filamentId: null as string | null,
-    filamentName: null as string | null,
-    pixelCount: p.count,
-  }));
-  let finalRgba = quantized.rgba;
+  let colors: ManufacturableArtwork["colors"];
+  let finalRgba: Uint8Array;
+  let uniqueBefore = 0;
 
   if (inventory.length > 0) {
-    colors = mapPaletteToFilaments(quantized.palette, inventory);
-    finalRgba = applyFilamentMapping(quantized.rgba, quantized.palette, colors);
-    for (const c of colors) {
-      if (!c.filamentId) {
-        warnings.push({
-          code: "unmapped_color",
-          message: `No close filament match for ${c.hex}. Owner may need to add stock or remapped colors.`,
-          detail: { hex: c.hex },
-        });
-      }
-    }
+    // Snap every opaque pixel to nearest owner stock, then keep ≤ maxColors.
+    const snapped = quantizeToInventory(
+      cleaned,
+      input.width,
+      input.height,
+      inventory,
+      maxColors,
+    );
+    colors = snapped.colors;
+    finalRgba = snapped.rgba;
+    uniqueBefore = snapped.uniqueBefore;
+  } else {
+    const quantized = quantizeRgba(cleaned, input.width, input.height, maxColors);
+    uniqueBefore = quantized.uniqueBefore;
+    colors = quantized.palette.map((p) => ({
+      hex: p.hex,
+      filamentId: null as string | null,
+      filamentName: null as string | null,
+      pixelCount: p.count,
+    }));
+    finalRgba = quantized.rgba;
+  }
+
+  if (uniqueBefore > maxColors) {
+    warnings.push({
+      code: "too_many_colors",
+      message: `Image had ~${uniqueBefore} color clusters; reduced to ${maxColors} owner filaments for AMS manufacturability.`,
+      detail: { count: uniqueBefore, max: maxColors },
+    });
   }
 
   if (colors.length >= 2) {

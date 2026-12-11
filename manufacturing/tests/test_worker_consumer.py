@@ -232,12 +232,13 @@ def test_local_process_writes_report(tmp_path: Path):
 
     job = {
         "job_id": "local-1",
-        "dimensions": {"width_mm": 30, "height_mm": 30, "thickness_mm": 3},
+        "dimensions": {"width_mm": 40, "height_mm": 40, "thickness_mm": 4},
         "shape": "circle",
-        "hole": {"x_mm": 0, "y_mm": 10, "diameter_mm": 4},
+        "hole": {"x_mm": 0, "y_mm": 10, "diameter_mm": 5},
         "max_colors": 1,
         "base_color_hex": "#FFFFFF",
         "nozzle_mm": 0.4,
+        "tolerances": {"min_wall_mm": 3.0, "min_hole_diameter_mm": 5.0},
     }
     path = tmp_path / "job.json"
     path.write_text(json.dumps(job), encoding="utf-8")

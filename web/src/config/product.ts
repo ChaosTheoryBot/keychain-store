@@ -42,7 +42,7 @@ export const FALLBACK_CONSTRAINTS = {
   max_width_mm: 60,
   min_height_mm: 25,
   max_height_mm: 60,
-  /** Owner-locked thickness 4 mm (range kept for legacy DB rows). */
+  /** Owner decision: fixed 4 mm thickness (range kept for legacy DB rows). */
   min_thickness_mm: 2,
   max_thickness_mm: 6,
   default_thickness_mm: 4,
@@ -60,7 +60,7 @@ export const FALLBACK_CONSTRAINTS = {
   max_notes_length: 500,
   /**
    * Multicolor (≤4 AMS) carries NO surcharge. Threshold kept high so palette
-   * length never flips the legacy complexity flag.
+   * length never flips the legacy complexity flag; color-count pricing removed.
    */
   complexity_color_threshold: 999,
   allowed_shapes: ["silhouette", "rounded_rect", "circle", "tag"] as const,

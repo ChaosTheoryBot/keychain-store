@@ -740,7 +740,7 @@ create policy production_files_storage_owner on storage.objects
   );
 
 -- ---------------------------------------------------------------------------
--- Seed: product, pricing tiers, sample filaments (Overture Matte PLA palette)
+-- Seed: product, pricing tiers, owner filament inventory (8 colors)
 -- ---------------------------------------------------------------------------
 
 insert into public.products (id, slug, name, description, product_type, base_price_cents, metadata)
@@ -750,11 +750,15 @@ values (
   'Custom Keychain',
   'Personalized multicolor 3D-printed keychain. Up to 4 AMS filament colors.',
   'keychain',
-  1500,
+  1499,
   jsonb_build_object(
     'max_colors', 4,
     'nozzles_mm', jsonb_build_array(0.2, 0.4),
-    'attachment', 'keyring_hole'
+    'attachment', 'keyring_hole',
+    'thickness_mm', 4,
+    'hole_diameter_mm', 5,
+    'hole_wall_mm', 3,
+    'multicolor_surcharge', false
   )
 );
 
@@ -765,32 +769,39 @@ values (
   jsonb_build_object(
     'width_mm', 40,
     'height_mm', 40,
-    'thickness_mm', 3,
-    'hole_diameter_mm', 4
+    'thickness_mm', 4,
+    'hole_diameter_mm', 5,
+    'hole_wall_mm', 3,
+    'border_mm', 3
   ),
   jsonb_build_object(
     'min_width_mm', 25,
     'max_width_mm', 60,
-    'min_thickness_mm', 2,
-    'max_thickness_mm', 6,
-    'max_colors', 4
+    'min_height_mm', 25,
+    'max_height_mm', 60,
+    'min_thickness_mm', 4,
+    'max_thickness_mm', 4,
+    'max_colors', 4,
+    'complexity_color_threshold', 999
   ),
   true
 );
 
 insert into public.pricing_tiers (product_id, name, min_qty, max_qty, unit_price_cents, nfc_surcharge_cents, sort_order)
 values
-  ('11111111-1111-1111-1111-111111111111', 'Single', 1, 1, 1500, 500, 1),
-  ('11111111-1111-1111-1111-111111111111', 'Small pack', 2, 4, 1400, 500, 2),
-  ('11111111-1111-1111-1111-111111111111', 'Medium pack', 5, 9, 1300, 450, 3),
-  ('11111111-1111-1111-1111-111111111111', 'Large pack', 10, 24, 1200, 400, 4),
-  ('11111111-1111-1111-1111-111111111111', 'Bulk', 25, null, 1100, 350, 5);
+  ('11111111-1111-1111-1111-111111111111', 'Single', 1, 1, 1499, 500, 1),
+  ('11111111-1111-1111-1111-111111111111', 'Small pack', 2, 4, 1399, 500, 2),
+  ('11111111-1111-1111-1111-111111111111', 'Medium pack', 5, 9, 1299, 450, 3),
+  ('11111111-1111-1111-1111-111111111111', 'Large pack', 10, 24, 1199, 400, 4),
+  ('11111111-1111-1111-1111-111111111111', 'Bulk', 25, null, 1099, 350, 5);
 
 insert into public.filament_inventory (brand, material, color_name, color_hex, stock_grams, estimated_cost_per_kg_cents, is_available)
 values
-  ('Overture', 'Matte PLA', 'Matte White', '#F5F5F0', 1000, 2200, true),
-  ('Overture', 'Matte PLA', 'Matte Black', '#1A1A1A', 1000, 2200, true),
-  ('Overture', 'Matte PLA', 'Matte Red', '#B91C1C', 800, 2200, true),
-  ('Overture', 'Matte PLA', 'Matte Blue', '#1D4ED8', 800, 2200, true),
-  ('Overture', 'Matte PLA', 'Matte Green', '#15803D', 600, 2200, true),
-  ('Overture', 'Matte PLA', 'Matte Yellow', '#CA8A04', 600, 2200, true);
+  ('Owner', 'PLA', 'Black', '#1A1A1A', 1000, 2200, true),
+  ('Owner', 'PLA', 'White', '#F5F5F0', 1000, 2200, true),
+  ('Owner', 'PLA', 'Navy', '#1B2A4A', 800, 2200, true),
+  ('Owner', 'PLA', 'Blue', '#2563EB', 800, 2200, true),
+  ('Owner', 'PLA', 'Red', '#DC2626', 800, 2200, true),
+  ('Owner', 'PLA', 'Yellow', '#EAB308', 800, 2200, true),
+  ('Owner', 'PLA', 'Purple', '#7C3AED', 800, 2200, true),
+  ('Owner', 'PLA', 'Gray', '#6B7280', 800, 2200, true);

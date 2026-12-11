@@ -29,7 +29,7 @@ def test_jobconfig_clamps_max_colors_above_four():
         {
             "job_id": "clamp-colors",
             "max_colors": 16,
-            "dimensions": {"width_mm": 40, "height_mm": 40, "thickness_mm": 3},
+            "dimensions": {"width_mm": 40, "height_mm": 40, "thickness_mm": 4},
             "colors": [
                 {"hex": "#F5F5F0", "extruder": 1},
                 {"hex": "#1A1A1A", "extruder": 2},
@@ -50,10 +50,10 @@ def test_payload_palette_capped_at_four_and_text_reuses_palette():
         artwork_path="/tmp/art.png",
         configuration={
             "shape": "silhouette",
-            "size": {"widthMm": 40, "heightMm": 40, "thicknessMm": 3},
+            "size": {"widthMm": 40, "heightMm": 40, "thicknessMm": 4},
             "holePlacement": "top_left",
-            "holeDiameterMm": 4,
-            "borderMm": 1.6,
+            "holeDiameterMm": 5,
+            "borderMm": 3,
             "palette": [
                 {"hex": "#F5F5F0", "filamentName": "White"},
                 {"hex": "#1A1A1A", "filamentName": "Black"},
@@ -69,7 +69,9 @@ def test_payload_palette_capped_at_four_and_text_reuses_palette():
     assert len(job["colors"]) == 4
     assert job["text"]["color_hex"] in {c["hex"] for c in job["colors"]}
     assert job["ring_x_bias"] < 0
-    assert job["hole"]["diameter_mm"] == 4.0
+    assert job["hole"]["diameter_mm"] == 5.0
+    assert job["dimensions"]["thickness_mm"] == 4.0
+    assert job["tolerances"]["min_wall_mm"] == 3.0
 
 
 def test_export_unique_colors_at_most_four(tmp_path: Path, simple_logo: Path):
@@ -81,10 +83,11 @@ def test_export_unique_colors_at_most_four(tmp_path: Path, simple_logo: Path):
             "job_id": "ams4-export",
             "artwork_path": str(simple_logo),
             "shape": "silhouette",
-            "dimensions": {"width_mm": 40, "height_mm": 40, "thickness_mm": 3},
+            "dimensions": {"width_mm": 40, "height_mm": 40, "thickness_mm": 4},
             "max_colors": 4,
-            "silhouette_border_mm": 1.6,
-            "hole": {"diameter_mm": 4.0, "auto": True},
+            "silhouette_border_mm": 3.0,
+            "hole": {"diameter_mm": 5.0, "auto": True},
+            "tolerances": {"min_wall_mm": 3.0, "min_hole_diameter_mm": 5.0},
             "text": {
                 "content": "MAX",
                 "font_size_mm": 4.0,

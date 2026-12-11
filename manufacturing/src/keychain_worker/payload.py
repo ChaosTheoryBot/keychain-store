@@ -78,10 +78,11 @@ def build_job_dict(
     thickness = float(size.get("thicknessMm") or size.get("thickness_mm") or 4)
     shape = shape_to_engine(str(cfg.get("shape") or "silhouette"))
     hole_placement = str(cfg.get("holePlacement") or cfg.get("hole_placement") or "top_center")
+    # Owner decision: 5 mm hole with ≥3 mm wall (enforced via tolerances.min_wall_mm).
     hole_diameter = float(
-        cfg.get("holeDiameterMm") or cfg.get("hole_diameter_mm") or 4.0
+        cfg.get("holeDiameterMm") or cfg.get("hole_diameter_mm") or 5.0
     )
-    hole_diameter = min(6.0, max(3.0, hole_diameter))
+    hole_diameter = 5.0
     hole = hole_from_placement(
         hole_placement,
         width,
@@ -136,8 +137,9 @@ def build_job_dict(
         }
 
     base_hex = colors[0]["hex"] if colors else "#FFFFFF"
-    border = float(cfg.get("borderMm") or cfg.get("border_mm") or 1.6)
-    border = min(3.0, max(0.8, border))
+    # Border ≥ 3 mm so the ring keeps owner-required wall around a 5 mm hole.
+    border = float(cfg.get("borderMm") or cfg.get("border_mm") or 3.0)
+    border = max(3.0, border)
     art_h = float(cfg.get("artworkHeightMm") or cfg.get("artwork_height_mm") or 0.8)
     art_h = min(1.6, max(0.4, art_h))
     max_colors = min(
@@ -150,9 +152,9 @@ def build_job_dict(
         "order_id": order_id,
         "artwork_path": artwork_path,
         "dimensions": {
-            "width_mm": width,
-            "height_mm": height,
-            "thickness_mm": thickness,
+            "width_mm": min(60.0, width),
+            "height_mm": min(60.0, height),
+            "thickness_mm": 4.0,
         },
         "shape": shape,
         "corner_radius_mm": 4.0,
@@ -166,6 +168,10 @@ def build_job_dict(
         "text": text_spec,
         "auto_fit_text": True,
         "silhouette_border_mm": border,
+        "tolerances": {
+            "min_wall_mm": 3.0,
+            "min_hole_diameter_mm": 5.0,
+        },
         "nozzle_mm": float(cfg.get("nozzleMm") or cfg.get("nozzle_mm") or 0.4),
         "base_color_hex": base_hex,
         "notes": str(cfg.get("notes") or ""),

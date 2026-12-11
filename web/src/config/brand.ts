@@ -55,8 +55,12 @@ export const brand = {
     bulkOrdering: true,
   },
   pricing: {
-    /** Display starting price; authoritative tiers live in DB `pricing_tiers`. */
-    startingFromUsd: 15,
+    /**
+     * Display starting price ($14.99). Authoritative amounts live in DB
+     * `pricing_tiers.unit_price_cents` (seeded 1499 for Single).
+     */
+    startingFromUsd: 14.99,
+    startingFromCents: 1499,
     currency: "USD",
   },
 } as const;

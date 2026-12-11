@@ -10,29 +10,47 @@
 export const AMS_MAX_FILAMENT_COLORS = 4 as const;
 
 export const PRINT_DEFAULTS = {
-  widthMm: 40,
-  heightMm: 40,
-  /** Total body thickness — slightly thicker than MakerLab’s popular 2 mm for pocket durability. */
-  thicknessMm: 3,
+  /** Default footprint; max is 60×60 mm (owner). */
+  widthMm: 60,
+  heightMm: 60,
+  /** Owner decision: 4 mm total body thickness. */
+  thicknessMm: 4,
   /** Raised artwork / color-layer height on top of the body. */
   artworkHeightMm: 0.8,
-  /** Outward silhouette border (outline wall) around the subject. */
-  borderMm: 1.6,
-  /** Keyring hole diameter — fits common 4 mm jump-ring hardware. */
-  holeDiameterMm: 4,
+  /**
+   * Outward silhouette border. Must be ≥ hole wall clearance (3 mm) so the
+   * ring keeps enough material around a 5 mm hole.
+   */
+  borderMm: 3,
+  /** Owner decision: 5 mm keyring hole. */
+  holeDiameterMm: 5,
+  /** Minimum solid material around the ring hole (owner: ≥3 mm). */
+  holeWallMm: 3,
   /** Same as AMS_MAX_FILAMENT_COLORS — total slots, not artwork-only. */
   maxColors: AMS_MAX_FILAMENT_COLORS,
   removeBackground: true,
+  /** Owner decision: $14.99 base (1499¢). Authoritative value is DB pricing_tiers. */
+  basePriceCents: 1499,
 } as const;
 
+/** Max printable footprint (owner decision). */
+export const PRINT_MAX_SIZE_MM = 60 as const;
+
 export const PRINT_LIMITS = {
-  minHoleDiameterMm: 3,
-  maxHoleDiameterMm: 6,
-  minBorderMm: 0.8,
+  minWidthMm: 25,
+  maxWidthMm: PRINT_MAX_SIZE_MM,
+  minHeightMm: 25,
+  maxHeightMm: PRINT_MAX_SIZE_MM,
+  minThicknessMm: 4,
+  maxThicknessMm: 4,
+  minHoleDiameterMm: 5,
+  maxHoleDiameterMm: 5,
+  minHoleWallMm: 3,
+  minBorderMm: 3,
   maxBorderMm: 3,
   minArtworkHeightMm: 0.4,
   maxArtworkHeightMm: 1.6,
-  /** Keep artwork height below ~half of min thickness so the body stays solid. */
+  /** Keep artwork height below ~half of thickness so the body stays solid. */
   maxArtworkHeightFractionOfThickness: 0.45,
 } as const;
 

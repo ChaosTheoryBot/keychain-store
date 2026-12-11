@@ -38,6 +38,13 @@ export function ColorSwatchEditor({
   function setSlot(index: number, filamentId: string) {
     const filament = filaments.find((f) => f.id === filamentId);
     if (!filament) return;
+    // Distinct filaments only — AMS slots must not repeat the same spool.
+    const taken = new Set(
+      slots
+        .map((c, i) => (i === index ? null : c.filamentId))
+        .filter(Boolean),
+    );
+    if (taken.has(filament.id)) return;
     const next = slots.map((c, i) =>
       i === index
         ? {
@@ -104,11 +111,16 @@ export function ColorSwatchEditor({
                 <option value="" disabled>
                   Choose filament
                 </option>
-                {filaments.map((f) => (
-                  <option key={f.id} value={f.id}>
-                    {f.color_name}
-                  </option>
-                ))}
+                {filaments.map((f) => {
+                  const usedElsewhere = slots.some(
+                    (s, j) => j !== i && s.filamentId === f.id,
+                  );
+                  return (
+                    <option key={f.id} value={f.id} disabled={usedElsewhere}>
+                      {f.color_name}
+                    </option>
+                  );
+                })}
               </select>
             </label>
             {slots.length > 1 ? (

@@ -54,9 +54,9 @@ KEYCHAIN_RING_WALL_MM = 3.0  # material around hole → boss OD ≥ 11 mm
 
 @dataclass
 class Dimensions:
-    width_mm: float = KEYCHAIN_MAX_BOUND_MM
-    height_mm: float = KEYCHAIN_MAX_BOUND_MM
-    thickness_mm: float = KEYCHAIN_DEFAULT_THICKNESS_MM
+    width_mm: float = 40.0
+    height_mm: float = 40.0
+    thickness_mm: float = 4.0
 
     def validate(self) -> list[str]:
         errors: list[str] = []
@@ -80,8 +80,8 @@ class Dimensions:
 @dataclass
 class HoleSpec:
     x_mm: float = 0.0
-    y_mm: float = 22.0
-    diameter_mm: float = KEYCHAIN_HOLE_DIAMETER_MM
+    y_mm: float = 15.0
+    diameter_mm: float = 5.0  # Owner decision: 5 mm ring hole
     # When True, silhouette engine places a ring boss (ignored for plaque shapes).
     auto: bool = False
 
@@ -137,9 +137,9 @@ class FilamentColor:
 @dataclass
 class Tolerances:
     min_feature_mm: float = 0.8
-    # Ring-boss wall: ≥3 mm material around the 5 mm hole (boss OD ≥ 11 mm)
-    min_wall_mm: float = KEYCHAIN_RING_WALL_MM
-    min_hole_diameter_mm: float = 2.5
+    # Owner decision: ≥3 mm solid material around the ring hole.
+    min_wall_mm: float = 3.0
+    min_hole_diameter_mm: float = 5.0
     max_overlap_mm: float = 0.05
     small_artifact_px: int = 12
     dimension_tolerance_mm: float = 0.5
@@ -181,8 +181,8 @@ class JobConfig:
     base_color_hex: str = "#FFFFFF"
     order_id: str | None = None
     notes: str = ""
-    # Outward border around subject silhouette (mm). Artwork sits inside.
-    silhouette_border_mm: float = 1.6
+    # Outward border around subject silhouette (mm). ≥ hole wall clearance.
+    silhouette_border_mm: float = 3.0
     # When True, fit/scale customer text inside the silhouette automatically.
     auto_fit_text: bool = True
     # Horizontal bias for auto ring boss (-1 left … +1 right).
