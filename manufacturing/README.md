@@ -60,9 +60,33 @@ ruff check src tests
 pytest -q
 ```
 
+## Phase 5 durable worker
+
+```bash
+# Doctor (no secrets printed)
+python -m keychain_worker doctor
+
+# Local geometry only (no Supabase)
+./scripts/run-worker-local.sh local path/to/job.json -o /tmp/out
+
+# Poll queue (requires SUPABASE_URL + SUPABASE_SERVICE_ROLE_KEY)
+./scripts/run-worker.sh
+# or: python -m keychain_worker run --once
+```
+
+Docker / Fly:
+
+```bash
+docker build -t keychain-mfg-worker .
+# fly secrets set SUPABASE_URL=... SUPABASE_SERVICE_ROLE_KEY=...
+# fly deploy   # only with owner credentials
+```
+
+Install worker extras: `pip install -e ".[worker]"`.
+
 ## Hosting (cheap / practical)
 
-See `docs/architecture.md` and `docs/costs.md`. Preferred early option: **Fly.io** shared-cpu Machine (~$2–4/mo always-on). Railway Hobby is a fine alternative. Free tiers that sleep are a poor fit for queue latency.
+See `docs/architecture.md` and `docs/costs.md`. Preferred early option: **Fly.io** shared-cpu Machine (~$2–4/mo always-on) using `Dockerfile` + `fly.toml`. Railway Hobby is a fine alternative. Free tiers that sleep are a poor fit for queue latency.
 
 ## Secrets
 

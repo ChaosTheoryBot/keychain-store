@@ -1,0 +1,28 @@
+# Fly.io deploy template for the manufacturing worker (preferred cheap host).
+# Do NOT put secrets here. Set with: fly secrets set SUPABASE_URL=... SUPABASE_SERVICE_ROLE_KEY=...
+# Deploy only with owner credentials. min_machines_running=1 avoids free-tier sleep.
+
+app = "keychain-mfg-worker"
+primary_region = "iad"
+
+[build]
+  dockerfile = "Dockerfile"
+
+[env]
+  WORKER_POLL_INTERVAL_SECONDS = "5"
+  WORKER_WORK_DIR = "/tmp/keychain-mfg-work"
+
+[processes]
+  worker = "python -m keychain_worker run"
+
+[[vm]]
+  size = "shared-cpu-1x"
+  memory = "512mb"
+  cpus = 1
+
+[http_service]
+  # No public HTTP — queue consumer only. Disable auto-stop so jobs are not delayed.
+  auto_stop_machines = false
+  auto_start_machines = true
+  min_machines_running = 1
+  processes = ["worker"]

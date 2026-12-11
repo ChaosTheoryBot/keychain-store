@@ -58,5 +58,10 @@ Apply `supabase/migrations/20261207000000_phase4_ecommerce.sql` first.
 | 20 | Anon | `select` active `pricing_tiers` / `pricing_discounts` | Allowed |
 | 21 | Customer A | `update` order status to `paid` | **Denied** (owner / service role) |
 | 22 | Service role (webhook) | Mark paid + insert `manufacturing_jobs` | Allowed |
+| 23 | Customer A | `select` other users' `customer_messages` | **Denied** |
+| 24 | Owner | Admin APIs + dashboard reads (orders/jobs/files) | Allowed |
+| 25 | Customer A | `POST /api/admin/*` | **Denied** (403 via server authz) |
+| 26 | Service role (worker) | `claim_manufacturing_job` / complete / requeue | Allowed |
+| 27 | Authenticated non-service | `claim_manufacturing_job` | **Denied** (no grant) |
 
 Authz unit tests: `web/src/__tests__/order-status.test.ts` (`canAccessOrder`, isolation helpers).

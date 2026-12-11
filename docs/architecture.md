@@ -206,4 +206,45 @@ Configure UI → POST /api/checkout/session → Stripe hosted Checkout
 ### Shipping (prepare only)
 
 - Interfaces in `web/src/lib/shipping/` — `ShippingLabelProvider`
-- Default `UnconfiguredShippingProvider` throws until Phase 5 carrier wiring
+- Default `UnconfiguredShippingProvider` throws until carrier credentials exist
+- Phase 5 records shipping status / tracking manually on the admin order page
+
+---
+
+## 8. Phase 5 — Production automation
+
+### Durable job consumer
+
+Postgres remains the queue (`manufacturing_jobs` + `claim_manufacturing_job` /
+`complete_manufacturing_job` / `requeue_manufacturing_job` RPCs).
+
+```
+Stripe webhook → jobs status=queued
+       → Python worker (Fly.io preferred) claims FOR UPDATE SKIP LOCKED
+       → download private artwork → keychain_manufacturing.run_job
+       → upload STL/3MF/preview to private buckets
+       → status Needs Review | Validated | Ready for Manual Approval | Failed
+```
+
+- Package: `manufacturing/src/keychain_worker/`
+- Hosting: **Fly.io shared-cpu** (~$2–4/mo) with `Dockerfile`, `fly.toml`,
+  `scripts/run-worker.sh`, local `scripts/run-worker-local.sh`
+- Retries: exponential backoff via `available_at`; exhausted → visible `failed`
+- **Never** deletes a paid order; **never** sets `approved_for_printing` or
+  `print_ready=true` from the worker
+- Long geometry work **never** runs inside Next.js / Cloudflare HTTP requests
+
+### Owner admin dashboard
+
+- Routes under `/admin` (layout re-checks `profiles.role = owner` server-side)
+- Overview: orders by stage, pending designs, job statuses, printing queue,
+  failed jobs, print batches, NFC programming/testing, messages
+- Order detail: signed downloads (STL / 3MF / artwork), approve / print / QC /
+  ship buttons with enforced transitions + `audit_logs`
+- Filament inventory + pricing tier/discount editors
+- APIs under `/api/admin/*` use `requireAdminApi` (401/403)
+
+### Status honesty
+
+QC labels match spec §19. “Approved for Printing” is owner-only after review.
+NFC flags are tracking only — do not advertise NFC ready until physically tested.
