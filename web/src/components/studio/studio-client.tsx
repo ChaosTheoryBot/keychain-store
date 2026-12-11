@@ -60,10 +60,13 @@ type Props = {
   userEmail: string | null;
 };
 
+const PROMPT_PLACEHOLDER =
+  "Upload your company logo or describe what you want…";
+
 export function StudioClient({ signedIn, userEmail }: Props) {
-  const [prompt, setPrompt] = useState(
-    "Make a cartoon-style keychain of my golden retriever.",
-  );
+  // Empty by default — never prefill an example as the real value.
+  const [prompt, setPrompt] = useState("");
+  const [promptFocused, setPromptFocused] = useState(false);
   const [style, setStyle] = useState<StudioStyle>("Cartoon");
   const [maxColors, setMaxColors] = useState<number>(AMS_MAX_FILAMENT_COLORS);
   const [file, setFile] = useState<File | null>(null);
@@ -132,10 +135,17 @@ export function StudioClient({ signedIn, userEmail }: Props) {
       setError("Sign in required. Anonymous generation is disabled.");
       return;
     }
+    const trimmedPrompt = prompt.trim();
+    if (trimmedPrompt.length < 3) {
+      setError(
+        "Add a short prompt (at least 3 characters). The example hint is not submitted.",
+      );
+      return;
+    }
     setBusy(true);
     try {
       const form = new FormData();
-      form.set("prompt", prompt);
+      form.set("prompt", trimmedPrompt);
       form.set("style", style);
       form.set("maxColors", String(Math.min(AMS_MAX_FILAMENT_COLORS, maxColors)));
       if (regenerate && result?.designId) {
@@ -261,14 +271,17 @@ export function StudioClient({ signedIn, userEmail }: Props) {
           <textarea
             value={prompt}
             onChange={(e) => setPrompt(e.target.value)}
+            onFocus={() => setPromptFocused(true)}
+            onBlur={() => setPromptFocused(false)}
             rows={3}
             className="mt-2 w-full rounded-xl border border-border bg-background-elevated px-3 py-2.5 text-sm outline-none ring-accent focus:ring-2"
-            placeholder="Upload your company logo or describe what you want…"
+            placeholder={promptFocused ? "" : PROMPT_PLACEHOLDER}
           />
           <span className="mt-1 block text-xs text-soft-gray">
             With a logo upload, we restyle that mark faithfully. Prompts are
             wrapped for flat, bold, ≤{AMS_MAX_FILAMENT_COLORS}-color,
-            clean-silhouette art that converts well.
+            clean-silhouette art that converts well. The hint above is not a
+            real prompt — type your own before generating.
           </span>
         </label>
 
