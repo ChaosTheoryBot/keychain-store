@@ -13,7 +13,7 @@ from dataclasses import dataclass, field
 import cv2
 import numpy as np
 from shapely.affinity import scale, translate
-from shapely.geometry import LineString, MultiPolygon, Point, Polygon
+from shapely.geometry import LineString, MultiPolygon, Point, Polygon, box
 from shapely.ops import unary_union
 from shapely.validation import make_valid
 
@@ -341,6 +341,23 @@ def thicken_for_min_feature(poly: Polygon, min_feature_mm: float) -> Polygon:
     return closed if closed.geom_type == "Polygon" else poly
 
 
+def normalize_ring_side(side: str | None, x_bias: float = 0.0) -> str:
+    """Map UI / legacy placement strings to ``left`` | ``top`` | ``right``."""
+    key = (side or "").lower().replace(" ", "_").replace("-", "_")
+    if key in ("left", "left_side", "side_left", "top_left", "topleft"):
+        return "left"
+    if key in ("right", "right_side", "side_right", "top_right", "topright"):
+        return "right"
+    if key in ("top", "top_center", "topcenter", "center"):
+        return "top"
+    # No explicit side: legacy horizontal bias maps left/right
+    if x_bias <= -0.35:
+        return "left"
+    if x_bias >= 0.35:
+        return "right"
+    return "top"
+
+
 def place_ring_boss(
     body: Polygon,
     *,
@@ -348,15 +365,15 @@ def place_ring_boss(
     min_wall_mm: float,
     boss_extra_mm: float = 0.0,
     x_bias: float = 0.0,
+    side: str | None = None,
 ) -> tuple[Polygon, HoleSpec, Polygon]:
-    """Add a printable ring tab at the top of the outline and return hole spec.
+    """Add a printable ring tab and return hole spec.
 
-    Chooses the highest point on the exterior, places a circular boss centered
-    just outside/on the rim so the hole keeps ``min_wall_mm`` of material, then
-    unions the boss into the body.
+    Rebuilds attachment from scratch (union of body + circular boss). Previous
+    attachments must not be passed in — callers always start from clean body.
 
-    Boss outer diameter is at least ``hole_diameter_mm + 2 * min_wall_mm``
-    (e.g. 5 mm hole + 3 mm wall → ≥ 11 mm OD). ``x_bias`` (-1…+1) prefers left/right.
+    ``side`` is ``left`` | ``top`` | ``right`` (aliases accepted). Boss OD is at
+    least ``hole_diameter_mm + 2 * min_wall_mm`` (5 mm hole + 3 mm wall → ≥11 mm).
     """
     if body.is_empty or body.geom_type != "Polygon":
         raise SilhouetteError("cannot place ring boss on empty/non-polygon body")
@@ -367,6 +384,8 @@ def place_ring_boss(
     if min_wall_mm <= 0:
         raise SilhouetteError("ring boss wall must be positive")
 
+    ring_side = normalize_ring_side(side, x_bias)
+
     # Boss OD ≥ hole + 2×wall (11 mm for 5+3); small pad keeps erosion checks stable
     pad = max(0.2, boss_extra_mm)
     boss_r = hole_r + min_wall_mm + pad
@@ -376,46 +395,72 @@ def place_ring_boss(
         pt = Point(hx, hy)
         if not merged.contains(pt):
             return False
-        # Distance to exterior must leave ≥ min_wall outside the hole radius
         dist = merged.exterior.distance(pt)
         for interior in getattr(merged, "interiors", ()):
             dist = min(dist, LineString(interior.coords).distance(pt))
         return dist + 1e-3 >= needed
 
     coords = list(body.exterior.coords)
-    max_y = max(c[1] for c in coords)
-    min_y = min(c[1] for c in coords)
-    span = max(max_y - min_y, 1e-6)
-    top_band = max_y - 0.25 * span
-    candidates = [c for c in coords if c[1] >= top_band] or coords
-
-    cx_body = (body.bounds[0] + body.bounds[2]) / 2.0
-    half_w = max((body.bounds[2] - body.bounds[0]) / 2.0, 1e-6)
+    minx, miny, maxx, maxy = body.bounds
+    span_x = max(maxx - minx, 1e-6)
+    span_y = max(maxy - miny, 1e-6)
+    cx_body = (minx + maxx) / 2.0
+    cy_body = (miny + maxy) / 2.0
+    half_w = span_x / 2.0
     prefer_x = cx_body + max(-1.0, min(1.0, x_bias)) * half_w * 0.45
-    candidates.sort(key=lambda c: (abs(c[0] - prefer_x), -c[1]))
+
+    if ring_side == "left":
+        band = minx + 0.28 * span_x
+        candidates = [c for c in coords if c[0] <= band] or coords
+        candidates.sort(key=lambda c: (c[0], abs(c[1] - cy_body)))
+        outward = (-1.0, 0.0)
+        score_fn = lambda hx, hy: -hx - 0.08 * abs(hy - cy_body)
+    elif ring_side == "right":
+        band = maxx - 0.28 * span_x
+        candidates = [c for c in coords if c[0] >= band] or coords
+        candidates.sort(key=lambda c: (-c[0], abs(c[1] - cy_body)))
+        outward = (1.0, 0.0)
+        score_fn = lambda hx, hy: hx - 0.08 * abs(hy - cy_body)
+    else:
+        top_band = maxy - 0.25 * span_y
+        candidates = [c for c in coords if c[1] >= top_band] or coords
+        candidates.sort(key=lambda c: (abs(c[0] - prefer_x), -c[1]))
+        outward = (0.0, 1.0)
+        score_fn = lambda hx, hy: hy - 0.15 * abs(hx - prefer_x)
 
     best: tuple[Polygon, HoleSpec, Polygon, float] | None = None
     centroid = body.centroid
 
-    for px, py in candidates[:32]:
-        vx, vy = px - centroid.x, py - centroid.y
-        norm = (vx * vx + vy * vy) ** 0.5
-        if norm < 1e-6:
-            ux, uy = 0.0, 1.0
+    for px, py in candidates[:40]:
+        if ring_side == "top":
+            vx, vy = px - centroid.x, py - centroid.y
+            norm = (vx * vx + vy * vy) ** 0.5
+            if norm < 1e-6:
+                ux, uy = 0.0, 1.0
+            else:
+                ux, uy = vx / norm, vy / norm
         else:
-            ux, uy = vx / norm, vy / norm
-        # Sit boss mostly above the rim so the tab is clear
-        for out in (0.35, 0.55, 0.75, 0.95):
-            hx = px + ux * (boss_r * out * 0.5)
-            hy = py + uy * (boss_r * out)
-            hy = max(hy, max_y + min_wall_mm * 0.15)
+            ux, uy = outward
+
+        for out in (0.35, 0.55, 0.75, 0.95, 1.1):
+            hx = px + ux * (boss_r * out * (0.5 if ring_side == "top" else 0.85))
+            hy = py + uy * (boss_r * out * (1.0 if ring_side == "top" else 0.85))
+            if ring_side == "top":
+                hy = max(hy, maxy + min_wall_mm * 0.15)
+            elif ring_side == "left":
+                hx = min(hx, minx - min_wall_mm * 0.1)
+            else:
+                hx = max(hx, maxx + min_wall_mm * 0.1)
+
             boss = Point(hx, hy).buffer(boss_r, quad_segs=32)
-            merged = unary_union([body, boss])
+            # Soft blend: small capsule neck from rim toward boss center
+            neck = Point(px, py).buffer(boss_r * 0.72, quad_segs=24)
+            merged = unary_union([body, boss, neck])
             if merged.geom_type == "MultiPolygon":
                 merged = max(merged.geoms, key=lambda g: g.area)
             if not wall_ok(merged, hx, hy):
                 continue
-            score = hy - 0.15 * abs(hx - prefer_x)
+            score = score_fn(hx, hy)
             hole_spec = HoleSpec(
                 x_mm=float(hx), y_mm=float(hy), diameter_mm=hole_diameter_mm
             )
@@ -423,13 +468,19 @@ def place_ring_boss(
                 best = (merged, hole_spec, boss, score)
 
     if best is None:
-        # Fallback: explicit top-center circular tab
-        minx, _miny, maxx, maxy = body.bounds
-        hx = (minx + maxx) / 2.0
-        # Overlap body by ~40% of boss radius so union is solid
-        hy = maxy + boss_r * 0.55
+        # Deterministic fallback attachment on the requested side
+        if ring_side == "left":
+            hx, hy = minx - boss_r * 0.55, cy_body
+        elif ring_side == "right":
+            hx, hy = maxx + boss_r * 0.55, cy_body
+        else:
+            hx, hy = cx_body, maxy + boss_r * 0.55
         boss = Point(hx, hy).buffer(boss_r, quad_segs=32)
-        merged = unary_union([body, boss])
+        neck = Point(
+            minx if ring_side == "left" else maxx if ring_side == "right" else hx,
+            cy_body if ring_side != "top" else maxy,
+        ).buffer(boss_r * 0.72, quad_segs=24)
+        merged = unary_union([body, boss, neck])
         if merged.geom_type == "MultiPolygon":
             merged = max(merged.geoms, key=lambda g: g.area)
         if not wall_ok(merged, hx, hy):
@@ -561,6 +612,48 @@ def validate_silhouette_printability(
     return errors
 
 
+def attach_nameplate(
+    body: Polygon,
+    *,
+    plate_width_mm: float | None = None,
+    plate_height_mm: float = 9.0,
+    corner_radius_mm: float = 2.5,
+    gap_mm: float = 0.0,
+) -> tuple[Polygon, Polygon]:
+    """Append a rounded nameplate below ``body``, connected by a short neck.
+
+    Returns ``(merged_body, nameplate_poly)``. Caller should shrink/shift
+    artwork first so the combined bounds stay within the 60 mm envelope.
+    """
+    if body.is_empty:
+        raise SilhouetteError("cannot attach nameplate to empty body")
+    minx, miny, maxx, maxy = body.bounds
+    bw = maxx - minx
+    pw = plate_width_mm if plate_width_mm is not None else max(18.0, min(bw * 0.85, 36.0))
+    ph = plate_height_mm
+    cx = (minx + maxx) / 2.0
+    top = miny - gap_mm
+    # Nameplate sits below (lower Y)
+    plate = _rounded_rect_poly(cx, top - ph / 2.0, pw, ph, corner_radius_mm)
+    # Neck bridges body bottom to plate top
+    neck_w = min(pw * 0.45, bw * 0.35, 14.0)
+    neck = box(cx - neck_w / 2.0, top - ph * 0.35, cx + neck_w / 2.0, miny + 0.8)
+    merged = unary_union([body, plate, neck])
+    if merged.geom_type == "MultiPolygon":
+        merged = max(merged.geoms, key=lambda g: g.area)
+    return merged, plate
+
+
+def _rounded_rect_poly(
+    cx: float, cy: float, w: float, h: float, r: float
+) -> Polygon:
+    hw, hh = w / 2.0, h / 2.0
+    r = max(0.0, min(r, hw, hh))
+    if r <= 1e-6:
+        return box(cx - hw, cy - hh, cx + hw, cy + hh)
+    return box(cx - hw, cy - hh, cx + hw, cy + hh).buffer(0).buffer(r).buffer(-r)
+
+
 def build_silhouette_from_mask(
     mask: np.ndarray,
     *,
@@ -572,6 +665,8 @@ def build_silhouette_from_mask(
     auto_ring: bool = True,
     hole_override: HoleSpec | None = None,
     ring_x_bias: float = 0.0,
+    ring_side: str | None = None,
+    nameplate: bool = False,
 ) -> SilhouetteResult:
     """Full pipeline: mask → fitted subject → bordered body → ring boss.
 
@@ -580,10 +675,16 @@ def build_silhouette_from_mask(
     (owner-locked), so subject art is scaled smaller to leave room for the boss.
     """
     # Reserve room for ring boss (OD ≥ hole + 2×wall) so hole/wall stay absolute
-    boss_reserve = 0.0
+    ring_side_n = normalize_ring_side(ring_side, ring_x_bias)
+    boss_reserve_y = 0.0
+    boss_reserve_x = 0.0
+    nameplate_reserve = 9.5 if nameplate else 0.0
     if auto_ring and hole_override is None:
         boss_od = hole_diameter_mm + 2.0 * tolerances.min_wall_mm + 0.4
-        boss_reserve = boss_od * 0.65  # tab sticks mostly above the subject
+        if ring_side_n == "top":
+            boss_reserve_y = boss_od * 0.65
+        else:
+            boss_reserve_x = boss_od * 0.7
 
     subject0, warnings = extract_silhouette_polygon(
         mask,
@@ -595,28 +696,53 @@ def build_silhouette_from_mask(
     holes_preserved = len(subject0.interiors)
 
     ring_boss = None
+    nameplate_poly = None
     hole = HoleSpec(diameter_mm=hole_diameter_mm, auto=True)
     body = subject0
     subject = subject0
     shrink = 1.0
 
     for attempt in range(6):
-        fit_w = max(target_width_mm - 2 * border_mm, 8.0) * shrink
-        fit_h = max(target_height_mm - 2 * border_mm - boss_reserve, 8.0) * shrink
+        fit_w = max(target_width_mm - 2 * border_mm - boss_reserve_x, 8.0) * shrink
+        fit_h = (
+            max(
+                target_height_mm - 2 * border_mm - boss_reserve_y - nameplate_reserve,
+                8.0,
+            )
+            * shrink
+        )
         subject = fit_polygon_to_bounds(subject0, fit_w, fit_h)
         subject = _center_polygon(subject)
-        if boss_reserve > 0:
-            subject = translate(subject, yoff=-boss_reserve * 0.3)
+        if boss_reserve_y > 0:
+            subject = translate(subject, yoff=-boss_reserve_y * 0.3)
+        if boss_reserve_x > 0 and ring_side_n == "left":
+            subject = translate(subject, xoff=boss_reserve_x * 0.25)
+        elif boss_reserve_x > 0 and ring_side_n == "right":
+            subject = translate(subject, xoff=-boss_reserve_x * 0.25)
+        if nameplate_reserve > 0:
+            subject = translate(subject, yoff=nameplate_reserve * 0.35)
 
         body = apply_body_border(subject, border_mm)
         body = thicken_for_min_feature(body, tolerances.min_feature_mm)
 
+        if nameplate:
+            body, nameplate_poly = attach_nameplate(body)
+            # Keep subject (artwork frame) above the plate
+            subject = subject.intersection(body)
+            if subject.is_empty:
+                subject = apply_body_border(
+                    fit_polygon_to_bounds(subject0, fit_w * 0.9, fit_h * 0.85),
+                    0.0,
+                )
+
         if auto_ring and hole_override is None:
+            # Always rebuild ring from clean body (no leftover bosses)
             body, hole, ring_boss = place_ring_boss(
                 body,
                 hole_diameter_mm=hole_diameter_mm,
                 min_wall_mm=tolerances.min_wall_mm,
                 x_bias=ring_x_bias,
+                side=ring_side_n,
             )
         elif hole_override is not None:
             hole = hole_override
@@ -638,6 +764,8 @@ def build_silhouette_from_mask(
         subject = translate(subject, xoff=ox, yoff=oy)
         if ring_boss is not None:
             ring_boss = translate(ring_boss, xoff=ox, yoff=oy)
+        if nameplate_poly is not None:
+            nameplate_poly = translate(nameplate_poly, xoff=ox, yoff=oy)
         hole = HoleSpec(
             x_mm=hole.x_mm + ox,
             y_mm=hole.y_mm + oy,

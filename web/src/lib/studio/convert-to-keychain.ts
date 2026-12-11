@@ -44,8 +44,8 @@ export type KeychainConversion = {
     artworkHeightMm: number;
     borderMm: number;
     holeDiameterMm: number;
-    holePlacement: "top_center" | "top_left" | "top_right";
-    shape: "silhouette";
+    holePlacement: "top_center" | "left_side" | "right_side";
+    shape: "silhouette" | "custom_contour" | "circle" | "square" | "rectangle";
   };
   /** Snapshot stored on the design for configure + manufacturing. */
   snapshot: Record<string, unknown>;

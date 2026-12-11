@@ -7,8 +7,11 @@ import { KeychainMesh, type PreviewColor } from "@/components/preview/keychain-m
 import { studioConfig } from "@/config/studio";
 import { PRINT_DEFAULTS, AMS_MAX_FILAMENT_COLORS } from "@/config/print-defaults";
 import {
+  buildGeometricSilhouette,
   demoNeutralSilhouette,
   extractSilhouetteFromImageUrl,
+  type HolePlacement,
+  type PreviewShapeId,
   type SilhouettePath,
 } from "@/lib/preview/silhouette";
 
@@ -19,7 +22,8 @@ type Props = {
   thicknessMm?: number;
   holeDiameterMm?: number;
   borderMm?: number;
-  holePlacement?: "top_center" | "top_left" | "top_right";
+  holePlacement?: HolePlacement;
+  shape?: PreviewShapeId;
   className?: string;
   /** Manufacturable artwork URL — drives subject-shaped body */
   artworkUrl?: string | null;
@@ -37,6 +41,7 @@ export function KeychainPreview({
   holeDiameterMm = PRINT_DEFAULTS.holeDiameterMm,
   borderMm = PRINT_DEFAULTS.borderMm,
   holePlacement = "top_center",
+  shape = "custom_contour",
   className,
   artworkUrl,
   nameText,
@@ -60,6 +65,21 @@ export function KeychainPreview({
     let cancelled = false;
     async function run() {
       setSilError(null);
+      // Geometric shapes: live relocate without AI regeneration.
+      if (shape === "circle" || shape === "square" || shape === "rectangle") {
+        setSilhouette(
+          buildGeometricSilhouette(
+            shape,
+            clamped,
+            heightScaled,
+            holeDiameterMm,
+            PRINT_DEFAULTS.holeWallMm,
+            holePlacement,
+          ),
+        );
+        setSilLoading(false);
+        return;
+      }
       if (!artworkUrl) {
         // Empty studio: neutral placeholder only (no artwork panel).
         setSilhouette(demoNeutralSilhouette(clamped));
@@ -109,6 +129,7 @@ export function KeychainPreview({
     holeDiameterMm,
     borderMm,
     holePlacement,
+    shape,
   ]);
 
   const showMesh = Boolean(silhouette && silhouette.exterior.length >= 6);
@@ -118,7 +139,9 @@ export function KeychainPreview({
     <div className={className}>
       <div className="relative aspect-square w-full overflow-hidden rounded-2xl border border-border bg-warm-wash">
         <p className="absolute left-3 top-3 z-10 rounded-md bg-charcoal/80 px-2 py-1 text-[10px] font-semibold uppercase tracking-wider text-white">
-          Subject-shaped preview · auto conversion
+          {shape === "circle" || shape === "square" || shape === "rectangle"
+            ? `${shape} · live ring preview`
+            : "Custom contour · auto conversion"}
         </p>
         {awaitingArtwork && silError ? (
           <div className="flex h-full flex-col items-center justify-center gap-3 px-6 text-center">
@@ -141,7 +164,7 @@ export function KeychainPreview({
             }
           >
             <Canvas
-              key={`${colorKey}|${artworkUrl ?? "demo"}|${clamped}|${holePlacement}|${holeDiameterMm}`}
+              key={`${colorKey}|${artworkUrl ?? "demo"}|${clamped}|${shape}|${holePlacement}|${holeDiameterMm}`}
               camera={{ position: [0, 0, 0.9], fov: 35 }}
               dpr={[1, 1.5]}
               gl={{ antialias: true, powerPreference: "low-power" }}

@@ -36,9 +36,21 @@ describe("configuration validation", () => {
     expect(result.snapshot.quantity).toBe(1);
   });
 
-  it("blocks unsupported hole placement for circle", () => {
+  it("accepts left/top/right ring positions for every owner shape", () => {
+    for (const shape of ["custom_contour", "circle", "square", "rectangle"]) {
+      for (const holePlacement of ["left_side", "top_center", "right_side"]) {
+        const result = validateConfiguration(
+          base({ shape, holePlacement }),
+          FALLBACK_CONSTRAINTS,
+        );
+        expect(result.ok).toBe(true);
+      }
+    }
+  });
+
+  it("blocks unknown hole placement", () => {
     const result = validateConfiguration(
-      base({ shape: "circle", holePlacement: "top_left" }),
+      base({ shape: "circle", holePlacement: "bottom_center" }),
       FALLBACK_CONSTRAINTS,
     );
     expect(result.ok).toBe(false);
