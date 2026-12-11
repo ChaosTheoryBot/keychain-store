@@ -1,3 +1,8 @@
+import {
+  MIN_ORDER_SUBTOTAL_CENTS,
+  NFC_UPGRADE_SURCHARGE_CENTS,
+  nameSurchargePerUnitCents,
+} from "@/config/upgrades";
 import type {
   PricingDiscountRow,
   PricingTierRow,
@@ -7,7 +12,8 @@ import type {
 
 /**
  * Pure pricing engine. Call with tiers loaded from the DB — never hardcode
- * prices in the frontend. Shipping is separate and not included here.
+ * base unit prices in the frontend. Name + NFC upgrade surcharges are
+ * owner-locked constants applied server-side. Shipping is separate.
  */
 export function selectTier(
   tiers: PricingTierRow[],
@@ -74,6 +80,18 @@ export function findDiscount(
   );
 }
 
+/**
+ * Resolve NFC per-unit cents. Owner lock: $3.99. Prefer constant over stale
+ * tier rows so checkout stays correct even before SQL is applied.
+ */
+export function resolveNfcSurchargeCents(
+  nfcEnabled: boolean,
+  _tier?: PricingTierRow | null,
+): number {
+  if (!nfcEnabled) return 0;
+  return NFC_UPGRADE_SURCHARGE_CENTS;
+}
+
 export function quotePrice(
   tiers: PricingTierRow[],
   input: QuoteInput,
@@ -93,14 +111,31 @@ export function quotePrice(
     };
   }
 
-  const nfcSurchargeCents = input.nfcEnabled ? tier.nfc_surcharge_cents : 0;
+  const nfcSurchargeCents = resolveNfcSurchargeCents(input.nfcEnabled, tier);
+  const nameSurchargeCents = input.namePersonalizationEnabled
+    ? nameSurchargePerUnitCents(input.quantity)
+    : 0;
   const complexitySurchargeCents = input.complexity
     ? tier.complexity_surcharge_cents
     : 0;
 
-  const perUnit =
-    tier.unit_price_cents + nfcSurchargeCents + complexitySurchargeCents;
-  const lineSubtotalCents = perUnit * input.quantity;
+  const qty = input.quantity;
+  const baseSubtotalCents = tier.unit_price_cents * qty;
+  const nameSubtotalCents = nameSurchargeCents * qty;
+  const nfcSubtotalCents = nfcSurchargeCents * qty;
+  const lineSubtotalCents =
+    baseSubtotalCents +
+    nameSubtotalCents +
+    nfcSubtotalCents +
+    complexitySurchargeCents * qty;
+
+  const effectiveUnitCents =
+    tier.unit_price_cents +
+    nameSurchargeCents +
+    nfcSurchargeCents +
+    complexitySurchargeCents;
+
+  const meetsMinOrder = lineSubtotalCents >= MIN_ORDER_SUBTOTAL_CENTS;
 
   const discount = findDiscount(
     discounts,
@@ -111,21 +146,44 @@ export function quotePrice(
   const { discountCents, discountName } = applyDiscount(lineSubtotalCents, discount);
   const totalCents = lineSubtotalCents - discountCents;
 
+  // Quotes always return the breakdown so the UI can show live totals.
+  // Checkout must reject when meetsMinOrder is false (never trust client).
   return {
     ok: true,
     quote: {
       tierId: tier.id,
       tierName: tier.name,
-      quantity: input.quantity,
+      quantity: qty,
       unitPriceCents: tier.unit_price_cents,
       nfcSurchargeCents,
+      nameSurchargeCents,
       complexitySurchargeCents,
+      baseSubtotalCents,
+      nameSubtotalCents,
+      nfcSubtotalCents,
       lineSubtotalCents,
+      effectiveUnitCents,
       discountCents,
       discountName,
       totalCents,
+      minOrderSubtotalCents: MIN_ORDER_SUBTOTAL_CENTS,
+      meetsMinOrder,
       currency: "usd",
     },
+  };
+}
+
+/** Hard gate for checkout / order create — backend only. */
+export function assertMinOrderSubtotal(lineSubtotalCents: number): {
+  ok: boolean;
+  error?: string;
+  code?: string;
+} {
+  if (lineSubtotalCents >= MIN_ORDER_SUBTOTAL_CENTS) return { ok: true };
+  return {
+    ok: false,
+    code: "min_order_subtotal",
+    error: `Minimum order subtotal is $${(MIN_ORDER_SUBTOTAL_CENTS / 100).toFixed(2)} before shipping (current $${(lineSubtotalCents / 100).toFixed(2)}).`,
   };
 }
 

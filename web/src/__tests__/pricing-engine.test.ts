@@ -97,7 +97,7 @@ describe("pricing engine (DB-tier driven)", () => {
     }
   });
 
-  it("adds NFC surcharge only — multicolor has no complexity fee", () => {
+  it("adds Embedded NFC $3.99 only — multicolor has no complexity fee", () => {
     const result = quotePrice(tiers, {
       productId: PRODUCT,
       quantity: 2,
@@ -107,10 +107,11 @@ describe("pricing engine (DB-tier driven)", () => {
     });
     expect(result.ok).toBe(true);
     if (result.ok) {
-      // (1399 + 500 + 0) * 2
-      expect(result.quote.totalCents).toBe(3798);
-      expect(result.quote.nfcSurchargeCents).toBe(500);
+      // Owner lock: NFC is $3.99 even if tier rows still say 500.
+      expect(result.quote.nfcSurchargeCents).toBe(399);
+      expect(result.quote.totalCents).toBe((1399 + 399) * 2);
       expect(result.quote.complexitySurchargeCents).toBe(0);
+      expect(result.quote.meetsMinOrder).toBe(true);
     }
   });
 

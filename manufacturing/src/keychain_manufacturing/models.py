@@ -201,6 +201,8 @@ class JobConfig:
     ring_side: str = "top"
     # Attach a connected nameplate under custom contour when text is present.
     nameplate: bool = False
+    # Optional nameplate face color (AMS slot); falls back to base if unset.
+    nameplate_bg_hex: str | None = None
 
     @classmethod
     def from_dict(cls, data: dict[str, Any]) -> JobConfig:
@@ -298,6 +300,11 @@ class JobConfig:
                     "nameplate",
                     bool(data.get("text") and data["text"].get("content")),
                 )
+            ),
+            nameplate_bg_hex=(
+                str(data["nameplate_bg_hex"])
+                if data.get("nameplate_bg_hex")
+                else None
             ),
         )
 

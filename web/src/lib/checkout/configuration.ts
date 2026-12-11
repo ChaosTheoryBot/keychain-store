@@ -4,6 +4,12 @@ import {
   isAllowedFilamentName,
 } from "@/config/filament-inventory";
 import { FALLBACK_CONSTRAINTS } from "@/config/product";
+import {
+  NAME_MAX_LENGTH,
+  NFC_CONTENT_TYPES,
+  expandNamesForQuantity,
+  type NfcContentTypeId,
+} from "@/config/upgrades";
 import { uuidLike } from "@/lib/validation/uuid";
 
 export type ProductConstraints = {
@@ -24,7 +30,32 @@ export type ProductConstraints = {
   allowed_shapes?: readonly string[];
   allowed_fonts?: readonly string[];
   allowed_hole_placements?: Record<string, readonly string[]>;
+  name_personalization_allowed?: boolean;
+  nfc_content_types?: readonly string[];
 };
+
+const nfcContentTypeIds = NFC_CONTENT_TYPES.map((t) => t.id) as [
+  NfcContentTypeId,
+  ...NfcContentTypeId[],
+];
+
+export const namePersonalizationSchema = z.object({
+  enabled: z.boolean().default(false),
+  mode: z.enum(["same", "unique"]).default("same"),
+  sharedName: z.string().max(NAME_MAX_LENGTH).optional().default(""),
+  names: z.array(z.string().max(NAME_MAX_LENGTH)).max(100).optional().default([]),
+  font: z.string().min(1).optional().default("Outfit"),
+  textColorHex: z
+    .string()
+    .regex(/^#[0-9A-Fa-f]{6}$/)
+    .optional()
+    .default("#1A1A1A"),
+  nameplateBgHex: z
+    .string()
+    .regex(/^#[0-9A-Fa-f]{6}$/)
+    .optional()
+    .default("#F5F5F0"),
+});
 
 export const configurationInputSchema = z.object({
   productId: uuidLike,
@@ -41,7 +72,7 @@ export const configurationInputSchema = z.object({
       }),
     )
     .min(1)
-    .max(4), // AMS hard limit: total filaments incl. base/border/text
+    .max(4),
   size: z.object({
     widthMm: z.number().positive(),
     heightMm: z.number().positive(),
@@ -53,12 +84,28 @@ export const configurationInputSchema = z.object({
   nfc: z.object({
     enabled: z.boolean(),
     targetUrl: z.string().optional().nullable(),
-    mountType: z.enum(["surface", "recessed", "none"]).default("none"),
+    mountType: z
+      .enum(["surface", "recessed", "embedded", "none"])
+      .default("none"),
+    contentType: z.enum(nfcContentTypeIds).optional().default("website"),
+    destinationMode: z.enum(["same", "individual"]).optional().default("same"),
+    destinations: z.array(z.string().max(2048)).max(100).optional().default([]),
   }),
+  namePersonalization: namePersonalizationSchema.optional(),
+  units: z
+    .array(
+      z.object({
+        index: z.number().int().nonnegative(),
+        name: z.string().max(NAME_MAX_LENGTH).optional().default(""),
+        nfcDestination: z.string().max(2048).optional().nullable(),
+        nfcContentType: z.enum(nfcContentTypeIds).optional(),
+      }),
+    )
+    .max(100)
+    .optional(),
   notes: z.string().max(1000).optional().default(""),
   discountCode: z.string().max(64).optional().nullable(),
   complexity: z.boolean().optional(),
-  /** Automatic conversion defaults — customer-facing knobs stay limited. */
   holeDiameterMm: z.number().positive().max(5).optional(),
   borderMm: z.number().positive().max(3).optional(),
   artworkHeightMm: z.number().positive().max(1.6).optional(),
@@ -136,6 +183,7 @@ type MergedConstraints = {
   allowed_shapes: readonly string[];
   allowed_fonts: readonly string[];
   allowed_hole_placements: Record<string, readonly string[]>;
+  name_personalization_allowed: boolean;
 };
 
 function mergeConstraints(
@@ -153,7 +201,10 @@ function mergeConstraints(
     min_quantity: raw?.min_quantity ?? f.min_quantity,
     max_quantity: raw?.max_quantity ?? f.max_quantity,
     nfc_allowed: raw?.nfc_allowed ?? f.nfc_allowed,
-    nfc_mount_types: raw?.nfc_mount_types ?? f.nfc_mount_types,
+    nfc_mount_types: raw?.nfc_mount_types ?? [
+      ...f.nfc_mount_types,
+      "embedded",
+    ],
     max_text_length: raw?.max_text_length ?? f.max_text_length,
     max_notes_length: raw?.max_notes_length ?? f.max_notes_length,
     complexity_color_threshold:
@@ -164,12 +215,67 @@ function mergeConstraints(
       ...f.allowed_hole_placements,
       ...(raw?.allowed_hole_placements ?? {}),
     },
+    name_personalization_allowed: raw?.name_personalization_allowed ?? true,
   };
+}
+
+function contentTypeNeedsUrl(id: string): boolean {
+  return NFC_CONTENT_TYPES.find((t) => t.id === id)?.needsUrl ?? true;
+}
+
+function buildUnitsSnapshot(input: ConfigurationInput): Array<{
+  index: number;
+  name: string;
+  nfcDestination: string | null;
+  nfcContentType: string | null;
+  shape: string;
+  size: ConfigurationInput["size"];
+  holePlacement: string;
+  palette: ConfigurationInput["palette"];
+}> {
+  const np = input.namePersonalization;
+  const names = np?.enabled
+    ? expandNamesForQuantity(
+        input.quantity,
+        np.mode,
+        np.sharedName ?? "",
+        np.names ?? [],
+      )
+    : Array.from({ length: input.quantity }, () => (input.text ?? "").trim());
+
+  const contentType = input.nfc.contentType ?? "website";
+  const destMode = input.nfc.destinationMode ?? "same";
+  let destinations: (string | null)[] = [];
+  if (!input.nfc.enabled) {
+    destinations = Array.from({ length: input.quantity }, () => null);
+  } else if (contentType === "blank") {
+    destinations = Array.from({ length: input.quantity }, () => null);
+  } else if (destMode === "same") {
+    const shared = (input.nfc.targetUrl ?? "").trim() || null;
+    destinations = Array.from({ length: input.quantity }, () => shared);
+  } else {
+    const list = input.nfc.destinations ?? [];
+    destinations = Array.from({ length: input.quantity }, (_, i) => {
+      const v = (list[i] ?? "").trim();
+      return v || null;
+    });
+  }
+
+  return Array.from({ length: input.quantity }, (_, i) => ({
+    index: i,
+    name: names[i] ?? "",
+    nfcDestination: destinations[i] ?? null,
+    nfcContentType: input.nfc.enabled ? contentType : null,
+    shape: input.shape,
+    size: input.size,
+    holePlacement: input.holePlacement,
+    palette: input.palette,
+  }));
 }
 
 /**
  * Block unsupported combinations. Returns issues (empty = valid).
- * Complexity is inferred from palette length when not explicitly set.
+ * All money is priced separately on the server — this only validates config.
  */
 export function validateConfiguration(
   input: ConfigurationInput,
@@ -242,7 +348,6 @@ export function validateConfiguration(
     });
   }
 
-  // AMS hard limit: palette is the TOTAL filament count (base/border/artwork/text).
   const amsMax = Math.min(4, c.max_colors);
   if (input.palette.length > amsMax) {
     issues.push({
@@ -252,7 +357,6 @@ export function validateConfiguration(
     });
   }
 
-  // Closed inventory: every swatch must be one of the owner-stocked filaments.
   const seenHex = new Set<string>();
   for (let i = 0; i < input.palette.length; i++) {
     const swatch = input.palette[i]!;
@@ -304,6 +408,54 @@ export function validateConfiguration(
     });
   }
 
+  const np = input.namePersonalization;
+  if (np?.enabled) {
+    if (!c.name_personalization_allowed) {
+      issues.push({
+        code: "name_personalization_not_allowed",
+        message: "Individual name personalization is not available for this product.",
+        field: "namePersonalization.enabled",
+      });
+    }
+    if (np.font && !c.allowed_fonts.includes(np.font)) {
+      issues.push({
+        code: "name_font_unsupported",
+        message: `Name font "${np.font}" is not supported.`,
+        field: "namePersonalization.font",
+      });
+    }
+    const expanded = expandNamesForQuantity(
+      input.quantity,
+      np.mode,
+      np.sharedName ?? "",
+      np.names ?? [],
+    );
+    if (np.mode === "same" && !expanded[0]) {
+      issues.push({
+        code: "name_required",
+        message: "Enter a name for the nameplate.",
+        field: "namePersonalization.sharedName",
+      });
+    }
+    if (np.mode === "unique") {
+      if ((np.names ?? []).length !== input.quantity) {
+        issues.push({
+          code: "name_count_mismatch",
+          message: `Provide exactly ${input.quantity} names (one per keychain). Got ${(np.names ?? []).length}.`,
+          field: "namePersonalization.names",
+        });
+      }
+      const empty = expanded.findIndex((n) => !n);
+      if (empty >= 0) {
+        issues.push({
+          code: "name_required",
+          message: `Name #${empty + 1} is empty.`,
+          field: `namePersonalization.names.${empty}`,
+        });
+      }
+    }
+  }
+
   if (input.nfc.enabled) {
     if (!c.nfc_allowed) {
       issues.push({
@@ -312,38 +464,63 @@ export function validateConfiguration(
         field: "nfc.enabled",
       });
     } else {
-      const urlIssue = validateNfcUrl(input.nfc.targetUrl);
-      if (urlIssue) issues.push(urlIssue);
-
+      const mount =
+        input.nfc.mountType === "none" ? "embedded" : input.nfc.mountType;
+      // Embedded is always allowed for this upgrade; legacy surface/recessed need allow-list
       if (
-        input.nfc.mountType !== "none" &&
-        !c.nfc_mount_types.includes(input.nfc.mountType)
+        mount !== "embedded" &&
+        !c.nfc_mount_types.includes(mount)
       ) {
         issues.push({
           code: "nfc_mount_unsupported",
-          message: `NFC mount type "${input.nfc.mountType}" is not supported.`,
+          message: `NFC mount type "${mount}" is not supported.`,
           field: "nfc.mountType",
         });
       }
-      if (input.nfc.mountType === "none") {
-        issues.push({
-          code: "nfc_mount_required",
-          message: "Choose a surface or recessed NFC mount when NFC is enabled.",
-          field: "nfc.mountType",
+
+      const contentType = input.nfc.contentType ?? "website";
+      const needsUrl = contentTypeNeedsUrl(contentType);
+      const destMode = input.nfc.destinationMode ?? "same";
+
+      if (needsUrl && destMode === "same") {
+        const urlIssue = validateNfcUrl(input.nfc.targetUrl);
+        if (urlIssue) issues.push(urlIssue);
+      }
+      if (needsUrl && destMode === "individual") {
+        const dests = input.nfc.destinations ?? [];
+        if (dests.length !== input.quantity) {
+          issues.push({
+            code: "nfc_destination_count_mismatch",
+            message: `Provide exactly ${input.quantity} NFC destinations. Got ${dests.length}.`,
+            field: "nfc.destinations",
+          });
+        }
+        dests.forEach((d, i) => {
+          const urlIssue = validateNfcUrl(d);
+          if (urlIssue) {
+            issues.push({
+              ...urlIssue,
+              field: `nfc.destinations.${i}`,
+              message: `NFC destination #${i + 1}: ${urlIssue.message}`,
+            });
+          }
         });
       }
     }
   }
 
-  // Multicolor (≤ AMS 4) carries NO surcharge — never infer complexity from palette.
   const complexity = false;
+  const units = buildUnitsSnapshot(input);
+  const nameEnabled = Boolean(np?.enabled);
 
   const snapshot = {
     productId: input.productId,
     productConfigurationId: input.productConfigurationId ?? null,
     designId: input.designId ?? null,
-    text,
-    font: input.font,
+    text: nameEnabled
+      ? (np?.mode === "same" ? (np.sharedName ?? "").trim() : text)
+      : text,
+    font: nameEnabled ? (np?.font ?? input.font) : input.font,
     palette: input.palette.slice(0, amsMax),
     size: input.size,
     shape: input.shape,
@@ -353,11 +530,40 @@ export function validateConfiguration(
     artworkHeightMm: input.artworkHeightMm ?? 0.8,
     maxColors: amsMax,
     quantity: input.quantity,
+    namePersonalization: nameEnabled
+      ? {
+          enabled: true,
+          mode: np!.mode,
+          sharedName: np!.sharedName ?? "",
+          names: expandNamesForQuantity(
+            input.quantity,
+            np!.mode,
+            np!.sharedName ?? "",
+            np!.names ?? [],
+          ),
+          font: np!.font ?? "Outfit",
+          textColorHex: np!.textColorHex ?? "#1A1A1A",
+          nameplateBgHex: np!.nameplateBgHex ?? "#F5F5F0",
+        }
+      : { enabled: false },
     nfc: {
       enabled: input.nfc.enabled,
+      label: "Embedded NFC — Tap to Connect",
       targetUrl: input.nfc.enabled ? (input.nfc.targetUrl?.trim() ?? null) : null,
-      mountType: input.nfc.enabled ? input.nfc.mountType : "none",
+      mountType: input.nfc.enabled
+        ? input.nfc.mountType === "none"
+          ? "embedded"
+          : input.nfc.mountType
+        : "none",
+      contentType: input.nfc.enabled ? (input.nfc.contentType ?? "website") : null,
+      destinationMode: input.nfc.enabled
+        ? (input.nfc.destinationMode ?? "same")
+        : null,
+      destinations: input.nfc.enabled
+        ? units.map((u) => u.nfcDestination)
+        : [],
     },
+    units,
     notes,
     complexity,
     approvedAt: new Date().toISOString(),

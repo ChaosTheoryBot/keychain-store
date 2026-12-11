@@ -18,6 +18,7 @@ const bodySchema = z.object({
   productId: uuidLike.optional(),
   quantity: z.number().int().positive(),
   nfcEnabled: z.boolean(),
+  namePersonalizationEnabled: z.boolean().optional().default(false),
   complexity: z.boolean().optional(),
   discountCode: z.string().max(64).optional().nullable(),
   /** Optional full configuration — validated so unsupported combos block quoting. */
@@ -121,12 +122,17 @@ export async function POST(request: Request) {
   try {
     const tiers = await loadPricingTiers(supabase, productId);
     const discounts = await loadPricingDiscounts(supabase, productId);
+    const namePersonalizationEnabled =
+      parsed.namePersonalizationEnabled ||
+      Boolean(parsed.configuration?.namePersonalization?.enabled);
+
     const result = quotePrice(
       tiers,
       {
         productId,
         quantity: parsed.quantity,
         nfcEnabled: parsed.nfcEnabled,
+        namePersonalizationEnabled,
         complexity,
         discountCode: parsed.discountCode,
       },
@@ -144,11 +150,23 @@ export async function POST(request: Request) {
       quote: result.quote,
       display: {
         unit: formatUsd(result.quote.unitPriceCents),
+        effectiveUnit: formatUsd(result.quote.effectiveUnitCents),
+        base: formatUsd(result.quote.baseSubtotalCents),
         total: formatUsd(result.quote.totalCents),
-        nfc: formatUsd(result.quote.nfcSurchargeCents),
+        nfc: formatUsd(result.quote.nfcSubtotalCents),
+        name: formatUsd(result.quote.nameSubtotalCents),
         complexity: formatUsd(result.quote.complexitySurchargeCents),
         discount: formatUsd(result.quote.discountCents),
+        minOrder: formatUsd(result.quote.minOrderSubtotalCents),
       },
+      warnings: result.quote.meetsMinOrder
+        ? []
+        : [
+            {
+              code: "min_order_subtotal",
+              message: `Minimum order is ${formatUsd(result.quote.minOrderSubtotalCents)} before shipping.`,
+            },
+          ],
     });
   } catch (err) {
     const message = err instanceof Error ? err.message : "Quote failed";

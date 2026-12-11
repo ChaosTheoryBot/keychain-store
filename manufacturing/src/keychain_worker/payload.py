@@ -37,11 +37,7 @@ def hole_from_placement(
     *,
     auto: bool = False,
 ) -> dict[str, float | bool]:
-    """Map configure UI hole placement → JobConfig hole offsets (mm, center origin).
-
-    When ``auto=True`` the silhouette / geometric ring engine places the boss;
-    coordinates here are only a fallback for non-auto plaque cuts.
-    """
+    """Map configure UI hole placement → JobConfig hole offsets (mm, center origin)."""
     canon = normalize_hole_placement(placement)
     top = height_mm / 2.0 - diameter_mm - 2.0
     left = -(width_mm / 2.0 - diameter_mm - 2.0)
@@ -96,6 +92,34 @@ def shape_to_engine(shape: str) -> str:
     return aliases.get(s, "silhouette")
 
 
+def _resolve_name_text(
+    cfg: dict[str, Any], unit_index: int | None
+) -> tuple[str, dict[str, Any]]:
+    """Return (text, namePersonalization dict) from order configuration + unit index."""
+    np = cfg.get("namePersonalization") or {}
+    if not isinstance(np, dict):
+        np = {}
+    units = cfg.get("units") or []
+    if not isinstance(units, list):
+        units = []
+
+    enabled = bool(np.get("enabled"))
+    if enabled:
+        mode = str(np.get("mode") or "same")
+        if mode == "unique" and units:
+            idx = int(
+                unit_index if unit_index is not None else cfg.get("unitIndex") or 0
+            )
+            if 0 <= idx < len(units) and isinstance(units[idx], dict):
+                return str(units[idx].get("name") or "").strip(), np
+            names = np.get("names") or []
+            if isinstance(names, list) and 0 <= idx < len(names):
+                return str(names[idx] or "").strip(), np
+        return str(np.get("sharedName") or cfg.get("text") or "").strip(), np
+
+    return str(cfg.get("text") or "").strip(), np
+
+
 def build_job_dict(
     *,
     job_id: str,
@@ -104,6 +128,7 @@ def build_job_dict(
     configuration: dict[str, Any] | None,
     quantity: int = 1,
     nfc: dict[str, Any] | None = None,
+    unit_index: int | None = None,
 ) -> dict[str, Any]:
     """Produce JSON accepted by ``keychain_manufacturing.run_job`` / JobConfig."""
     cfg = configuration or {}
@@ -111,17 +136,11 @@ def build_job_dict(
     # Owner default: 50 mm longest axis when size omitted (max envelope 60).
     width = float(size.get("widthMm") or size.get("width_mm") or 50)
     height = float(size.get("heightMm") or size.get("height_mm") or 50)
-    thickness = float(size.get("thicknessMm") or size.get("thickness_mm") or 4)
     shape = shape_to_engine(str(cfg.get("shape") or "silhouette"))
     hole_placement = normalize_hole_placement(
         str(cfg.get("holePlacement") or cfg.get("hole_placement") or "top_center")
     )
-    # Owner decision: 5 mm hole with ≥3 mm wall (enforced via tolerances.min_wall_mm).
-    hole_diameter = float(
-        cfg.get("holeDiameterMm") or cfg.get("hole_diameter_mm") or 5.0
-    )
     hole_diameter = 5.0
-    # All product shapes rebuild an integrated ring attachment from scratch.
     hole = hole_from_placement(
         hole_placement,
         width,
@@ -132,7 +151,6 @@ def build_job_dict(
 
     palette = cfg.get("palette") or []
     colors: list[dict[str, Any]] = []
-    # AMS hard limit: TOTAL filaments incl. base/border/artwork/text.
     for i, swatch in enumerate(palette[:AMS_MAX_FILAMENT_COLORS]):
         if not isinstance(swatch, dict):
             continue
@@ -140,7 +158,9 @@ def build_job_dict(
         colors.append(
             {
                 "hex": hex_val,
-                "name": str(swatch.get("filamentName") or swatch.get("name") or f"Color {i + 1}"),
+                "name": str(
+                    swatch.get("filamentName") or swatch.get("name") or f"Color {i + 1}"
+                ),
                 "filament_id": str(swatch.get("filamentId") or ""),
                 "extruder": i + 1,
             }
@@ -158,41 +178,72 @@ def build_job_dict(
         mount = "surface"
     nfc_spec = {
         "enabled": nfc_enabled,
-        "mode": "recessed" if mount == "recessed" else "surface",
+        "mode": "recessed" if mount in ("recessed", "embedded") else "surface",
     }
 
-    text_content = str(cfg.get("text") or "").strip()
+    text_content, np = _resolve_name_text(cfg, unit_index)
+    name_enabled = bool(np.get("enabled")) and bool(text_content)
     text_spec = None
+    nameplate_bg = None
     if text_content:
-        # Text reuses a palette color (prefer last / darkest later in geometry).
-        text_hex = colors[-1]["hex"] if colors else "#1A1A1A"
-        if len(colors) >= 2:
-            text_hex = colors[-1]["hex"]
+        text_hex = str(np.get("textColorHex") or "").strip()
+        if not text_hex or not text_hex.startswith("#"):
+            text_hex = colors[-1]["hex"] if colors else "#1A1A1A"
+            if len(colors) >= 2:
+                text_hex = colors[-1]["hex"]
+        if colors and text_hex.upper() not in {c["hex"].upper() for c in colors}:
+            if len(colors) < AMS_MAX_FILAMENT_COLORS:
+                colors.append(
+                    {
+                        "hex": text_hex,
+                        "name": "Name text",
+                        "filament_id": "",
+                        "extruder": len(colors) + 1,
+                    }
+                )
+            else:
+                text_hex = colors[-1]["hex"]
         text_spec = {
             "content": text_content[:80],
             "font_size_mm": 4.0,
             "height_mm": 0.6,
             "color_hex": text_hex,
         }
+        bg = str(np.get("nameplateBgHex") or "").strip()
+        if bg.startswith("#"):
+            nameplate_bg = bg
+            if colors and bg.upper() not in {c["hex"].upper() for c in colors}:
+                if len(colors) < AMS_MAX_FILAMENT_COLORS:
+                    colors.append(
+                        {
+                            "hex": bg,
+                            "name": "Nameplate",
+                            "filament_id": "",
+                            "extruder": len(colors) + 1,
+                        }
+                    )
 
     base_hex = colors[0]["hex"] if colors else "#FFFFFF"
-    # Border ≥ 3 mm so the ring keeps owner-required wall around a 5 mm hole.
     border = float(cfg.get("borderMm") or cfg.get("border_mm") or 3.0)
     border = max(3.0, border)
     art_h = float(cfg.get("artworkHeightMm") or cfg.get("artwork_height_mm") or 0.8)
     art_h = min(1.6, max(0.4, art_h))
     max_colors = min(
         AMS_MAX_FILAMENT_COLORS,
-        max(1, int(cfg.get("maxColors") or cfg.get("max_colors") or AMS_MAX_FILAMENT_COLORS)),
+        max(
+            1,
+            int(cfg.get("maxColors") or cfg.get("max_colors") or AMS_MAX_FILAMENT_COLORS),
+        ),
     )
 
-    # Square forces equal envelope; rectangle may use asymmetric size.
     if shape == "square":
         side = min(60.0, width, height)
         width = height = side
     elif shape == "circle":
         side = min(60.0, width, height)
         width = height = side
+
+    want_nameplate = name_enabled and shape == "silhouette"
 
     return {
         "job_id": job_id,
@@ -204,7 +255,6 @@ def build_job_dict(
             "thickness_mm": 4.0,
         },
         "shape": shape,
-        # Slight rounding on square/rectangle (owner); circles ignore this.
         "corner_radius_mm": 2.0 if shape in ("square", "rectangle") else 4.0,
         "hole": hole,
         "ring_x_bias": ring_x_bias_from_placement(hole_placement),
@@ -217,7 +267,9 @@ def build_job_dict(
         "nfc": nfc_spec,
         "text": text_spec,
         "auto_fit_text": True,
-        "nameplate": bool(text_content) and shape == "silhouette",
+        "nameplate": want_nameplate,
+        "nameplate_bg_hex": nameplate_bg,
+        "font": str(np.get("font") or cfg.get("font") or "Outfit"),
         "silhouette_border_mm": border,
         "tolerances": {
             "min_wall_mm": 3.0,
@@ -226,5 +278,6 @@ def build_job_dict(
         "nozzle_mm": float(cfg.get("nozzleMm") or cfg.get("nozzle_mm") or 0.4),
         "base_color_hex": base_hex,
         "notes": str(cfg.get("notes") or ""),
-        "quantity": quantity,
+        "quantity": 1 if unit_index is not None else quantity,
+        "unit_index": unit_index,
     }

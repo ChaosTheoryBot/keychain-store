@@ -131,7 +131,7 @@ def resolve_silhouette(
 
 def build_geometric_body_with_ring(
     cfg: JobConfig,
-) -> tuple[Polygon, HoleSpec, Polygon | None]:
+) -> tuple[Polygon, HoleSpec, Polygon | None, Polygon | None]:
     """Build plaque + fresh ring boss for geometric shapes (rebuild from scratch)."""
     ring_side = normalize_ring_side(cfg.ring_side, cfg.ring_x_bias)
     boss_od = cfg.hole.diameter_mm + 2.0 * cfg.tolerances.min_wall_mm + 0.4
@@ -153,8 +153,9 @@ def build_geometric_body_with_ring(
     finally:
         cfg.dimensions.width_mm, cfg.dimensions.height_mm = saved
 
+    plate = None
     if cfg.nameplate or (cfg.text and cfg.text.content and cfg.text.content.strip()):
-        outline, _plate = attach_nameplate(outline)
+        outline, plate = attach_nameplate(outline)
 
     if cfg.hole.auto:
         body, hole, boss = place_ring_boss(
@@ -174,6 +175,8 @@ def build_geometric_body_with_ring(
     body = translate(body, xoff=ox, yoff=oy)
     if boss is not None:
         boss = translate(boss, xoff=ox, yoff=oy)
+    if plate is not None:
+        plate = translate(plate, xoff=ox, yoff=oy)
     hole = HoleSpec(
         x_mm=hole.x_mm + ox,
         y_mm=hole.y_mm + oy,
@@ -193,6 +196,8 @@ def build_geometric_body_with_ring(
         body = shp_scale(body, xfact=s, yfact=s, origin=(0, 0))
         if boss is not None:
             boss = shp_scale(boss, xfact=s, yfact=s, origin=(0, 0))
+        if plate is not None:
+            plate = shp_scale(plate, xfact=s, yfact=s, origin=(0, 0))
         hole = HoleSpec(
             x_mm=hole.x_mm * s,
             y_mm=hole.y_mm * s,
@@ -215,6 +220,8 @@ def build_geometric_body_with_ring(
         body = translate(body, xoff=ox2, yoff=oy2)
         if boss is not None:
             boss = translate(boss, xoff=ox2, yoff=oy2)
+        if plate is not None:
+            plate = translate(plate, xoff=ox2, yoff=oy2)
         hole = HoleSpec(
             x_mm=hole.x_mm + ox2,
             y_mm=hole.y_mm + oy2,
@@ -222,7 +229,7 @@ def build_geometric_body_with_ring(
             auto=True,
         )
 
-    return body, hole, boss
+    return body, hole, boss, plate
 
 
 def build_body_outline(
@@ -406,6 +413,7 @@ def generate_model(
     """
     sil: SilhouetteResult | None = None
     ring_boss_2d = None
+    nameplate_2d = None
     ring_side = normalize_ring_side(cfg.ring_side, cfg.ring_x_bias)
     if cfg.shape == ShapeKind.SILHOUETTE:
         sil = resolve_silhouette(cfg, artwork)
@@ -413,10 +421,13 @@ def generate_model(
         cfg.hole = sil.hole
         outline = sil.body
         ring_boss_2d = sil.ring_boss
+        nameplate_2d = sil.nameplate
         # Artwork is mapped into the subject (inside the border), not the full body
         art_frame = sil.subject
     else:
-        outline, hole_spec, ring_boss_2d = build_geometric_body_with_ring(cfg)
+        outline, hole_spec, ring_boss_2d, nameplate_2d = build_geometric_body_with_ring(
+            cfg
+        )
         cfg.hole = hole_spec
         art_frame = outline
 
@@ -516,16 +527,29 @@ def generate_model(
                     continue
                 art_meshes.append(ColorMesh(f"art_{hx}", hx, ex, fill, fid))
 
-    # Customer text — auto-fit inside silhouette when requested
+    # Nameplate face color (optional AMS region on the integrated plate)
+    if nameplate_2d is not None and cfg.nameplate_bg_hex:
+        plate_clip = nameplate_2d.difference(hole.buffer(0.2))
+        if not plate_clip.is_empty:
+            hx, ex, fid = filament_for(cfg.nameplate_bg_hex, 2)
+            plate_h = max(0.35, min(artwork_h, 0.8))
+            mesh = extrude_polygon(plate_clip, plate_h, z0=thickness)
+            if len(mesh.faces) > 0:
+                art_meshes.append(ColorMesh("nameplate_bg", hx, ex, mesh, fid))
+
+    # Customer text — auto-fit on nameplate when attached, else inside silhouette
     if cfg.text and cfg.text.content.strip():
         text_spec = cfg.text
-        if cfg.auto_fit_text and cfg.shape == ShapeKind.SILHOUETTE:
+        fit_region = nameplate_2d if nameplate_2d is not None else None
+        if fit_region is None and cfg.auto_fit_text and cfg.shape == ShapeKind.SILHOUETTE:
+            fit_region = body_2d if not clip.is_empty else outline
+        if cfg.auto_fit_text and fit_region is not None and not fit_region.is_empty:
             font, tx, ty = fit_text_in_silhouette(
-                body_2d if not clip.is_empty else outline,
+                fit_region,
                 text_spec.content,
                 preferred_font_mm=text_spec.font_size_mm,
                 min_font_mm=max(cfg.tolerances.min_feature_mm * 2.5, 2.5),
-                pad_mm=max(cfg.tolerances.min_wall_mm, 1.2),
+                pad_mm=max(1.0, cfg.tolerances.min_wall_mm * 0.35),
             )
             text_spec = TextSpec(
                 content=text_spec.content,
@@ -538,7 +562,11 @@ def generate_model(
             # Keep fitted placement on config for preview/report consumers
             cfg.text = text_spec
 
-        text_clip = clip if not clip.is_empty else body_2d
+        text_clip = (
+            nameplate_2d
+            if nameplate_2d is not None
+            else (clip if not clip.is_empty else body_2d)
+        )
         tpolys = text_polygons(text_spec, clip=text_clip)
         if tpolys:
             merged = unary_union(tpolys)

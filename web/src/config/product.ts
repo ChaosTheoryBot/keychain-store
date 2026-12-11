@@ -84,7 +84,7 @@ export const FALLBACK_CONSTRAINTS = {
   min_quantity: 1,
   max_quantity: 100,
   nfc_allowed: true,
-  nfc_mount_types: ["surface", "recessed"] as const,
+  nfc_mount_types: ["surface", "recessed", "embedded"] as const,
   max_text_length: 48,
   max_notes_length: 500,
   /**

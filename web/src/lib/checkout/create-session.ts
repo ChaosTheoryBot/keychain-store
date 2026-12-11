@@ -11,7 +11,7 @@ import {
   ignoreClientPriceFields,
 } from "@/lib/checkout/design-access";
 import { verifyGuestCheckoutToken } from "@/lib/checkout/guest-token";
-import { quotePrice } from "@/lib/pricing/engine";
+import { assertMinOrderSubtotal, quotePrice } from "@/lib/pricing/engine";
 import { loadPricingDiscounts, loadPricingTiers } from "@/lib/pricing/load";
 import { getStripe } from "@/lib/stripe/client";
 import { assertStripeSafeForEnvironment, getStripeEnv } from "@/lib/stripe/config";
@@ -196,6 +196,10 @@ export async function createCheckoutSession(
       productId: product.id,
       quantity: config.quantity,
       nfcEnabled: config.nfc.enabled,
+      namePersonalizationEnabled: Boolean(
+        (config as { namePersonalization?: { enabled?: boolean } })
+          .namePersonalization?.enabled,
+      ),
       complexity: validated.complexity,
       discountCode: config.discountCode,
     },
@@ -212,6 +216,15 @@ export async function createCheckoutSession(
   }
 
   const quote = quoted.quote;
+  const minCheck = assertMinOrderSubtotal(quote.lineSubtotalCents);
+  if (!minCheck.ok) {
+    return {
+      ok: false,
+      error: minCheck.error ?? "Minimum order subtotal not met",
+      code: minCheck.code ?? "min_order_subtotal",
+      status: 400,
+    };
+  }
   const shippingCents = 0; // Shipping separate; collected later / Phase 5 rates.
   const totalCents = quote.totalCents + shippingCents;
 
@@ -246,6 +259,7 @@ export async function createCheckoutSession(
 
   const unitPriceWithSurcharges =
     quote.unitPriceCents +
+    quote.nameSurchargeCents +
     quote.nfcSurchargeCents +
     quote.complexitySurchargeCents;
 
