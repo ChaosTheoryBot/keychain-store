@@ -98,6 +98,34 @@ export function quantizeToInventory(
     if (!picked.includes(row.id)) picked.push(row.id);
   }
 
+  // Guarantee a high-luminance minority (white lettering) is not dropped when
+  // majority fills already occupied maxColors (Exxon-style red badge + white text).
+  const lightCandidate = scored.find((s) => s.lum >= 200);
+  if (
+    lightCandidate &&
+    !picked.includes(lightCandidate.id) &&
+    maxColors >= 2
+  ) {
+    // Replace the lowest-scoring non-extreme slot if needed.
+    if (picked.length >= maxColors) {
+      let replaceAt = -1;
+      let worst = Infinity;
+      for (let i = picked.length - 1; i >= 0; i--) {
+        const row = scored.find((s) => s.id === picked[i]);
+        if (!row) continue;
+        if (row.lum >= 200 || row.lum <= 45) continue;
+        if (row.score < worst) {
+          worst = row.score;
+          replaceAt = i;
+        }
+      }
+      if (replaceAt >= 0) picked[replaceAt] = lightCandidate.id;
+      else picked[picked.length - 1] = lightCandidate.id;
+    } else {
+      picked.push(lightCandidate.id);
+    }
+  }
+
   const kept = picked
     .slice(0, maxColors)
     .map((id) => {
