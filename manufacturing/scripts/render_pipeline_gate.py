@@ -243,9 +243,16 @@ def _mesh_table(model: SolidModel) -> list[dict]:
     return rows
 
 
-def render_one(logo: Path, out_dir: Path) -> tuple[Path, list[dict]]:
-    name = logo.stem.replace("-style", "")
+def render_one(
+    logo: Path,
+    out_dir: Path,
+    *,
+    name: str | None = None,
+    title: str | None = None,
+) -> tuple[Path, list[dict], list[str]]:
+    name = name or logo.stem.replace("-style", "").replace("-mortgage-real", "-real")
     result = vectorize_artwork(logo, max_colors=4, bg_mode="auto", target_width_mm=40)
+    validation: list[str] = list(result.warnings)
     px_per_mm = result.width_px / 40.0
     union = exterior_union(result.colors)
     assert union is not None
@@ -255,13 +262,27 @@ def render_one(logo: Path, out_dir: Path) -> tuple[Path, list[dict]]:
     minx_mm, miny_mm, maxx_mm, maxy_mm = contour.plate.bounds
     plate_h = maxy_mm - miny_mm
     plate_w = maxx_mm - minx_mm
-    # Tall/round badges: hole at top. Short wordmarks have no spare border
-    # band — omit the hole in the gate so letterforms stay readable.
+    # Ring hole needs ≥ ~3 mm wall around a 5 mm hole. A 1 mm contour border
+    # alone is not enough at the top edge — add a small circular boss.
+    from shapely.geometry import Point
+    from shapely.ops import unary_union
+    from keychain_geometry.contour import ContourResult
+
     hole = None
-    if plate_h >= 18.0:
-        hole = {"x_mm": 0.0, "y_mm": maxy_mm - 3.5, "diameter_mm": 5.0}
-    elif plate_w >= 24.0 and plate_h >= 8.0:
-        hole = {"x_mm": minx_mm + 2.8, "y_mm": 0.0, "diameter_mm": 4.0}
+    if plate_h >= 12.0 or plate_w >= 20.0:
+        boss_y = maxy_mm + 1.5
+        boss = Point(0.0, boss_y).buffer(4.2)
+        plate = unary_union([contour.plate, boss])
+        if plate.geom_type != "Polygon":
+            plate = max(plate.geoms, key=lambda g: g.area)
+        contour = ContourResult(
+            plate=plate,
+            border_mm=contour.border_mm,
+            bridged=contour.bridged,
+            component_count=contour.component_count,
+        )
+        hole = {"x_mm": 0.0, "y_mm": boss_y, "diameter_mm": 5.0}
+        maxy_mm = contour.plate.bounds[3]
     model = build_solid_model(
         result.colors,
         contour,
@@ -276,6 +297,26 @@ def render_one(logo: Path, out_dir: Path) -> tuple[Path, list[dict]]:
     if result.color_count >= 2 and not art_parts:
         raise RuntimeError(f"{name}: expected raised artwork meshes, got only base")
 
+    # Feature validation (0.4 mm nozzle-aware warnings)
+    for c in result.colors:
+        for i, p in enumerate(c.polygons):
+            thick_mm = (4.0 * p.area / p.length) / px_per_mm if p.length else 0.0
+            if thick_mm < 0.4:
+                validation.append(
+                    f"thin_stroke:{c.hex}#{i} ~{thick_mm:.2f}mm (<0.4mm nozzle risk)"
+                )
+            if p.area / (px_per_mm**2) < 0.4 * 0.4:
+                validation.append(
+                    f"small_island:{c.hex}#{i} area~{p.area / (px_per_mm**2):.3f}mm²"
+                )
+    if contour.bridged:
+        validation.append("bridges:minimal_bridges_used_between_components")
+    hull_ratio = 1.0 - (
+        contour.plate.area / max(contour.plate.convex_hull.area, 1e-6)
+    )
+    if hull_ratio < 0.05:
+        validation.append("plate_near_convex_hull:check_oversized_backing")
+
     def to_mm(poly: Polygon):
         g = affinity.translate(poly, xoff=-cx, yoff=-cy)
         return affinity.scale(g, xfact=1 / px_per_mm, yfact=-1 / px_per_mm, origin=(0, 0))
@@ -283,7 +324,11 @@ def render_one(logo: Path, out_dir: Path) -> tuple[Path, list[dict]]:
     fig = plt.figure(figsize=(18.5, 4.4))
 
     ax1 = fig.add_subplot(1, 5, 1)
-    ax1.imshow(np.array(Image.open(logo).convert("RGBA")))
+    # Composite transparent logos onto white so panel 1 is readable
+    src = Image.open(logo).convert("RGBA")
+    panel1 = Image.new("RGBA", src.size, (255, 255, 255, 255))
+    panel1 = Image.alpha_composite(panel1, src)
+    ax1.imshow(np.array(panel1))
     ax1.set_title("1 original", fontsize=11, fontweight="bold")
     ax1.axis("off")
     _caption(ax1, "Source artwork (unchanged).")
@@ -316,22 +361,19 @@ def render_one(logo: Path, out_dir: Path) -> tuple[Path, list[dict]]:
     ax5 = fig.add_subplot(1, 5, 5)
     ax5.axis("off")
     ax5.set_title("5 assembled 3D", fontsize=11, fontweight="bold")
-    # Render-only nudge (fixed below)
-    from copy import deepcopy
     from keychain_geometry.solids import SolidPart
 
     rparts = []
     base_parts = [p for p in model.parts if p.role == "base"]
-    art_parts = sorted(
+    art_sorted = sorted(
         [p for p in model.parts if p.role != "base"],
         key=lambda p: float(abs(p.mesh.volume)) if len(p.mesh.vertices) else 0.0,
-        reverse=True,  # large plates first (lower), fine letter color last (higher)
+        reverse=True,
     )
     for p in base_parts:
         rparts.append(SolidPart(name=p.name, hex=p.hex, mesh=p.mesh.copy(), role=p.role))
-    for art_i, p in enumerate(art_parts):
+    for art_i, p in enumerate(art_sorted):
         m = p.mesh.copy()
-        # Render-only: lift above base; stagger coplanar colors so wordmarks win.
         m.apply_translation([0, 0, 0.15 + 0.05 * art_i])
         rparts.append(SolidPart(name=p.name, hex=p.hex, mesh=m, role=p.role))
     render_model = SolidModel(
@@ -340,7 +382,7 @@ def render_one(logo: Path, out_dir: Path) -> tuple[Path, list[dict]]:
         artwork_height_mm=model.artwork_height_mm,
         bounds_mm=model.bounds_mm,
     )
-    # Top-down first so letterforms/logos read clearly; then ¾ and side.
+    # Owner ask: top-down + lit ¾ (side kept for depth read)
     view_top = _rasterize_meshes(render_model, size=420, elev_deg=89, azim_deg=0)
     view_a = _rasterize_meshes(render_model, size=420, elev_deg=32, azim_deg=-52)
     view_b = _rasterize_meshes(render_model, size=420, elev_deg=14, azim_deg=50)
@@ -354,13 +396,13 @@ def render_one(logo: Path, out_dir: Path) -> tuple[Path, list[dict]]:
     combo.paste(view_a, (view_top.width + gap, 0))
     combo.paste(view_b, (view_top.width + view_a.width + 2 * gap, 0))
     ax5.imshow(np.asarray(combo))
-    _caption(ax5, "3D: top-down (logos) + front ¾ + side — each color its own raised solid.")
+    _caption(ax5, "3D: top-down + lit ¾ + side — each color its own raised solid.")
 
     view_top.save(out_dir / f"gate-{name}-3d-top.png")
     view_a.save(out_dir / f"gate-{name}-3d-a.png")
     view_b.save(out_dir / f"gate-{name}-3d-b.png")
 
-    fig.suptitle(f"Engine rebuild gate — {name}", fontsize=13, fontweight="bold")
+    fig.suptitle(title or f"Engine rebuild gate — {name}", fontsize=13, fontweight="bold")
     fig.tight_layout(rect=[0, 0.05, 1, 0.94])
     out_path = out_dir / f"gate-{name}-pipeline.png"
     fig.savefig(out_path, dpi=170, bbox_inches="tight", facecolor="white")
@@ -371,7 +413,9 @@ def render_one(logo: Path, out_dir: Path) -> tuple[Path, list[dict]]:
             f"  {row['name']:20s} {row['color']} Z=[{row['z_min']:.3f},{row['z_max']:.3f}] "
             f"vol={row['volume_mm3']:.1f} faces={row['faces']}"
         )
-    return out_path, table
+    for v in validation:
+        print("  WARN", v)
+    return out_path, table, validation
 
 
 def main():
@@ -383,24 +427,28 @@ def main():
             "/cursor/stores/bc-155ceb53-4871-4dac-814a-c5f4d23ca534/media/engine-rebuild-gate"
         ),
     )
+    ap.add_argument("--logo", type=Path, action="append", default=None)
+    ap.add_argument("--name", type=str, default=None)
+    ap.add_argument("--title", type=str, default=None)
     args = ap.parse_args()
     args.out.mkdir(parents=True, exist_ok=True)
-    logos = [
-        ROOT / "tests/fixtures/logos/marathon-style.png",
-        ROOT / "tests/fixtures/logos/exxonmobil-style.png",
-        ROOT / "tests/fixtures/logos/baymont-style.png",
-    ]
+    if args.logo:
+        logos = [(p, args.name, args.title) for p in args.logo]
+    else:
+        logos = [
+            (ROOT / "tests/fixtures/logos/marathon-style.png", None, None),
+            (ROOT / "tests/fixtures/logos/exxonmobil-style.png", None, None),
+            (ROOT / "tests/fixtures/logos/baymont-style.png", None, None),
+        ]
     all_tables = {}
-    for logo in logos:
-        _path, table = render_one(logo, args.out)
-        all_tables[logo.stem] = table
+    all_validation = {}
+    for logo, name, title in logos:
+        _path, table, validation = render_one(logo, args.out, name=name, title=title)
+        key = name or logo.stem
+        all_tables[key] = table
+        all_validation[key] = validation
 
     md = ["# Gate mesh inventory (assembled solids)\n"]
-    md.append(
-        "Root-cause note: per-color solids are present with raised Z above the base. "
-        "Earlier gate panel 5 looked single-color because the matplotlib/depth projection "
-        "failed to paint artwork meshes — not because meshes were missing.\n"
-    )
     for stem, table in all_tables.items():
         md.append(f"## {stem}\n")
         md.append("| name | color | role | Z min | Z max | volume mm³ | faces |")
@@ -411,8 +459,15 @@ def main():
                 f"{r['z_max']:.3f} | {r['volume_mm3']:.1f} | {r['faces']} |"
             )
         md.append("")
-    (args.out / "mesh-inventory.md").write_text("\n".join(md))
-    print("wrote", args.out / "mesh-inventory.md")
+        warns = all_validation.get(stem) or []
+        if warns:
+            md.append("Validation / warnings:")
+            for w in warns:
+                md.append(f"- `{w}`")
+            md.append("")
+    inv_name = "mesh-inventory-baymont-real.md" if args.name == "baymont-real" else "mesh-inventory.md"
+    (args.out / inv_name).write_text("\n".join(md))
+    print("wrote", args.out / inv_name)
 
 
 if __name__ == "__main__":

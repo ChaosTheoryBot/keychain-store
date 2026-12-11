@@ -33,6 +33,33 @@ def test_navy_plate_not_kept_as_opaque_majority():
     assert arr[110, 80, 3] > 128
 
 
+def test_exact_palette_keeps_small_fourth_color():
+    """Flat logos with ≤4 opaque RGBs must not lose a small accent to quantize."""
+    img = Image.new("RGBA", (80, 80), (0, 0, 0, 0))
+    px = img.load()
+    assert px is not None
+    # Large swoosh-like region
+    for y in range(10, 70):
+        for x in range(10, 50):
+            px[x, y] = (46, 171, 222, 255)
+    # Medium roof
+    for y in range(10, 40):
+        for x in range(50, 70):
+            px[x, y] = (35, 89, 148, 255)
+    # Small yellow panes (easy for FASTOCTREE to drop)
+    for y in range(45, 55):
+        for x in range(55, 65):
+            px[x, y] = (227, 207, 46, 255)
+    # Thin black
+    for y in range(60, 70):
+        for x in range(55, 70):
+            px[x, y] = (0, 0, 0, 255)
+    result = vectorize_artwork(img, max_colors=4, bg_mode="auto", target_width_mm=40)
+    hexs = {c.hex.upper() for c in result.colors}
+    assert "#E3CF2E" in hexs
+    assert any("palette_exact" in w for w in result.warnings)
+
+
 def test_vectorize_brand_logos_produce_colors(brand_logo: Path):
     result = vectorize_artwork(brand_logo, max_colors=4, bg_mode="auto", target_width_mm=40)
     assert result.color_count >= 1

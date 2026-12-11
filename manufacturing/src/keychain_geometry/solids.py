@@ -83,6 +83,20 @@ def _color_polys_mm(
     return out
 
 
+def _pick_base_hex(colors: list[ColorPath]) -> str | None:
+    """Prefer the color with the single largest island (solid body), not speckles."""
+    best_hex: str | None = None
+    best_island = -1.0
+    for c in colors:
+        if not c.polygons:
+            continue
+        island = max(p.area for p in c.polygons)
+        if island > best_island:
+            best_island = island
+            best_hex = c.hex
+    return best_hex
+
+
 def build_solid_model(
     colors: list[ColorPath],
     contour: ContourResult,
@@ -97,7 +111,8 @@ def build_solid_model(
     """
     Build base plate + raised per-color artwork solids.
 
-    Largest color becomes base filament by default; others raise as artwork.
+    Base filament defaults to the color with the largest single island
+    (swoosh / body), not a fragmented gap-filler that only wins on sum.
     """
     parts: list[SolidPart] = []
     plate = contour.plate
@@ -114,32 +129,31 @@ def build_solid_model(
         if body.is_empty:
             body = plate
 
-    base_mesh = _extrude(body if isinstance(body, Polygon) else max(body.geoms, key=lambda g: g.area), thickness_mm, 0.0)
+    base_mesh = _extrude(
+        body if isinstance(body, Polygon) else max(body.geoms, key=lambda g: g.area),
+        thickness_mm,
+        0.0,
+    )
     if base_mesh is None:
         raise ValueError("base extrusion failed")
 
-    # Determine base color
-    sorted_colors = sorted(colors, key=lambda c: sum(p.area for p in c.polygons), reverse=True)
-    bh = base_hex or (sorted_colors[0].hex if sorted_colors else "#F5F5F0")
+    bh = base_hex or _pick_base_hex(colors) or "#F5F5F0"
     parts.append(SolidPart(name="base", hex=bh, mesh=base_mesh, role="base"))
 
     mm_layers = _color_polys_mm(colors, px_per_mm=px_per_mm, center=pixel_bounds_center)
     clip = plate.buffer(-0.05)
     for hx, polys in mm_layers:
         if hx.upper() == bh.upper() and len(mm_layers) > 1:
-            # Skip largest as raised duplicate of base fill
+            # Skip base filament as raised duplicate of plate fill
             continue
         merged = unary_union(polys).intersection(clip)
         if merged.is_empty:
             continue
-        # One AMS part per filament color (islands concatenated into one mesh)
         island_meshes = []
         geoms = [merged] if merged.geom_type == "Polygon" else list(getattr(merged, "geoms", []))
         for g in geoms:
             if g.is_empty or g.area < 1e-4:
                 continue
-            # Sit on the base top face (manufacturing stack). Preview rasterizer
-            # depth-biases artwork so coplanar tops do not z-fight on screen.
             mesh = _extrude(g, artwork_height_mm, thickness_mm)
             if mesh is not None and len(mesh.faces):
                 island_meshes.append(mesh)

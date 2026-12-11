@@ -128,15 +128,26 @@ def _prepare_raster(
             elif err:
                 warnings.append(err)
 
-    # Quantize opaque pixels via Pillow for stable AMS palette
-    # Keep alpha from cleaned image.
-    q = cleaned.quantize(colors=max(1, min(max_colors, 4)), method=Image.Quantize.FASTOCTREE)
-    q_rgba = q.convert("RGBA")
-    # Restore transparency from cleaned alpha
+    # AMS palette: if opaque pixels already use ≤ max_colors exact RGB
+    # values (flat logo art), keep them — FASTOCTREE otherwise merges small
+    # but critical colors (e.g. yellow window panes → black).
     ca = np.array(cleaned)
+    opaque = ca[:, :, 3] >= 32
+    unique: dict[tuple[int, int, int], int] = {}
+    for rgb in ca[opaque][:, :3]:
+        key = (int(rgb[0]), int(rgb[1]), int(rgb[2]))
+        unique[key] = unique.get(key, 0) + 1
+    limit = max(1, min(max_colors, 4))
+    if 0 < len(unique) <= limit:
+        qa = ca.copy()
+        qa[ca[:, :, 3] < 32] = 0
+        warnings.append(f"palette_exact:{len(unique)}_opaque_colors")
+        return Image.fromarray(qa, "RGBA"), background_removed, rembg_used, warnings
+
+    q = cleaned.quantize(colors=limit, method=Image.Quantize.FASTOCTREE)
+    q_rgba = q.convert("RGBA")
     qa = np.array(q_rgba)
     qa[:, :, 3] = ca[:, :, 3]
-    # Clear near-transparent
     qa[qa[:, :, 3] < 32] = 0
     return Image.fromarray(qa, "RGBA"), background_removed, rembg_used, warnings
 
