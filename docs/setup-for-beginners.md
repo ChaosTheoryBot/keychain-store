@@ -1,16 +1,16 @@
 # Setup guide for beginners (no coding experience needed)
 
-This walkthrough gets the keychain website running on **your computer** and connects it to a **free Supabase** account. You do **not** need to paste any secret keys into chat, email, or Slack — keep them only in a local file on your machine.
+This walkthrough gets **Custom Keyworks** running on **your computer** and connects it to a **free Supabase** account. You do **not** need to paste any secret keys into chat, email, or Slack — keep them only in a local file on your machine.
 
 **Time:** roughly 20–40 minutes the first time.  
-**What you will have at the end:** the site opens in your browser; you can create an account (once Supabase is configured).
+**What you will have at the end:** the site opens in your browser; you can create an account and open Admin as the shop owner.
 
 ---
 
 ## What you are installing (plain English)
 
 | Piece | What it is |
-| --- | --- | --- |
+| --- | --- |
 | **This project (GitHub)** | The website code |
 | **Node.js** | Runs the website on your computer |
 | **Supabase (free)** | Online database + login system (email/password) |
@@ -46,86 +46,116 @@ In a terminal, go to a folder where you keep projects, then:
 git clone https://github.com/ChaosTheoryBot/keychain-store.git
 cd keychain-store
 git checkout main
+git pull
 ```
 
 ---
 
 ## Step 3 — Create a free Supabase project
 
+Exact clicks:
+
 1. Open https://supabase.com and sign up (GitHub login is fine).  
 2. Click **New project**.  
 3. Choose an organization (create one if asked).  
-4. Name the project something like `keychain-store`.  
-5. Set a **database password** — save it in a password manager. You rarely need it for this guide, but do not lose it.  
-6. Pick a region close to you.  
-7. Wait until the project finishes creating (green / ready).
+4. **Name** the project something like `custom-keyworks`.  
+5. Set a **Database Password** — save it in a password manager. You rarely need it for this guide, but do not lose it.  
+6. Pick a **Region** close to you.  
+7. Click **Create new project**.  
+8. Wait until the project finishes creating (dashboard shows the project as ready).
 
 **Cost:** the free tier is enough to start. See `docs/costs.md` if you want later limits explained.
 
 ---
 
-## Step 4 — Apply the database setup (migrations)
+## Step 4 — Apply the database setup (one paste)
 
-The project includes SQL files that create tables, security rules, and storage buckets.
+The file **`supabase/all-migrations.sql`** is every database migration in order (Phases 1, 2, 4, and 5). Paste it **once** into a **fresh** Supabase project.
 
-1. In Supabase, open **SQL Editor**.  
-2. Click **New query**.  
-3. On your computer, open this file in a text editor:  
-   `supabase/migrations/20261206120000_phase1_foundation.sql`  
-4. Copy **all** of its contents and paste into the SQL Editor.  
-5. Click **Run**. Wait until it succeeds.  
-6. New query again. Open and run:  
-   `supabase/migrations/20261206200000_phase2_studio.sql`  
-7. Confirm **Storage** shows private buckets such as `customer-uploads` and `ai-outputs` (names may appear after the first migration).
+Exact clicks:
 
-If something errors, stop and note the message — do not invent workarounds that disable security (RLS).
+1. In the left sidebar, click **SQL Editor**.  
+2. Click **New query** (or **+ New query**).  
+3. On your computer, open this file from the project folder:  
+   **`supabase/all-migrations.sql`**  
+   (In Cursor/VS Code: open the file from the file tree. On Mac you can also open it in TextEdit.)  
+4. Select **all** of the file contents (**Cmd+A** / **Ctrl+A**) and copy (**Cmd+C** / **Ctrl+C**).  
+5. Click inside the Supabase SQL Editor and paste (**Cmd+V** / **Ctrl+V**).  
+6. Click **Run** (bottom-right of the editor, or **Ctrl/Cmd+Enter**).  
+7. Wait until it finishes. You should see a success result with **no red errors**.
+
+Then confirm storage buckets exist:
+
+8. Left sidebar → **Storage**.  
+9. You should see private buckets such as **`customer-uploads`**, **`ai-outputs`**, **`production-files`**, and **`manufacturing-previews`**.
+
+If something errors, **stop**. Do not invent workarounds that disable security (RLS). Prefer a brand-new Supabase project and paste `all-migrations.sql` again rather than half-applying files.
+
+> Tip: You can still run the individual files under `supabase/migrations/` one-by-one in filename order if you prefer. The combined file is the same SQL in the same order.
 
 ---
 
-## Step 5 — Turn on Auth redirect URLs
+## Step 5 — Auth URL configuration (localhost + customkeyworks.com)
 
-1. In Supabase: **Authentication → URL configuration** (wording may vary slightly).  
-2. Set **Site URL** to: `http://localhost:3000` (later, for production: `https://customkeyworks.com`)  
-3. Add to **Redirect URLs**:  
+Exact clicks:
+
+1. Left sidebar → **Authentication**.  
+2. Open **URL Configuration** (under Authentication settings / Configuration — look for **URL Configuration**).  
+3. Set **Site URL** to:  
+   `http://localhost:3000`  
+   (When the live site is on Cloudflare later, change Site URL to `https://customkeyworks.com`.)  
+4. Under **Redirect URLs**, add **each** of these (one per line / one “Add URL” each, depending on the UI):  
    - `http://localhost:3000/auth/callback`  
-   - (later) `https://customkeyworks.com/auth/callback`  
-4. Save.
+   - `https://customkeyworks.com/auth/callback`  
+   - `https://www.customkeyworks.com/auth/callback` *(optional, only if you will use www)*  
+5. Click **Save**.
 
-This lets “confirm email” and “reset password” links return to your local site.
+This lets “confirm email” and “reset password” links return to your local site now, and to **customkeyworks.com** after you deploy.
 
 ---
 
-## Step 6 — Copy your public Supabase keys into a local file
+## Step 6 — Which keys go in `web/.env.local`
 
-1. In Supabase: **Project Settings → API**.  
-2. You will see:  
-   - **Project URL**  
-   - **anon public** key  
-3. On your computer, copy the example env file:
+Exact clicks for the keys:
+
+1. Left sidebar → **Project Settings** (gear icon).  
+2. Click **API**.  
+3. You will see:  
+   - **Project URL** → this is `NEXT_PUBLIC_SUPABASE_URL`  
+   - **anon public** (or **Publishable**) key → this is `NEXT_PUBLIC_SUPABASE_ANON_KEY`  
+4. On your computer, from the project root:
 
 ```bash
 cp .env.example web/.env.local
 ```
 
-4. Open `web/.env.local` in a text editor. Fill in **only** these for now:
+5. Open **`web/.env.local`** in a text editor. For local browsing + login, fill **only**:
 
 ```bash
 NEXT_PUBLIC_SITE_URL=http://localhost:3000
 NEXT_PUBLIC_SUPABASE_URL=paste-your-project-url-here
 NEXT_PUBLIC_SUPABASE_ANON_KEY=paste-your-anon-key-here
+OWNER_EMAILS=you@your-email.com
 ```
 
-For local development, keep `NEXT_PUBLIC_SITE_URL` as `http://localhost:3000`. When the live site is on Cloudflare, change it to `https://customkeyworks.com` (and add that URL + `https://customkeyworks.com/auth/callback` in Supabase Auth settings).
+Replace `you@your-email.com` with the **same email you will use to Sign up** on the website. That marks you as the shop **owner** (admin) when the account is created.
 
-5. Optional: set `OWNER_EMAILS` to the email you will sign up with (comma-separated if several). That helps mark you as the shop owner in the database. You can also set the owner role later in Supabase **Table Editor → profiles**.
+### What each name means
+
+| Name in `.env.local` | Where you copy it from | Needed to start? |
+| --- | --- | --- |
+| `NEXT_PUBLIC_SITE_URL` | Type `http://localhost:3000` yourself | Yes (local) |
+| `NEXT_PUBLIC_SUPABASE_URL` | Project Settings → API → Project URL | Yes |
+| `NEXT_PUBLIC_SUPABASE_ANON_KEY` | Project Settings → API → anon / public key | Yes |
+| `OWNER_EMAILS` | Your own signup email (comma-separated if several) | Strongly recommended |
+| `SUPABASE_SERVICE_ROLE_KEY` | Project Settings → API → **service_role** (secret) | **No** for login/browsing. Only for the manufacturing worker / some server jobs later. Keep it off your laptop until you need the worker. |
+| Stripe / OpenAI keys | Leave empty for now | No |
 
 **Never:**
 
 - Paste the **service_role** key into chat or commit it to GitHub  
 - Commit `web/.env.local` (it is gitignored on purpose)  
-- Share screenshots that show full secret keys
-
-The **service_role** key is only for a future manufacturing worker on a private server. Leave `SUPABASE_SERVICE_ROLE_KEY=` empty for local browsing and login.
+- Share screenshots that show full secret keys  
 
 ---
 
@@ -141,19 +171,33 @@ When it says the server is ready, open a browser to:
 
 **http://localhost:3000**
 
-You should see the homepage (“Your Ideas. Made Real.”).
+You should see the Custom Keyworks homepage (“Your Ideas. Made Real.”).
 
 ---
 
-## Step 8 — Create your account
+## Step 8 — Create your account (and become admin / owner)
 
-1. Click **Sign up** (or open http://localhost:3000/signup).  
-2. Use a real email you can check.  
+1. On the site, click **Sign up** (or open http://localhost:3000/signup).  
+2. Use the **same email** you put in `OWNER_EMAILS`.  
 3. Confirm the email if Supabase sends one (check spam).  
+   - If email confirmation is annoying while testing: Supabase → **Authentication** → **Providers** → **Email** → you can temporarily disable “Confirm email” on a free project. Re-enable before real customers.  
 4. Sign in. Visit **Account**.  
-5. If you set yourself as owner, **Admin** should open; otherwise it stays customer-only.
+5. Open **Admin** in the nav (or http://localhost:3000/admin). If you see the production dashboard, you are the owner.
 
-**Design Studio** (`/studio`) needs you to be signed in. Without an OpenAI key it will refuse real AI calls unless you deliberately enable the labeled **dev-only mock** (see below) — that is intentional so you do not get surprise bills.
+### If Admin is missing — promote yourself in Supabase
+
+Exact clicks:
+
+1. Supabase left sidebar → **Table Editor**.  
+2. Open the **`profiles`** table.  
+3. Find the row with your email.  
+4. Edit the **`role`** column from `customer` to **`owner`**.  
+5. Save.  
+6. Refresh the website and open **/admin** again.
+
+(Optional SQL instead of clicking: SQL Editor → New query → run  
+`update public.profiles set role = 'owner' where email = 'you@your-email.com';`  
+using your real email. Do not paste that email into chat if you do not want to.)
 
 ---
 
@@ -180,8 +224,9 @@ When you are ready to go online:
 1. Create a Cloudflare account.  
 2. Install Wrangler / connect GitHub per Cloudflare’s Next.js (OpenNext) docs.  
 3. Add the **same** public env vars as secrets/vars on the Worker (`NEXT_PUBLIC_SUPABASE_URL`, anon key, site URL).  
-4. Point your custom domain at Cloudflare (free SSL).  
-5. Budget **Workers Paid (~$5/month)** before launch — the free 10 ms CPU limit is usually too small for this app. Set a spending limit.
+4. Point **customkeyworks.com** DNS at Cloudflare (free SSL).  
+5. Set `NEXT_PUBLIC_SITE_URL=https://customkeyworks.com` and keep the Auth redirect URLs from Step 5.  
+6. Budget **Workers Paid (~$5/month)** before launch — the free 10 ms CPU limit is usually too small for this app. Set a spending limit.
 
 Full decision notes: `docs/architecture.md` and `docs/costs.md`.  
 **Do not** claim the site is “deployed” until you have actually run a successful deploy with your own account.
@@ -190,11 +235,11 @@ Full decision notes: `docs/architecture.md` and `docs/costs.md`.
 
 ## Where Stripe test mode fits (later)
 
-Payments are a later phase. When ready:
+Payments need Stripe after the storefront/auth work. When ready:
 
 1. Create a Stripe account.  
 2. Use **test mode** keys only at first.  
-3. Put keys in env / Cloudflare secrets — not in the repo.  
+3. Put keys only in env / Cloudflare secrets — not in the repo, never in chat.  
 4. Configure the webhook endpoint and verify signatures before fulfilling orders.
 
 You can develop the storefront and studio without Stripe.
@@ -205,8 +250,11 @@ You can develop the storefront and studio without Stripe.
 
 - [ ] Homepage loads at http://localhost:3000  
 - [ ] Privacy and Terms pages open  
+- [ ] `supabase/all-migrations.sql` ran once with no errors  
+- [ ] Storage shows the private buckets  
 - [ ] Signup / login works with your Supabase project  
 - [ ] Account page shows your email  
+- [ ] **/admin** opens for your owner account  
 - [ ] `web/.env.local` exists only on your machine and is not on GitHub  
 
 ---
@@ -216,8 +264,9 @@ You can develop the storefront and studio without Stripe.
 | Symptom | Likely fix |
 | --- | --- |
 | Auth says “not configured” | `web/.env.local` missing URL or anon key; restart `npm run dev` |
-| Login redirect fails | Supabase Auth redirect URL must include `http://localhost:3000/auth/callback` |
-| SQL errors on migrate | Run Phase 1 SQL before Phase 2; use a fresh project if unsure |
+| Login redirect fails | Supabase Auth → URL Configuration must include `http://localhost:3000/auth/callback` |
+| SQL errors on migrate | Use a **fresh** project and paste `supabase/all-migrations.sql` once |
+| Admin missing | Set `OWNER_EMAILS` before signup, or set `profiles.role` to `owner` in Table Editor |
 | `npm` / `node` not found | Reinstall Node LTS and reopen the terminal |
 | Studio / AI errors | Expected without OpenAI key unless `ALLOW_DEV_ONLY_MOCKS=true` locally |
 
