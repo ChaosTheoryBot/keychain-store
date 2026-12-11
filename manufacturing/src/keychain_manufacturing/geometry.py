@@ -25,10 +25,13 @@ from keychain_manufacturing.models import (
 from keychain_manufacturing.silhouette import (
     SilhouetteError,
     SilhouetteResult,
+    attach_nameplate,
     build_silhouette_from_mask,
     fit_text_in_silhouette,
+    normalize_ring_side,
     opaque_mask_from_layers,
     opaque_mask_from_rgba,
+    place_ring_boss,
 )
 
 
@@ -55,15 +58,23 @@ def oval_polygon(hw: float, hh: float) -> Polygon:
 
 
 def build_plaque_outline(cfg: JobConfig) -> Polygon:
-    """Legacy geometric plaque outlines (circle / oval / rect)."""
+    """Geometric plaque outlines (circle / square / rect / oval)."""
     w, h = cfg.dimensions.width_mm, cfg.dimensions.height_mm
-    hw, hh = w / 2.0, h / 2.0
+    if cfg.shape == ShapeKind.SQUARE:
+        side = min(w, h)
+        hw = hh = side / 2.0
+    else:
+        hw, hh = w / 2.0, h / 2.0
     if cfg.shape == ShapeKind.CIRCLE:
         return Point(0, 0).buffer(min(hw, hh), quad_segs=64)
     if cfg.shape == ShapeKind.OVAL:
         return oval_polygon(hw, hh)
     if cfg.shape == ShapeKind.RECTANGLE:
-        return box(-hw, -hh, hw, hh)
+        # Slight rounded corners (owner: square/rectangle not sharp)
+        return _rounded_rect(hw, hh, min(max(cfg.corner_radius_mm, 1.5), 2.5))
+    if cfg.shape == ShapeKind.SQUARE:
+        # Slight corner radius so edges print cleanly without sharp spikes
+        return _rounded_rect(hw, hh, min(cfg.corner_radius_mm, 2.0))
     return _rounded_rect(hw, hh, cfg.corner_radius_mm)
 
 
@@ -97,6 +108,10 @@ def resolve_silhouette(
     # Auto ring-boss unless the job explicitly disables it (hole.auto=False).
     auto_ring = cfg.hole.auto
     hole_override = None if auto_ring else cfg.hole
+    want_nameplate = bool(
+        cfg.nameplate
+        or (cfg.text and cfg.text.content and cfg.text.content.strip())
+    )
 
     return build_silhouette_from_mask(
         mask,
@@ -108,7 +123,105 @@ def resolve_silhouette(
         auto_ring=auto_ring,
         hole_override=hole_override,
         ring_x_bias=cfg.ring_x_bias,
+        ring_side=cfg.ring_side,
+        nameplate=want_nameplate,
     )
+
+
+def build_geometric_body_with_ring(
+    cfg: JobConfig,
+) -> tuple[Polygon, HoleSpec, Polygon | None]:
+    """Build plaque + fresh ring boss for geometric shapes (rebuild from scratch)."""
+    ring_side = normalize_ring_side(cfg.ring_side, cfg.ring_x_bias)
+    boss_od = cfg.hole.diameter_mm + 2.0 * cfg.tolerances.min_wall_mm + 0.4
+    # Shrink plaque so finished bounds (body + boss) stay within 60 mm
+    reserve = boss_od * 0.7
+    w = cfg.dimensions.width_mm
+    h = cfg.dimensions.height_mm
+    if ring_side == "top":
+        fit_w, fit_h = w, max(18.0, h - reserve)
+    else:
+        fit_w, fit_h = max(18.0, w - reserve), h
+
+    # Temporarily override dims for outline, then restore via local copies
+    saved = (cfg.dimensions.width_mm, cfg.dimensions.height_mm)
+    cfg.dimensions.width_mm = fit_w
+    cfg.dimensions.height_mm = fit_h
+    try:
+        outline = build_plaque_outline(cfg)
+    finally:
+        cfg.dimensions.width_mm, cfg.dimensions.height_mm = saved
+
+    if cfg.nameplate or (cfg.text and cfg.text.content and cfg.text.content.strip()):
+        outline, _plate = attach_nameplate(outline)
+
+    if cfg.hole.auto:
+        body, hole, boss = place_ring_boss(
+            outline,
+            hole_diameter_mm=cfg.hole.diameter_mm,
+            min_wall_mm=cfg.tolerances.min_wall_mm,
+            x_bias=cfg.ring_x_bias,
+            side=ring_side,
+        )
+    else:
+        body, hole, boss = outline, cfg.hole, None
+
+    # Center finished body
+    minx, miny, maxx, maxy = body.bounds
+    ox = -(minx + maxx) / 2.0
+    oy = -(miny + maxy) / 2.0
+    body = translate(body, xoff=ox, yoff=oy)
+    if boss is not None:
+        boss = translate(boss, xoff=ox, yoff=oy)
+    hole = HoleSpec(
+        x_mm=hole.x_mm + ox,
+        y_mm=hole.y_mm + oy,
+        diameter_mm=hole.diameter_mm,
+        auto=hole.auto,
+    )
+
+    bw = maxx - minx
+    bh = maxy - miny
+    if bw > cfg.dimensions.width_mm + 1e-3 or bh > cfg.dimensions.height_mm + 1e-3:
+        # Scale down around origin to fit target envelope
+        from shapely.affinity import scale as shp_scale
+
+        sx = cfg.dimensions.width_mm / max(bw, 1e-6)
+        sy = cfg.dimensions.height_mm / max(bh, 1e-6)
+        s = min(sx, sy, 1.0) * 0.98
+        body = shp_scale(body, xfact=s, yfact=s, origin=(0, 0))
+        if boss is not None:
+            boss = shp_scale(boss, xfact=s, yfact=s, origin=(0, 0))
+        hole = HoleSpec(
+            x_mm=hole.x_mm * s,
+            y_mm=hole.y_mm * s,
+            diameter_mm=hole.diameter_mm,  # hole size stays absolute — re-place if needed
+            auto=True,
+        )
+        # Re-place boss at absolute hole size after scale
+        body_no_boss = outline
+        body_no_boss = translate(body_no_boss, xoff=ox, yoff=oy)
+        body_no_boss = shp_scale(body_no_boss, xfact=s, yfact=s, origin=(0, 0))
+        body, hole, boss = place_ring_boss(
+            body_no_boss,
+            hole_diameter_mm=cfg.hole.diameter_mm,
+            min_wall_mm=cfg.tolerances.min_wall_mm,
+            side=ring_side,
+        )
+        minx, miny, maxx, maxy = body.bounds
+        ox2 = -(minx + maxx) / 2.0
+        oy2 = -(miny + maxy) / 2.0
+        body = translate(body, xoff=ox2, yoff=oy2)
+        if boss is not None:
+            boss = translate(boss, xoff=ox2, yoff=oy2)
+        hole = HoleSpec(
+            x_mm=hole.x_mm + ox2,
+            y_mm=hole.y_mm + oy2,
+            diameter_mm=hole.diameter_mm,
+            auto=True,
+        )
+
+    return body, hole, boss
 
 
 def build_body_outline(
@@ -287,17 +400,23 @@ def generate_model(
 
     For ``shape=silhouette`` the body follows the artwork subject outline
     (not a round/rect plaque), with automatic ring-boss placement.
+    Geometric shapes (circle / square / rectangle) also rebuild a fresh
+    ring attachment for the selected left / top / right position.
     """
     sil: SilhouetteResult | None = None
+    ring_boss_2d = None
+    ring_side = normalize_ring_side(cfg.ring_side, cfg.ring_x_bias)
     if cfg.shape == ShapeKind.SILHOUETTE:
         sil = resolve_silhouette(cfg, artwork)
         # Persist auto-placed hole back onto config for validation/export
         cfg.hole = sil.hole
         outline = sil.body
+        ring_boss_2d = sil.ring_boss
         # Artwork is mapped into the subject (inside the border), not the full body
         art_frame = sil.subject
     else:
-        outline = build_plaque_outline(cfg)
+        outline, hole_spec, ring_boss_2d = build_geometric_body_with_ring(cfg)
+        cfg.hole = hole_spec
         art_frame = outline
 
     hole = hole_polygon(cfg)
@@ -477,7 +596,15 @@ def generate_model(
         combined = trimesh.util.concatenate([p.mesh for p in parts])
         bounds = tuple(float(x) for x in combined.bounds.flatten())
 
-    return ManufacturedModel(job_id=cfg.job_id, parts=parts, body_bounds=bounds)
+    return ManufacturedModel(
+        job_id=cfg.job_id,
+        parts=parts,
+        body_bounds=bounds,
+        ring_boss_2d=ring_boss_2d,
+        body_2d=outline,
+        hole=cfg.hole,
+        ring_side=ring_side,
+    )
 
 
 def mesh_volume(mesh: trimesh.Trimesh) -> float:

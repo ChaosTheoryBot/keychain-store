@@ -9,6 +9,10 @@ import {
   HOLE_PLACEMENT_OPTIONS,
   NFC_MOUNT_OPTIONS,
   FALLBACK_CONSTRAINTS,
+  SHAPE_OPTIONS,
+  normalizeHolePlacement,
+  type HolePlacementId,
+  type ShapeId,
 } from "@/config/product";
 import {
   AMS_MAX_FILAMENT_COLORS,
@@ -97,9 +101,22 @@ export function ConfigureClient({
 
   const [text, setText] = useState(reorder.text ?? "");
   const [font, setFont] = useState(reorder.font ?? "Outfit");
-  const [holePlacement, setHolePlacement] = useState(
-    reorder.holePlacement ?? "top_center",
+  const [holePlacement, setHolePlacement] = useState<HolePlacementId>(() =>
+    normalizeHolePlacement(String(reorder.holePlacement ?? "top_center")),
   );
+  const [shape, setShape] = useState<ShapeId>(() => {
+    const raw = String(reorder.shape ?? "custom_contour");
+    if (raw === "silhouette") return "custom_contour";
+    if (
+      raw === "custom_contour" ||
+      raw === "circle" ||
+      raw === "square" ||
+      raw === "rectangle"
+    ) {
+      return raw;
+    }
+    return "custom_contour";
+  });
   const [widthMm, setWidthMm] = useState(
     reorder.size?.widthMm ?? PRINT_DEFAULTS.widthMm,
   );
@@ -135,17 +152,13 @@ export function ConfigureClient({
   const [checkoutBusy, setCheckoutBusy] = useState(false);
   const [artworkUrl, setArtworkUrl] = useState<string | null>(null);
 
-  const shape = "silhouette";
   const allowedHoles =
-    FALLBACK_CONSTRAINTS.allowed_hole_placements.silhouette ?? [
-      "top_center",
-      "top_left",
-      "top_right",
-    ];
-  const effectiveHolePlacement: "top_center" | "top_left" | "top_right" = (
+    FALLBACK_CONSTRAINTS.allowed_hole_placements[shape] ??
+    FALLBACK_CONSTRAINTS.allowed_hole_placements.custom_contour;
+  const effectiveHolePlacement: HolePlacementId = (
     allowedHoles as readonly string[]
   ).includes(holePlacement)
-    ? (holePlacement as "top_center" | "top_left" | "top_right")
+    ? holePlacement
     : "top_center";
 
   useEffect(() => {
@@ -217,6 +230,7 @@ export function ConfigureClient({
       widthMm,
       heightMm,
       thicknessMm,
+      shape,
       effectiveHolePlacement,
       quantity,
       nfcEnabled,
@@ -416,25 +430,85 @@ export function ConfigureClient({
 
         <fieldset className="mt-6">
           <legend className="text-sm font-medium text-charcoal">
-            Ring position
+            Keychain shape
           </legend>
-          <div className="mt-2 flex flex-wrap gap-2">
+          <p className="mt-1 text-xs text-soft-gray">
+            Deterministic geometry — changing shape updates the live preview
+            without regenerating AI art. No price change.
+          </p>
+          <div className="mt-3 grid grid-cols-2 gap-3 sm:grid-cols-4">
+            {SHAPE_OPTIONS.map((s) => {
+              const selected = shape === s.id;
+              return (
+                <button
+                  key={s.id}
+                  type="button"
+                  onClick={() => setShape(s.id)}
+                  aria-pressed={selected}
+                  className={`rounded-2xl border px-3 py-3 text-left transition ${
+                    selected
+                      ? "border-accent bg-accent/10 ring-2 ring-accent"
+                      : "border-border bg-background-elevated hover:border-charcoal/30"
+                  }`}
+                >
+                  <span
+                    className="mb-2 flex h-12 items-center justify-center"
+                    aria-hidden
+                  >
+                    <ShapeGlyph shape={s.id} active={selected} />
+                  </span>
+                  <span className="block text-sm font-semibold text-charcoal">
+                    {s.label}
+                  </span>
+                  <span className="mt-0.5 block text-[11px] text-soft-gray">
+                    {s.description}
+                  </span>
+                </button>
+              );
+            })}
+          </div>
+        </fieldset>
+
+        <fieldset className="mt-6">
+          <legend className="text-sm font-medium text-charcoal">
+            Key ring position
+          </legend>
+          <p className="mt-1 text-xs text-soft-gray">
+            Relocates the integrated ring attachment and 5 mm hole immediately.
+            No extra charge.
+          </p>
+          <div className="mt-3 grid grid-cols-3 gap-3">
             {HOLE_PLACEMENT_OPTIONS.filter((h) =>
-              allowedHoles.includes(h.id),
-            ).map((h) => (
-              <button
-                key={h.id}
-                type="button"
-                onClick={() => setHolePlacement(h.id)}
-                className={`rounded-full px-3 py-1.5 text-xs font-semibold transition ${
-                  effectiveHolePlacement === h.id
-                    ? "bg-accent text-white"
-                    : "border border-border bg-background-elevated text-charcoal"
-                }`}
-              >
-                {h.label}
-              </button>
-            ))}
+              (allowedHoles as readonly string[]).includes(h.id),
+            ).map((h) => {
+              const selected = effectiveHolePlacement === h.id;
+              return (
+                <button
+                  key={h.id}
+                  type="button"
+                  onClick={() => setHolePlacement(h.id)}
+                  aria-pressed={selected}
+                  className={`rounded-2xl border px-3 py-3 text-left transition ${
+                    selected
+                      ? "border-accent bg-accent/10 ring-2 ring-accent"
+                      : "border-border bg-background-elevated hover:border-charcoal/30"
+                  }`}
+                >
+                  <span
+                    className="mb-2 flex h-12 items-center justify-center"
+                    aria-hidden
+                  >
+                    <RingGlyph position={h.id} active={selected} />
+                  </span>
+                  <span className="block text-sm font-semibold text-charcoal">
+                    {h.label}
+                  </span>
+                  <span className="mt-0.5 block text-[11px] text-soft-gray">
+                    {h.description}
+                  </span>
+                </button>
+              );
+            })}
           </div>
         </fieldset>
 
@@ -526,9 +600,8 @@ export function ConfigureClient({
           thicknessMm={thicknessMm}
           holeDiameterMm={PRINT_DEFAULTS.holeDiameterMm}
           borderMm={PRINT_DEFAULTS.borderMm}
-          holePlacement={
-            effectiveHolePlacement as "top_center" | "top_left" | "top_right"
-          }
+          shape={shape}
+          holePlacement={effectiveHolePlacement}
           artworkUrl={artworkUrl}
           nameText={text || undefined}
         />
@@ -653,5 +726,66 @@ export function ConfigureClient({
         </div>
       </aside>
     </div>
+  );
+}
+
+function ShapeGlyph({ shape, active }: { shape: ShapeId; active: boolean }) {
+  const stroke = active ? "var(--accent)" : "#78716C";
+  const fill = active ? "color-mix(in srgb, var(--accent) 18%, white)" : "#F5F5F0";
+  if (shape === "circle") {
+    return (
+      <svg width="40" height="40" viewBox="0 0 40 40">
+        <circle cx="20" cy="22" r="12" fill={fill} stroke={stroke} strokeWidth="2" />
+      </svg>
+    );
+  }
+  if (shape === "square") {
+    return (
+      <svg width="40" height="40" viewBox="0 0 40 40">
+        <rect x="10" y="12" width="20" height="20" rx="2" fill={fill} stroke={stroke} strokeWidth="2" />
+      </svg>
+    );
+  }
+  if (shape === "rectangle") {
+    return (
+      <svg width="40" height="40" viewBox="0 0 40 40">
+        <rect x="6" y="14" width="28" height="16" rx="2" fill={fill} stroke={stroke} strokeWidth="2" />
+      </svg>
+    );
+  }
+  // custom contour — irregular blob
+  return (
+    <svg width="40" height="40" viewBox="0 0 40 40">
+      <path
+        d="M20 8c4 0 9 3 10 8 1 4-1 7-3 9-2 2-5 4-7 4s-6-1-8-4c-3-3-4-7-3-10 1-4 6-7 11-7z"
+        fill={fill}
+        stroke={stroke}
+        strokeWidth="2"
+      />
+    </svg>
+  );
+}
+
+function RingGlyph({
+  position,
+  active,
+}: {
+  position: HolePlacementId;
+  active: boolean;
+}) {
+  const stroke = active ? "var(--accent)" : "#78716C";
+  const fill = active ? "color-mix(in srgb, var(--accent) 18%, white)" : "#F5F5F0";
+  const hole =
+    position === "left_side"
+      ? { cx: 8, cy: 20 }
+      : position === "right_side"
+        ? { cx: 32, cy: 20 }
+        : { cx: 20, cy: 8 };
+  return (
+    <svg width="40" height="40" viewBox="0 0 40 40">
+      <rect x="12" y="12" width="16" height="18" rx="3" fill={fill} stroke={stroke} strokeWidth="2" />
+      <circle cx={hole.cx} cy={hole.cy} r="4.5" fill="none" stroke={stroke} strokeWidth="2" />
+      <circle cx={hole.cx} cy={hole.cy} r="2" fill="#fff" stroke={stroke} strokeWidth="1.5" />
+    </svg>
   );
 }

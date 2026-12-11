@@ -24,15 +24,25 @@ class ManufacturingStatus(StrEnum):
 class ShapeKind(StrEnum):
     """Body outline mode.
 
-    ``silhouette`` extrudes the artwork subject outline (preferred product shape).
-    Legacy geometric plaques remain for compatibility / tests.
+    ``silhouette`` / ``custom_contour`` extrudes the artwork subject outline.
+    Geometric plaques: circle, square, rectangle (and legacy rounded/oval).
     """
 
     SILHOUETTE = "silhouette"
+    CUSTOM_CONTOUR = "custom_contour"
     CIRCLE = "circle"
+    SQUARE = "square"
     RECTANGLE = "rectangle"
     ROUNDED_RECTANGLE = "rounded_rectangle"
     OVAL = "oval"
+
+
+class RingSide(StrEnum):
+    """Key-ring attachment side on the finished body."""
+
+    LEFT = "left"
+    TOP = "top"
+    RIGHT = "right"
 
 
 class ArtworkMode(StrEnum):
@@ -187,11 +197,26 @@ class JobConfig:
     auto_fit_text: bool = True
     # Horizontal bias for auto ring boss (-1 left … +1 right).
     ring_x_bias: float = 0.0
+    # Explicit ring side: left | top | right (aliases accepted in from_dict).
+    ring_side: str = "top"
+    # Attach a connected nameplate under custom contour when text is present.
+    nameplate: bool = False
 
     @classmethod
     def from_dict(cls, data: dict[str, Any]) -> JobConfig:
         dims = Dimensions(**data["dimensions"]) if "dimensions" in data else Dimensions()
-        shape = ShapeKind(data.get("shape", "silhouette"))
+        raw_shape = str(data.get("shape", "silhouette")).lower().replace("-", "_")
+        shape_aliases = {
+            "custom_contour": "silhouette",
+            "subject": "silhouette",
+            "subject_silhouette": "silhouette",
+            "rounded_rect": "rounded_rectangle",
+            "tag": "rounded_rectangle",
+        }
+        shape = ShapeKind(shape_aliases.get(raw_shape, raw_shape))
+        # Prefer silhouette enum for custom_contour alias downstream
+        if raw_shape == "custom_contour":
+            shape = ShapeKind.SILHOUETTE
         hole_raw = data.get("hole") or {}
         if hole_raw:
             hole = HoleSpec(
@@ -203,8 +228,16 @@ class JobConfig:
             )
         else:
             hole = HoleSpec()
-        # Silhouette jobs default to automatic ring-boss placement
-        if shape == ShapeKind.SILHOUETTE and "auto" not in hole_raw:
+        # Contour + geometric plaques default to automatic ring-boss placement
+        contour_like = shape in (
+            ShapeKind.SILHOUETTE,
+            ShapeKind.CIRCLE,
+            ShapeKind.SQUARE,
+            ShapeKind.RECTANGLE,
+            ShapeKind.ROUNDED_RECTANGLE,
+            ShapeKind.OVAL,
+        )
+        if contour_like and "auto" not in hole_raw:
             hole.auto = True
         nfc_raw = data.get("nfc") or {}
         nfc = NfcSpec(
@@ -254,6 +287,18 @@ class JobConfig:
             silhouette_border_mm=float(data.get("silhouette_border_mm", 1.6)),
             auto_fit_text=bool(data.get("auto_fit_text", True)),
             ring_x_bias=float(data.get("ring_x_bias", 0.0)),
+            ring_side=str(
+                data.get("ring_side")
+                or data.get("hole_placement")
+                or data.get("holePlacement")
+                or "top"
+            ),
+            nameplate=bool(
+                data.get(
+                    "nameplate",
+                    bool(data.get("text") and data["text"].get("content")),
+                )
+            ),
         )
 
     def to_dict(self) -> dict[str, Any]:
@@ -311,8 +356,24 @@ class ColorMesh:
 
 
 @dataclass
+class ModifierMesh:
+    """Non-printable slicer modifier volume (localized process overrides)."""
+
+    name: str
+    mesh: Any  # trimesh.Trimesh
+    settings: dict[str, str] = field(default_factory=dict)
+
+
+@dataclass
 class ManufacturedModel:
     job_id: str
     parts: list[ColorMesh]
     preview_rgba: Any | None = None  # numpy array
     body_bounds: tuple[float, float, float, float, float, float] | None = None
+    # Optional Bambu/Orca modifier volumes (not counted as printable objects)
+    modifiers: list[ModifierMesh] = field(default_factory=list)
+    # 2D ring boss + hole after geometry build (for reinforcement / QC)
+    ring_boss_2d: Any | None = None
+    body_2d: Any | None = None
+    hole: HoleSpec | None = None
+    ring_side: str = "top"

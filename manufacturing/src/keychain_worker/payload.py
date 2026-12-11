@@ -7,6 +7,28 @@ from typing import Any
 from keychain_manufacturing.config import AMS_MAX_FILAMENT_COLORS
 
 
+def normalize_hole_placement(placement: str) -> str:
+    """Canonical ring placement ids used in order config + 3MF pipeline."""
+    key = (placement or "top_center").lower().replace(" ", "_").replace("-", "_")
+    aliases = {
+        "left": "left_side",
+        "left_side": "left_side",
+        "side_left": "left_side",
+        "top_left": "left_side",
+        "topleft": "left_side",
+        "right": "right_side",
+        "right_side": "right_side",
+        "side_right": "right_side",
+        "top_right": "right_side",
+        "topright": "right_side",
+        "top": "top_center",
+        "top_center": "top_center",
+        "topcenter": "top_center",
+        "center": "top_center",
+    }
+    return aliases.get(key, "top_center")
+
+
 def hole_from_placement(
     placement: str,
     width_mm: float,
@@ -15,38 +37,50 @@ def hole_from_placement(
     *,
     auto: bool = False,
 ) -> dict[str, float | bool]:
-    """Map configure UI hole placement → JobConfig hole offsets (mm, center origin)."""
+    """Map configure UI hole placement → JobConfig hole offsets (mm, center origin).
+
+    When ``auto=True`` the silhouette / geometric ring engine places the boss;
+    coordinates here are only a fallback for non-auto plaque cuts.
+    """
+    canon = normalize_hole_placement(placement)
     top = height_mm / 2.0 - diameter_mm - 2.0
     left = -(width_mm / 2.0 - diameter_mm - 2.0)
     right = width_mm / 2.0 - diameter_mm - 2.0
+    mid_y = 0.0
     table: dict[str, tuple[float, float]] = {
-        "top": (0.0, top),
-        "top-center": (0.0, top),
         "top_center": (0.0, top),
-        "top-left": (left, top),
-        "top_left": (left, top),
-        "top-right": (right, top),
-        "top_right": (right, top),
-        "center": (0.0, 0.0),
+        "left_side": (left, mid_y),
+        "right_side": (right, mid_y),
     }
-    x, y = table.get(placement.lower().replace(" ", "-"), (0.0, top))
+    x, y = table.get(canon, (0.0, top))
     return {"x_mm": x, "y_mm": y, "diameter_mm": diameter_mm, "auto": auto}
 
 
 def ring_x_bias_from_placement(placement: str) -> float:
     """Horizontal bias for silhouette auto ring boss (-1 left … +1 right)."""
-    key = placement.lower().replace(" ", "_").replace("-", "_")
-    if key in ("top_left", "topleft"):
+    canon = normalize_hole_placement(placement)
+    if canon == "left_side":
         return -0.55
-    if key in ("top_right", "topright"):
+    if canon == "right_side":
         return 0.55
     return 0.0
+
+
+def ring_side_from_placement(placement: str) -> str:
+    """Engine ring side: left | top | right."""
+    canon = normalize_hole_placement(placement)
+    if canon == "left_side":
+        return "left"
+    if canon == "right_side":
+        return "right"
+    return "top"
 
 
 def shape_to_engine(shape: str) -> str:
     s = (shape or "silhouette").lower().replace("-", "_").replace(" ", "_")
     aliases = {
         "silhouette": "silhouette",
+        "custom_contour": "silhouette",
         "subject": "silhouette",
         "subject_silhouette": "silhouette",
         "rounded_rect": "rounded_rectangle",
@@ -55,6 +89,7 @@ def shape_to_engine(shape: str) -> str:
         "tag": "rounded_rectangle",
         "circle": "circle",
         "oval": "oval",
+        "square": "square",
         "rectangle": "rectangle",
         "rounded_rectangle": "rounded_rectangle",
     }
@@ -73,22 +108,26 @@ def build_job_dict(
     """Produce JSON accepted by ``keychain_manufacturing.run_job`` / JobConfig."""
     cfg = configuration or {}
     size = cfg.get("size") or {}
-    width = float(size.get("widthMm") or size.get("width_mm") or 60)
-    height = float(size.get("heightMm") or size.get("height_mm") or 60)
+    # Owner default: 50 mm longest axis when size omitted (max envelope 60).
+    width = float(size.get("widthMm") or size.get("width_mm") or 50)
+    height = float(size.get("heightMm") or size.get("height_mm") or 50)
     thickness = float(size.get("thicknessMm") or size.get("thickness_mm") or 4)
     shape = shape_to_engine(str(cfg.get("shape") or "silhouette"))
-    hole_placement = str(cfg.get("holePlacement") or cfg.get("hole_placement") or "top_center")
+    hole_placement = normalize_hole_placement(
+        str(cfg.get("holePlacement") or cfg.get("hole_placement") or "top_center")
+    )
     # Owner decision: 5 mm hole with ≥3 mm wall (enforced via tolerances.min_wall_mm).
     hole_diameter = float(
         cfg.get("holeDiameterMm") or cfg.get("hole_diameter_mm") or 5.0
     )
     hole_diameter = 5.0
+    # All product shapes rebuild an integrated ring attachment from scratch.
     hole = hole_from_placement(
         hole_placement,
         width,
         height,
         diameter_mm=hole_diameter,
-        auto=(shape == "silhouette"),
+        auto=True,
     )
 
     palette = cfg.get("palette") or []
@@ -147,6 +186,14 @@ def build_job_dict(
         max(1, int(cfg.get("maxColors") or cfg.get("max_colors") or AMS_MAX_FILAMENT_COLORS)),
     )
 
+    # Square forces equal envelope; rectangle may use asymmetric size.
+    if shape == "square":
+        side = min(60.0, width, height)
+        width = height = side
+    elif shape == "circle":
+        side = min(60.0, width, height)
+        width = height = side
+
     return {
         "job_id": job_id,
         "order_id": order_id,
@@ -157,9 +204,12 @@ def build_job_dict(
             "thickness_mm": 4.0,
         },
         "shape": shape,
-        "corner_radius_mm": 4.0,
+        # Slight rounding on square/rectangle (owner); circles ignore this.
+        "corner_radius_mm": 2.0 if shape in ("square", "rectangle") else 4.0,
         "hole": hole,
         "ring_x_bias": ring_x_bias_from_placement(hole_placement),
+        "ring_side": ring_side_from_placement(hole_placement),
+        "hole_placement": hole_placement,
         "artwork_mode": "raised",
         "artwork_height_mm": art_h,
         "max_colors": max_colors,
@@ -167,6 +217,7 @@ def build_job_dict(
         "nfc": nfc_spec,
         "text": text_spec,
         "auto_fit_text": True,
+        "nameplate": bool(text_content) and shape == "silhouette",
         "silhouette_border_mm": border,
         "tolerances": {
             "min_wall_mm": 3.0,

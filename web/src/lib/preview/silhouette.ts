@@ -182,7 +182,137 @@ function toCenteredMm(
 /**
  * Extract a printable silhouette path from an ImageData / RGBA buffer.
  */
-export type HolePlacement = "top_center" | "top_left" | "top_right";
+export type HolePlacement =
+  | "top_center"
+  | "top_left"
+  | "top_right"
+  | "left_side"
+  | "right_side";
+
+export type PreviewShapeId =
+  | "custom_contour"
+  | "silhouette"
+  | "circle"
+  | "square"
+  | "rectangle";
+
+function placeHoleOnBody(
+  body: Point2[],
+  holeDiameterMm: number,
+  ringWallMm: number,
+  holePlacement: HolePlacement,
+): { x: number; y: number; radiusMm: number } {
+  const holeR = holeDiameterMm / 2;
+  const wall = ringWallMm;
+  let minX = Infinity;
+  let maxX = -Infinity;
+  let minY = Infinity;
+  let maxY = -Infinity;
+  for (const p of body) {
+    minX = Math.min(minX, p.x);
+    maxX = Math.max(maxX, p.x);
+    minY = Math.min(minY, p.y);
+    maxY = Math.max(maxY, p.y);
+  }
+  const cx = (minX + maxX) / 2;
+  const cy = (minY + maxY) / 2;
+  const key = holePlacement;
+  if (key === "left_side" || key === "top_left") {
+    return { x: minX + wall + holeR * 0.2, y: cy, radiusMm: holeR };
+  }
+  if (key === "right_side" || key === "top_right") {
+    return { x: maxX - wall - holeR * 0.2, y: cy, radiusMm: holeR };
+  }
+  return {
+    x: cx,
+    y: maxY - wall - holeR * 0.2,
+    radiusMm: holeR,
+  };
+}
+
+/** Deterministic geometric body for Circle / Square / Rectangle (no AI). */
+export function buildGeometricSilhouette(
+  shape: PreviewShapeId,
+  targetWidthMm: number,
+  targetHeightMm: number,
+  holeDiameterMm = 5,
+  ringWallMm = 3,
+  holePlacement: HolePlacement = "top_center",
+): SilhouettePath {
+  const boss = holeDiameterMm + 2 * ringWallMm;
+  const reserve = boss * 0.55;
+  let w = Math.min(60, targetWidthMm);
+  let h = Math.min(60, targetHeightMm);
+  const side = holePlacement;
+  if (side === "top_center" || side === "top_left" || side === "top_right") {
+    h = Math.max(18, h - reserve);
+  } else {
+    w = Math.max(18, w - reserve);
+  }
+  if (shape === "circle" || shape === "square") {
+    const s = Math.min(w, h);
+    w = h = s;
+  }
+
+  const exterior: Point2[] = [];
+  if (shape === "circle") {
+    const steps = 64;
+    for (let i = 0; i < steps; i++) {
+      const a = (i / steps) * Math.PI * 2;
+      exterior.push({
+        x: (w / 2) * Math.cos(a),
+        y: (h / 2) * Math.sin(a),
+      });
+    }
+  } else {
+    // Slightly rounded corners for square/rectangle (owner spec)
+    const hw = w / 2;
+    const hh = h / 2;
+    const r = Math.min(2.0, hw * 0.12, hh * 0.12);
+    const arc = (cx: number, cy: number, a0: number, a1: number) => {
+      const segs = 6;
+      for (let i = 0; i <= segs; i++) {
+        const t = a0 + ((a1 - a0) * i) / segs;
+        exterior.push({ x: cx + r * Math.cos(t), y: cy + r * Math.sin(t) });
+      }
+    };
+    // CCW from bottom-left corner arc
+    arc(-hw + r, -hh + r, Math.PI, (Math.PI * 3) / 2);
+    arc(hw - r, -hh + r, (Math.PI * 3) / 2, Math.PI * 2);
+    arc(hw - r, hh - r, 0, Math.PI / 2);
+    arc(-hw + r, hh - r, Math.PI / 2, Math.PI);
+  }
+
+  // Shift body away from ring so boss sits outside
+  let ox = 0;
+  let oy = 0;
+  if (side === "left_side" || side === "top_left") ox = reserve * 0.35;
+  else if (side === "right_side" || side === "top_right") ox = -reserve * 0.35;
+  else oy = -reserve * 0.3;
+  const body = exterior.map((p) => ({ x: p.x + ox, y: p.y + oy }));
+
+  // Approximate ring boss as extended outline bump via hole placement only
+  // (mesh uses hole circle; live preview relocates immediately).
+  const hole = placeHoleOnBody(body, holeDiameterMm, ringWallMm, holePlacement);
+  // Push hole into boss region outside plaque
+  if (side === "left_side" || side === "top_left") {
+    hole.x = Math.min(...body.map((p) => p.x)) - ringWallMm * 0.4;
+  } else if (side === "right_side" || side === "top_right") {
+    hole.x = Math.max(...body.map((p) => p.x)) + ringWallMm * 0.4;
+  } else {
+    hole.y = Math.max(...body.map((p) => p.y)) + ringWallMm * 0.4;
+  }
+
+  const xs = body.map((p) => p.x);
+  const ys = body.map((p) => p.y);
+  return {
+    exterior: body,
+    holes: [],
+    widthMm: Math.max(...xs) - Math.min(...xs) + boss * 0.5,
+    heightMm: Math.max(...ys) - Math.min(...ys) + boss * 0.5,
+    hole,
+  };
+}
 
 export function extractSilhouetteFromRgba(
   rgba: Uint8ClampedArray | Uint8Array,
@@ -248,24 +378,7 @@ export function extractSilhouetteFromRgba(
   const body = shift(bordered);
   const bodyHoles = holes.map(shift);
 
-  // Ring hole near top; wall ≥ ringWallMm; optional left/right bias
-  const holeR = holeDiameterMm / 2;
-  const wall = ringWallMm;
-  const topY = Math.max(...body.map((p) => p.y));
-  const halfW = w / 2;
-  const xBias =
-    holePlacement === "top_left"
-      ? -halfW * 0.28
-      : holePlacement === "top_right"
-        ? halfW * 0.28
-        : 0;
-  const hole = {
-    x: xBias,
-    y: topY - wall - holeR * 0.2,
-    radiusMm: holeR,
-  };
-  // Nudge hole upward into a boss feel — keep inside top band
-  hole.y = Math.min(hole.y, topY - wall * 0.5);
+  const hole = placeHoleOnBody(body, holeDiameterMm, ringWallMm, holePlacement);
 
   return {
     exterior: body,

@@ -53,8 +53,8 @@ export const studioConfig = {
   },
   preview: {
     /** Physical size estimate bounds (mm) for the lightweight 3D preview. */
-    defaultWidthMm: 40,
-    defaultHeightMm: 40,
+    defaultWidthMm: 50,
+    defaultHeightMm: 50,
     defaultThicknessMm: 4,
     holeDiameterMm: 5,
     minWidthMm: 25,
