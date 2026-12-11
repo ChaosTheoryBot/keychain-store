@@ -1,7 +1,7 @@
-"""Keyring attachment: wide integrated ring boss (spec §7).
+"""Keyring attachment: compact integrated ring tab (spec §7).
 
-Hole Ø 5.0 mm, ≥ 2.5 mm surrounding material. Prefers a broad filleted tab
-on top/left/right — never a thin-stem lollipop on a sharp peak.
+Hole Ø 5.0 mm, ≥ 2.5 mm surrounding material. Small filleted tab on the
+top/left/right edge — never a thin-stem lollipop, never a large rectangular slab.
 """
 
 from __future__ import annotations
@@ -59,51 +59,42 @@ def _chord_width(body: Polygon, *, x: float | None = None, y: float | None = Non
     return float(inter.length) if not inter.is_empty else 0.0
 
 
-def _wide_side_anchors(body: Polygon, side: Side, n: int = 14) -> list[tuple[float, float, float]]:
+def _edge_anchor(body: Polygon, side: Side) -> tuple[float, float, float]:
+    """Pick a compact attachment point near the silhouette peak (not widest slab)."""
     minx, miny, maxx, maxy = body.bounds
     w, h = max(maxx - minx, 1e-6), max(maxy - miny, 1e-6)
-    anchors: list[tuple[float, float, float]] = []
+
     if side == "top":
-        for i in range(n):
-            y = maxy - (0.04 + 0.30 * i / max(n - 1, 1)) * h
-            width = _chord_width(body, y=y)
-            if width < 6.0:
-                continue
-            line = LineString([(minx - 1.0, y), (maxx + 1.0, y)])
-            inter = body.intersection(line)
-            if inter.is_empty:
-                continue
-            bx = (inter.bounds[0] + inter.bounds[2]) / 2.0
-            anchors.append((bx, y, width))
-    elif side == "left":
-        for i in range(n):
-            x = minx + (0.04 + 0.30 * i / max(n - 1, 1)) * w
-            width = _chord_width(body, x=x)
-            if width < 6.0:
-                continue
-            line = LineString([(x, miny - 1.0), (x, maxy + 1.0)])
-            inter = body.intersection(line)
-            if inter.is_empty:
-                continue
-            by = (inter.bounds[1] + inter.bounds[3]) / 2.0
-            anchors.append((x, by, width))
-    else:
-        for i in range(n):
-            x = maxx - (0.04 + 0.30 * i / max(n - 1, 1)) * w
-            width = _chord_width(body, x=x)
-            if width < 6.0:
-                continue
-            line = LineString([(x, miny - 1.0), (x, maxy + 1.0)])
-            inter = body.intersection(line)
-            if inter.is_empty:
-                continue
-            by = (inter.bounds[1] + inter.bounds[3]) / 2.0
-            anchors.append((x, by, width))
-    anchors.sort(key=lambda a: -a[2])
-    return anchors[:n]
+        # Prefer a local peak: sample near the top, pick the point on the
+        # exterior closest to the top-center of the bbox (typical badge peak).
+        target = Point((minx + maxx) / 2.0, maxy + 1.0)
+        p, _ = nearest_points(body.exterior, target)
+        # Local chord just below the peak for width sense
+        y = min(p.y, maxy) - 0.4
+        width = _chord_width(body, y=y)
+        if width < 3.0:
+            width = min(12.0, w * 0.35)
+        return float(p.x), float(p.y), float(width)
+
+    if side == "left":
+        target = Point(minx - 1.0, (miny + maxy) / 2.0)
+        p, _ = nearest_points(body.exterior, target)
+        x = max(p.x, minx) + 0.4
+        width = _chord_width(body, x=x)
+        if width < 3.0:
+            width = min(12.0, h * 0.35)
+        return float(p.x), float(p.y), float(width)
+
+    target = Point(maxx + 1.0, (miny + maxy) / 2.0)
+    p, _ = nearest_points(body.exterior, target)
+    x = min(p.x, maxx) - 0.4
+    width = _chord_width(body, x=x)
+    if width < 3.0:
+        width = min(12.0, h * 0.35)
+    return float(p.x), float(p.y), float(width)
 
 
-def _wide_tab_attachment(
+def _compact_tab_attachment(
     body: Polygon,
     side: Side,
     *,
@@ -111,77 +102,92 @@ def _wide_tab_attachment(
     wall_mm: float,
 ) -> RingAttachment | None:
     hole_r = hole_diameter_mm / 2.0
-    boss_r = hole_r + wall_mm + 0.35
-    anchors = _wide_side_anchors(body, side, n=16)
-    if not anchors:
-        # Fallback anchor: side mid
-        minx, miny, maxx, maxy = body.bounds
-        if side == "top":
-            anchors = [((minx + maxx) / 2.0, maxy - 1.0, maxx - minx)]
-        elif side == "left":
-            anchors = [(minx + 1.0, (miny + maxy) / 2.0, maxy - miny)]
-        else:
-            anchors = [(maxx - 1.0, (miny + maxy) / 2.0, maxy - miny)]
+    # Outer boss radius: hole + wall (+ tiny print margin)
+    boss_r = hole_r + wall_mm + 0.25
+    ax, ay, local_w = _edge_anchor(body, side)
 
-    ax, ay, local_w = anchors[0]
-    tab_w = max(local_w * 0.85, hole_r * 2 + wall_mm * 2 + 4.0, 12.0)
-    root_depth = max(boss_r * 1.0, 5.0)
-    extend = boss_r + 0.5
+    # Compact tab: only as wide as the boss needs — never a large slab
+    tab_w = min(max(boss_r * 2.0 + 1.0, 8.0), 12.0, max(local_w, 8.0))
+    # How far the hole sits outside the current silhouette
+    protrude = boss_r * 0.55
+    root_depth = min(boss_r * 0.85, 4.0)
 
     if side == "top":
         hx = ax
-        hy = body.bounds[3] + extend * 0.35
+        hy = body.bounds[3] + protrude
         tab = box(
             hx - tab_w / 2.0,
             body.bounds[3] - root_depth,
             hx + tab_w / 2.0,
-            hy + boss_r + 0.2,
+            hy + boss_r * 0.15,
         )
     elif side == "left":
-        hx = body.bounds[0] - extend * 0.35
+        hx = body.bounds[0] - protrude
         hy = ay
         tab = box(
-            hx - boss_r - 0.2,
+            hx - boss_r * 0.15,
             hy - tab_w / 2.0,
             body.bounds[0] + root_depth,
             hy + tab_w / 2.0,
         )
     else:
-        hx = body.bounds[2] + extend * 0.35
+        hx = body.bounds[2] + protrude
         hy = ay
         tab = box(
             body.bounds[2] - root_depth,
             hy - tab_w / 2.0,
-            hx + boss_r + 0.2,
+            hx + boss_r * 0.15,
             hy + tab_w / 2.0,
         )
 
-    tab = tab.buffer(2.0, join_style=1)
+    # Mild fillet on the tab only (not the whole plate)
+    tab = tab.buffer(1.0, join_style=1)
     boss = Point(hx, hy).buffer(boss_r, quad_segs=48)
-    # Blend root: capsule from deep inside body to hole
+    # Narrow blend from body into boss — structural but not a slab
     p_in, _ = nearest_points(body, Point(hx, hy))
+    blend_w = max(boss_r * 0.85, 4.5)
     blend = LineString([(p_in.x, p_in.y), (hx, hy)]).buffer(
-        max(tab_w * 0.35, boss_r * 0.9), cap_style=2, join_style=1
+        blend_w, cap_style=2, join_style=1
     )
+
+    # Union without global morphological close (that was ballooning the plate)
     raw = unary_union([body, tab, boss, blend])
-    merged = _as_polygon(raw.buffer(1.8, join_style=1).buffer(-1.8, join_style=1))
-    # Plate stays solid except the keyring hole (cut later in solids)
+    # Local corner soften only around the join
+    soft = raw.buffer(0.6, join_style=1).buffer(-0.6, join_style=1)
+    merged = _as_polygon(soft)
     merged = Polygon(merged.exterior)
 
     if not _wall_ok(merged, hx, hy, hole_r=hole_r, wall_mm=wall_mm):
-        return None
+        # Nudge hole farther out and retry once
+        if side == "top":
+            hy = body.bounds[3] + boss_r * 0.75
+        elif side == "left":
+            hx = body.bounds[0] - boss_r * 0.75
+        else:
+            hx = body.bounds[2] + boss_r * 0.75
+        boss = Point(hx, hy).buffer(boss_r, quad_segs=48)
+        blend = LineString([(p_in.x, p_in.y), (hx, hy)]).buffer(
+            blend_w, cap_style=2, join_style=1
+        )
+        soft = unary_union([body, tab, boss, blend]).buffer(0.6, join_style=1).buffer(
+            -0.6, join_style=1
+        )
+        merged = Polygon(_as_polygon(soft).exterior)
+        if not _wall_ok(merged, hx, hy, hole_r=hole_r, wall_mm=wall_mm):
+            return None
 
-    # Neck width at the join must be structural
     if side == "top":
-        neck = _chord_width(merged, y=body.bounds[3] - 0.5)
+        neck = _chord_width(merged, y=body.bounds[3] - 0.3)
     elif side == "left":
-        neck = _chord_width(merged, x=body.bounds[0] + 0.5)
+        neck = _chord_width(merged, x=body.bounds[0] + 0.3)
     else:
-        neck = _chord_width(merged, x=body.bounds[2] - 0.5)
-    if neck < max(5.0, tab_w * 0.4):
+        neck = _chord_width(merged, x=body.bounds[2] - 0.3)
+    if neck + 1e-3 < 5.0:
         return None
 
-    overlap = float(body.intersection(tab).area)
+    # Prefer compact growth: penalize area added beyond the boss
+    growth = float(merged.area - body.area)
+    score = 20.0 - growth + neck
     return RingAttachment(
         plate=merged,
         hole_x_mm=float(hx),
@@ -190,10 +196,10 @@ def _wide_tab_attachment(
         wall_mm=wall_mm,
         side=side,
         boss=boss,
-        score=overlap + local_w * 2.0 + neck,
+        score=score,
         reason=(
-            f"{side}: wide tab {tab_w:.1f}mm, neck={neck:.1f}mm, "
-            f"wall≥{wall_mm}mm, boss_r={boss_r:.2f}mm, filleted"
+            f"{side}: compact tab {tab_w:.1f}mm, neck={neck:.1f}mm, "
+            f"wall≥{wall_mm}mm, boss_r={boss_r:.2f}mm, growth={growth:.1f}mm²"
         ),
     )
 
@@ -208,9 +214,7 @@ def attach_ring(
 ) -> RingAttachment:
     if plate.is_empty or plate.geom_type not in ("Polygon", "MultiPolygon"):
         raise ValueError("plate must be a non-empty polygon")
-    body = _as_polygon(plate)
-    # Always solid body for attachment
-    body = Polygon(body.exterior)
+    body = Polygon(_as_polygon(plate).exterior)
 
     order: list[Side] = list(sides)
     if prefer and prefer in order:
@@ -218,7 +222,7 @@ def attach_ring(
 
     best: RingAttachment | None = None
     for side in order:
-        cand = _wide_tab_attachment(
+        cand = _compact_tab_attachment(
             body, side, hole_diameter_mm=hole_diameter_mm, wall_mm=wall_mm
         )
         if cand is None:
@@ -229,20 +233,19 @@ def attach_ring(
             best = cand
 
     if best is None:
-        # Forced top wide tab
         minx, _miny, maxx, maxy = body.bounds
         hole_r = hole_diameter_mm / 2.0
-        boss_r = hole_r + wall_mm + 0.35
+        boss_r = hole_r + wall_mm + 0.25
         hx = (minx + maxx) / 2.0
         hy = maxy + boss_r * 0.55
-        tab_w = max((maxx - minx) * 0.5, 12.0)
-        tab = box(hx - tab_w / 2.0, maxy - boss_r, hx + tab_w / 2.0, hy + boss_r)
-        tab = tab.buffer(2.0, join_style=1)
-        boss = Point(hx, hy).buffer(boss_r, quad_segs=48)
-        merged = _as_polygon(
-            unary_union([body, tab, boss]).buffer(1.8, join_style=1).buffer(-1.8, join_style=1)
+        tab_w = 10.0
+        tab = box(hx - tab_w / 2.0, maxy - 3.0, hx + tab_w / 2.0, hy + 0.5).buffer(
+            1.0, join_style=1
         )
-        merged = Polygon(merged.exterior)
+        boss = Point(hx, hy).buffer(boss_r, quad_segs=48)
+        merged = Polygon(
+            _as_polygon(unary_union([body, tab, boss])).exterior
+        )
         if not _wall_ok(merged, hx, hy, hole_r=hole_r, wall_mm=wall_mm):
             raise ValueError(
                 "could not place keyring hole with ≥2.5 mm surrounding material"
@@ -256,7 +259,7 @@ def attach_ring(
             side="top",
             boss=boss,
             score=0.0,
-            reason="top:fallback wide filleted tab",
+            reason="top:fallback compact tab",
         )
 
     return best

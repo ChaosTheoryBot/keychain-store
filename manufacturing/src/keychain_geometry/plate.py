@@ -1,7 +1,8 @@
-"""Fuller continuous backing plate (owner redesign).
+"""Silhouette-following backing plate (owner redesign, tightened).
 
-Morphological closing + wide bridges + smooth exterior. Letter counters are
-filled (backing shows through) — only the keyring hole / NFC are physical voids.
+Morphological closing within nearby clusters, 5 mm stadium bridges between
+weakly connected regions, solid letter counters, smooth exterior — without
+ballooning into a generic oversized slab.
 """
 
 from __future__ import annotations
@@ -20,10 +21,13 @@ class PlateParams:
     """Admin-configurable plate shaping (defaults per owner redesign)."""
 
     border_mm: float = 1.5
-    closing_radius_mm: float = 2.5  # 2–3; fills gaps up to ~2×radius
+    closing_radius_mm: float = 2.5  # 2–3; fills gaps up to ~2×radius within a cluster
     min_bridge_width_mm: float = 5.0
     exterior_round_mm: float = 1.5  # 1–2
     simplify_tolerance_mm: float = 0.1
+    # Components farther than this after closing are linked by a thin stadium
+    # bridge only — never filled as a slab of negative space.
+    cluster_gap_mm: float = 5.0
 
 
 @dataclass
@@ -48,9 +52,7 @@ def _as_polygons(geom) -> list[Polygon]:
 
 def _fill_counters(geom) -> Polygon | None:
     """Drop interior rings so letter counters become solid backing."""
-    polys = []
-    for p in _as_polygons(geom):
-        polys.append(Polygon(p.exterior))
+    polys = [Polygon(p.exterior) for p in _as_polygons(geom)]
     if not polys:
         return None
     u = unary_union(polys)
@@ -63,49 +65,106 @@ def _fill_counters(geom) -> Polygon | None:
 
 
 def _wide_bridge(a: Polygon, b: Polygon, width_mm: float) -> Polygon:
+    """Stadium bridge that reliably fuses into both polygons (no knife-edge gaps)."""
+    import math
+
     p1, p2 = nearest_points(a, b)
-    # Stadium of required structural width
-    return LineString([p1, p2]).buffer(width_mm / 2.0, cap_style=2, join_style=1)
+    dx, dy = p2.x - p1.x, p2.y - p1.y
+    length = math.hypot(dx, dy)
+    if length < 1e-9:
+        # Already touching at a point — reinforce with a disk
+        return Point(p1.x, p1.y).buffer(width_mm / 2.0, quad_segs=24)
+    ux, uy = dx / length, dy / length
+    # Extend slightly into each body so flat/round caps always overlap interiors
+    pad = max(0.35, width_mm * 0.08)
+    x1, y1 = p1.x - ux * pad, p1.y - uy * pad
+    x2, y2 = p2.x + ux * pad, p2.y + uy * pad
+    # Round caps fuse cleanly in GEOS; flat caps can leave MultiPolygon gaps
+    return LineString([(x1, y1), (x2, y2)]).buffer(
+        width_mm / 2.0, cap_style=1, join_style=1
+    )
 
 
-def _connection_width(a: Polygon, b: Polygon) -> float:
-    """Approximate shared/near contact width along the nearest join."""
-    if a.intersects(b):
-        inter = a.intersection(b)
-        if inter.is_empty:
-            return 0.0
-        # Length of intersection boundary projection as a proxy for neck width
-        return float(max(inter.bounds[2] - inter.bounds[0], inter.bounds[3] - inter.bounds[1]))
-    p1, p2 = nearest_points(a, b)
-    # Zero physical contact
-    if Point(p1).distance(Point(p2)) > 1e-6:
-        return 0.0
-    return 0.0
+def _cluster_nearby(polys: list[Polygon], gap_mm: float) -> list[list[Polygon]]:
+    """Union-find clusters: members within gap_mm of another member."""
+    n = len(polys)
+    if n == 0:
+        return []
+    parent = list(range(n))
+
+    def find(i: int) -> int:
+        while parent[i] != i:
+            parent[i] = parent[parent[i]]
+            i = parent[i]
+        return i
+
+    def union(i: int, j: int) -> None:
+        ri, rj = find(i), find(j)
+        if ri != rj:
+            parent[rj] = ri
+
+    for i in range(n):
+        for j in range(i + 1, n):
+            if polys[i].distance(polys[j]) <= gap_mm + 1e-6:
+                union(i, j)
+
+    groups: dict[int, list[Polygon]] = {}
+    for i, p in enumerate(polys):
+        groups.setdefault(find(i), []).append(p)
+    return list(groups.values())
+
+
+def _close_cluster(polys: list[Polygon], radius_mm: float) -> Polygon:
+    body = unary_union(polys)
+    if radius_mm > 0:
+        closed = body.buffer(radius_mm, join_style=1).buffer(-radius_mm, join_style=1)
+        parts = _as_polygons(closed)
+        if parts:
+            # Closing can split; take union of survivors (still local to cluster)
+            body = unary_union(parts)
+    parts = _as_polygons(body)
+    if not parts:
+        raise ValueError("cluster vanished during closing")
+    if len(parts) == 1:
+        return parts[0]
+    # Residual splits inside a cluster: light bridges at closing scale
+    plate, _ = _ensure_min_bridges(parts, max(radius_mm * 2.0, 3.0))
+    return plate
 
 
 def _ensure_min_bridges(polys: list[Polygon], min_width_mm: float) -> tuple[Polygon, bool]:
-    """Connect all components with ≥ min_width_mm structural bridges."""
+    """Connect components with stadium bridges of min_width — no slab fill."""
     if not polys:
         raise ValueError("no polygons for plate")
     if len(polys) == 1:
         return polys[0], False
+
     remaining = sorted(polys, key=lambda p: p.area, reverse=True)
     cluster = remaining[0]
     bridged = False
     for other in remaining[1:]:
         d = cluster.distance(other)
-        width = _connection_width(cluster, other) if d == 0 else 0.0
-        if d > 0 or width + 1e-3 < min_width_mm:
+        if d > 1e-6:
             bridge = _wide_bridge(cluster, other, min_width_mm)
-            cluster = unary_union([cluster, bridge, other])
+            cluster = unary_union([cluster, bridge, other]).buffer(0)
             bridged = True
         else:
-            cluster = unary_union([cluster, other])
+            inter = cluster.intersection(other)
+            weak = inter.is_empty or inter.geom_type in ("Point", "MultiPoint", "LineString", "MultiLineString")
+            if not weak and hasattr(inter, "area") and float(inter.area) < 1e-3:
+                weak = True
+            if weak:
+                bridge = _wide_bridge(cluster, other, min_width_mm)
+                cluster = unary_union([cluster, bridge, other]).buffer(0)
+                bridged = True
+            else:
+                cluster = unary_union([cluster, other]).buffer(0)
+
     parts = _as_polygons(cluster)
-    if len(parts) == 1:
-        return parts[0], bridged
-    # Still split (far components) — bridge greedily by distance
-    while len(parts) > 1:
+    # Guard against non-fusing bridges looping forever
+    for _ in range(max(8, len(polys) * 3)):
+        if len(parts) <= 1:
+            break
         parts = sorted(parts, key=lambda p: p.area, reverse=True)
         base = parts[0]
         best_i, best_d = 1, float("inf")
@@ -114,16 +173,34 @@ def _ensure_min_bridges(polys: list[Polygon], min_width_mm: float) -> tuple[Poly
             if d < best_d:
                 best_d, best_i = d, i
         bridge = _wide_bridge(base, parts[best_i], min_width_mm)
-        merged = unary_union([base, bridge, parts[best_i]] + parts[1:best_i] + parts[best_i + 1 :])
-        parts = _as_polygons(merged)
+        merged = unary_union(
+            [base, bridge, parts[best_i]] + parts[1:best_i] + parts[best_i + 1 :]
+        ).buffer(0)
+        new_parts = _as_polygons(merged)
+        if len(new_parts) >= len(parts):
+            # Widen once more to force a fuse
+            bridge2 = _wide_bridge(base, parts[best_i], min_width_mm * 1.25)
+            merged = unary_union([merged, bridge2]).buffer(0.05).buffer(-0.05)
+            new_parts = _as_polygons(merged)
+        parts = new_parts
+        bridged = True
+    if len(parts) != 1:
+        # Last resort: light close of leftovers (still not a convex hull)
+        fused = unary_union(parts).buffer(min_width_mm * 0.35).buffer(-min_width_mm * 0.35)
+        parts = _as_polygons(fused)
+        if len(parts) != 1:
+            parts = [max(parts, key=lambda p: p.area)]
         bridged = True
     return parts[0], bridged
 
 
 def _smooth_exterior(plate: Polygon, *, round_mm: float, simplify_mm: float) -> Polygon:
-    # Morphological open/close lite for exterior rounding without blobs
+    """Round exterior corners without a second morphological close that blobs."""
     if round_mm > 0:
-        plate = plate.buffer(round_mm, join_style=1).buffer(-round_mm, join_style=1)
+        # Positive buffer then negative rounds convex corners; keep join mitre-ish
+        # via round cap. Use a slightly smaller negative to avoid eroding bridges.
+        grown = plate.buffer(round_mm, join_style=1)
+        plate = grown.buffer(-round_mm, join_style=1)
     plate = plate.buffer(0)
     parts = _as_polygons(plate)
     if not parts:
@@ -134,9 +211,7 @@ def _smooth_exterior(plate: Polygon, *, round_mm: float, simplify_mm: float) -> 
         if plate.geom_type != "Polygon":
             parts = _as_polygons(plate)
             plate = max(parts, key=lambda p: p.area)
-    # Ensure still hole-free (smoothing shouldn't reintroduce counters)
-    plate = Polygon(plate.exterior)
-    return plate
+    return Polygon(plate.exterior)
 
 
 def build_backing_plate(
@@ -146,12 +221,12 @@ def build_backing_plate(
     params: PlateParams | None = None,
 ) -> PlateResult:
     """
-    Build a fuller continuous backing plate in mm coordinates (centered).
+    Build a silhouette-following backing plate in mm coordinates (centered).
 
-    - Fills letter counters (solid plate; counters show backing color in print)
-    - Morphological closing merges nearby regions / narrow gaps
-    - Guarantees ≥ min_bridge_width_mm connections
-    - Smooths exterior; never convex-hull / oversized blob
+    - Fills letter counters (solid plate; counters show backing color)
+    - Closing only within nearby clusters (letter gaps / tight islands)
+    - Distant regions linked by ≥ min_bridge_width_mm stadiums only
+    - Smooths exterior; rejects near-convex-hull oversized plates
     """
     params = params or PlateParams()
     warnings: list[str] = []
@@ -174,17 +249,16 @@ def build_backing_plate(
 
     parts = _as_polygons(geom)
     component_count = len(parts)
-    # Morphological closing in mm — fills gaps up to ~2×closing_radius
-    body = unary_union(parts)
-    closed = body.buffer(params.closing_radius_mm, join_style=1).buffer(
-        -params.closing_radius_mm, join_style=1
-    )
-    closed_parts = _as_polygons(closed)
-    if not closed_parts:
-        closed_parts = parts
 
-    plate, bridged = _ensure_min_bridges(closed_parts, params.min_bridge_width_mm)
-    # Outward artwork border
+    # Cluster nearby islands, close each cluster, then stadium-bridge clusters
+    cluster_gap = max(params.cluster_gap_mm, params.closing_radius_mm * 2.0)
+    clusters = _cluster_nearby(parts, gap_mm=cluster_gap)
+    closed_clusters = [_close_cluster(c, params.closing_radius_mm) for c in clusters]
+
+    plate, bridged = _ensure_min_bridges(closed_clusters, params.min_bridge_width_mm)
+    art_area = float(plate.area)
+
+    # Outward artwork border — join_style round-ish via buffer default
     plate = plate.buffer(params.border_mm, join_style=1, mitre_limit=2.0)
     plate_parts = _as_polygons(plate)
     if len(plate_parts) > 1:
@@ -193,20 +267,24 @@ def build_backing_plate(
     else:
         plate = plate_parts[0]
 
-    # Solid — strip any interiors morphological ops may have left
     plate = Polygon(plate.exterior)
-    before_area = float(plate.area)
+    before_smooth = float(plate.area)
     plate = _smooth_exterior(
         plate, round_mm=params.exterior_round_mm, simplify_mm=params.simplify_tolerance_mm
     )
     plate = Polygon(plate.exterior)
 
-    # Guard: reject near-convex-hull oversized plates
     hull = plate.convex_hull
-    if hull.area > 1e-6 and plate.area / hull.area > 0.97:
+    if hull.area > 1e-6 and plate.area / hull.area > 0.92:
         warnings.append("plate_near_convex_hull:review_closing_radius")
-    if float(plate.area) > before_area * 1.35:
+    if float(plate.area) > before_smooth * 1.25:
         warnings.append("plate_grew_during_smooth:review_params")
+    # Oversized relative to closed artwork (+ border budget)
+    border_budget = art_area * 1.0 + (params.border_mm * 2.0) * max(
+        (plate.bounds[2] - plate.bounds[0]) + (plate.bounds[3] - plate.bounds[1]), 1.0
+    )
+    if float(plate.area) > max(art_area * 1.55, border_budget * 1.2):
+        warnings.append("plate_oversized_vs_artwork:review_params")
 
     return PlateResult(
         plate=plate,
@@ -216,4 +294,3 @@ def build_backing_plate(
         params=params,
         warnings=warnings,
     )
-

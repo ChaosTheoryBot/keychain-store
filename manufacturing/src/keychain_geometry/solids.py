@@ -183,14 +183,13 @@ def build_solid_model(
     )
     clip = plate.buffer(-0.05)
     for hx, polys in mm_layers:
+        # Never place same-filament art on the plate — it would be invisible.
         if hx.upper() == bh.upper():
-            # Same filament as backing — still raise if distinct islands sit on plate
-            # but skip when it's purely the shared fill color with no unique islands.
-            pass
+            warnings.append(f"art_skipped_same_as_backing:{hx}")
+            continue
         merged = unary_union(polys).intersection(clip)
         if merged.is_empty:
             continue
-        # If art color equals backing, keep raised artwork (logo painted on plate)
         island_meshes = []
         geoms = [merged] if merged.geom_type == "Polygon" else list(getattr(merged, "geoms", []))
         for g in geoms:

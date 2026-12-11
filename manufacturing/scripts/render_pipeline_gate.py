@@ -348,8 +348,8 @@ def render_one(
         return affinity.scale(g, xfact=1 / px_per_mm, yfact=-1 / px_per_mm, origin=(0, 0))
 
     # Large readable panels (owner request): bigger figure, higher DPI, larger type
-    fig = plt.figure(figsize=(28, 7.2), dpi=140)
-    title_fs, caption_fs = 15, 11
+    fig = plt.figure(figsize=(36, 9.0), dpi=160)
+    title_fs, caption_fs = 18, 13
 
     ax1 = fig.add_subplot(1, 5, 1)
     src = Image.open(logo).convert("RGBA")
