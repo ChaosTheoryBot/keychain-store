@@ -253,10 +253,15 @@ def render_one(logo: Path, out_dir: Path) -> tuple[Path, list[dict]]:
     cx, cy = (minx + maxx) / 2.0, (miny + maxy) / 2.0
     contour = build_contoured_plate(result.colors, border_mm=1.0, px_per_mm=px_per_mm)
     minx_mm, miny_mm, maxx_mm, maxy_mm = contour.plate.bounds
-    # Keep the ring hole in the border band above the artwork when the
-    # silhouette is a short wordmark (Baymont); otherwise top-of-plate.
     plate_h = maxy_mm - miny_mm
-    hole_y = maxy_mm - 3.5 if plate_h >= 18.0 else maxy_mm - 1.6
+    plate_w = maxx_mm - minx_mm
+    # Tall/round badges: hole at top. Short wordmarks have no spare border
+    # band — omit the hole in the gate so letterforms stay readable.
+    hole = None
+    if plate_h >= 18.0:
+        hole = {"x_mm": 0.0, "y_mm": maxy_mm - 3.5, "diameter_mm": 5.0}
+    elif plate_w >= 24.0 and plate_h >= 8.0:
+        hole = {"x_mm": minx_mm + 2.8, "y_mm": 0.0, "diameter_mm": 4.0}
     model = build_solid_model(
         result.colors,
         contour,
@@ -264,7 +269,7 @@ def render_one(logo: Path, out_dir: Path) -> tuple[Path, list[dict]]:
         pixel_bounds_center=(cx, cy),
         thickness_mm=3.0,
         artwork_height_mm=0.6,
-        hole={"x_mm": 0.0, "y_mm": hole_y, "diameter_mm": 5.0},
+        hole=hole,
     )
     table = _mesh_table(model)
     art_parts = [p for p in model.parts if p.role == "artwork"]
