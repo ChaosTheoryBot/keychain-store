@@ -5,7 +5,7 @@ export default function ResetPasswordPage() {
     <AuthForm
       title="Choose a new password"
       subtitle="Use at least 8 characters."
-      endpoint="/api/auth/update-password"
+      browserAction="update-password"
       submitLabel="Update password"
       fields={[
         {

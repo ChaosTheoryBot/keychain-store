@@ -13,7 +13,7 @@ export default async function LoginPage({ searchParams }: Props) {
     <AuthForm
       title="Sign in"
       subtitle="Welcome back. Your designs and orders stay private to your account."
-      endpoint="/api/auth/login"
+      browserAction="login"
       submitLabel="Sign in"
       hiddenFields={{ next: safeRelativePath(next) }}
       fields={[

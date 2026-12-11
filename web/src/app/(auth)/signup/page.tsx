@@ -6,7 +6,7 @@ export default function SignupPage() {
     <AuthForm
       title="Create your account"
       subtitle="Save designs, track orders, and come back anytime."
-      endpoint="/api/auth/signup"
+      browserAction="signup"
       submitLabel="Sign up"
       fields={[
         {

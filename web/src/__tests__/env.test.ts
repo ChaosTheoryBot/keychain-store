@@ -4,8 +4,14 @@ import {
   getOwnerEmails,
   getPublicSupabaseEnv,
   getSupabaseAnonOrPublishableKey,
+  normalizeSupabaseKey,
+  normalizeSupabaseUrl,
   resolveSiteOrigin,
 } from "@/lib/env";
+import {
+  PUBLIC_SUPABASE_PUBLISHABLE_KEY,
+  PUBLIC_SUPABASE_URL,
+} from "@/config/supabase-public";
 
 const KEYS = [
   "NEXT_PUBLIC_SUPABASE_URL",
@@ -44,40 +50,100 @@ function clearSupabaseEnv() {
   delete process.env.SUPABASE_PUBLISHABLE_KEY;
 }
 
+describe("normalizeSupabaseUrl", () => {
+  it("accepts project HTTPS origins", () => {
+    expect(normalizeSupabaseUrl("https://abc.supabase.co")).toBe(
+      "https://abc.supabase.co",
+    );
+    expect(normalizeSupabaseUrl("https://abc.supabase.co/auth/v1")).toBe(
+      "https://abc.supabase.co",
+    );
+  });
+
+  it("rejects placeholders and non-supabase hosts", () => {
+    expect(normalizeSupabaseUrl("https://example.supabase.co")).toBeNull();
+    expect(normalizeSupabaseUrl("http://abc.supabase.co")).toBeNull();
+    expect(normalizeSupabaseUrl("https://evil.example")).toBeNull();
+    expect(normalizeSupabaseUrl("not-a-url")).toBeNull();
+  });
+});
+
+describe("normalizeSupabaseKey", () => {
+  it("accepts publishable and JWT keys", () => {
+    expect(
+      normalizeSupabaseKey("sb_publishable_hoGYTXv2RHF35mwjS2df7g_GzeK96Mh"),
+    ).toBe("sb_publishable_hoGYTXv2RHF35mwjS2df7g_GzeK96Mh");
+    expect(
+      normalizeSupabaseKey(
+        "eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSJ9.sig",
+      ),
+    ).toMatch(/^eyJ/);
+  });
+
+  it("rejects placeholders", () => {
+    expect(normalizeSupabaseKey("your-anon-key")).toBeNull();
+    expect(normalizeSupabaseKey("https://abc.supabase.co")).toBeNull();
+    expect(normalizeSupabaseKey("short")).toBeNull();
+  });
+});
+
 describe("getSupabaseAnonOrPublishableKey", () => {
   rememberEnv();
   afterEach(() => {
     restoreEnv();
   });
 
-  it("returns null when neither key is set", () => {
+  it("falls back to committed public key when unset", () => {
     clearSupabaseEnv();
-    expect(getSupabaseAnonOrPublishableKey()).toBeNull();
+    expect(getSupabaseAnonOrPublishableKey()).toBe(
+      PUBLIC_SUPABASE_PUBLISHABLE_KEY,
+    );
   });
 
   it("accepts NEXT_PUBLIC_SUPABASE_ANON_KEY", () => {
     clearSupabaseEnv();
-    process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY = "  anon-test-key  ";
-    expect(getSupabaseAnonOrPublishableKey()).toBe("anon-test-key");
+    process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY =
+      "  eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.anon.test.sig  ";
+    expect(getSupabaseAnonOrPublishableKey()).toBe(
+      "eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.anon.test.sig",
+    );
   });
 
   it("accepts NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY", () => {
     clearSupabaseEnv();
-    process.env.NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY = "pub-test-key";
-    expect(getSupabaseAnonOrPublishableKey()).toBe("pub-test-key");
+    process.env.NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY =
+      "sb_publishable_aaaaaaaaaaaaaaaaaaaa";
+    expect(getSupabaseAnonOrPublishableKey()).toBe(
+      "sb_publishable_aaaaaaaaaaaaaaaaaaaa",
+    );
   });
 
   it("accepts server-runtime SUPABASE_PUBLISHABLE_KEY alias", () => {
     clearSupabaseEnv();
-    process.env.SUPABASE_PUBLISHABLE_KEY = "runtime-pub";
-    expect(getSupabaseAnonOrPublishableKey()).toBe("runtime-pub");
+    process.env.SUPABASE_PUBLISHABLE_KEY =
+      "sb_publishable_runtime_key_value_xx";
+    expect(getSupabaseAnonOrPublishableKey()).toBe(
+      "sb_publishable_runtime_key_value_xx",
+    );
   });
 
   it("prefers ANON_KEY when both are set", () => {
     clearSupabaseEnv();
-    process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY = "anon-wins";
-    process.env.NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY = "pub-ignored";
-    expect(getSupabaseAnonOrPublishableKey()).toBe("anon-wins");
+    process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY =
+      "eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.anon.wins.sig";
+    process.env.NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY =
+      "sb_publishable_pub_ignored_xxxxx";
+    expect(getSupabaseAnonOrPublishableKey()).toBe(
+      "eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.anon.wins.sig",
+    );
+  });
+
+  it("ignores invalid runtime key and uses public default", () => {
+    clearSupabaseEnv();
+    process.env.SUPABASE_PUBLISHABLE_KEY = "placeholder-key";
+    expect(getSupabaseAnonOrPublishableKey()).toBe(
+      PUBLIC_SUPABASE_PUBLISHABLE_KEY,
+    );
   });
 });
 
@@ -87,40 +153,50 @@ describe("getPublicSupabaseEnv", () => {
     restoreEnv();
   });
 
-  it("is not configured without URL", () => {
+  it("is configured from committed public defaults when env is empty", () => {
     clearSupabaseEnv();
-    process.env.NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY = "pub-only";
     const env = getPublicSupabaseEnv();
-    expect(env.url).toBeNull();
-    expect(env.anonKey).toBe("pub-only");
-    expect(env.configured).toBe(false);
+    expect(env.url).toBe(PUBLIC_SUPABASE_URL);
+    expect(env.anonKey).toBe(PUBLIC_SUPABASE_PUBLISHABLE_KEY);
+    expect(env.configured).toBe(true);
   });
 
   it("is configured with URL + publishable key only", () => {
     clearSupabaseEnv();
-    process.env.NEXT_PUBLIC_SUPABASE_URL = "https://example.supabase.co";
-    process.env.NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY = "sb_publishable_example";
+    process.env.NEXT_PUBLIC_SUPABASE_URL = "https://example-proj.supabase.co";
+    process.env.NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY =
+      "sb_publishable_example_key_xxxx";
     const env = getPublicSupabaseEnv();
     expect(env.configured).toBe(true);
-    expect(env.url).toBe("https://example.supabase.co");
-    expect(env.anonKey).toBe("sb_publishable_example");
+    expect(env.url).toBe("https://example-proj.supabase.co");
+    expect(env.anonKey).toBe("sb_publishable_example_key_xxxx");
   });
 
   it("is configured with URL + anon key", () => {
     clearSupabaseEnv();
-    process.env.NEXT_PUBLIC_SUPABASE_URL = "https://example.supabase.co";
-    process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY = "legacy-anon";
+    process.env.NEXT_PUBLIC_SUPABASE_URL = "https://example-proj.supabase.co";
+    process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY =
+      "eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.legacy.anon.sig";
     expect(getPublicSupabaseEnv().configured).toBe(true);
   });
 
   it("is configured with runtime SUPABASE_URL + SUPABASE_PUBLISHABLE_KEY", () => {
     clearSupabaseEnv();
     process.env.SUPABASE_URL = "https://runtime.supabase.co";
-    process.env.SUPABASE_PUBLISHABLE_KEY = "sb_publishable_runtime";
+    process.env.SUPABASE_PUBLISHABLE_KEY =
+      "sb_publishable_runtime_key_value_xx";
     const env = getPublicSupabaseEnv();
     expect(env.configured).toBe(true);
     expect(env.url).toBe("https://runtime.supabase.co");
-    expect(env.anonKey).toBe("sb_publishable_runtime");
+    expect(env.anonKey).toBe("sb_publishable_runtime_key_value_xx");
+  });
+
+  it("ignores invalid SUPABASE_URL and falls back to public default", () => {
+    clearSupabaseEnv();
+    process.env.SUPABASE_URL = "https://placeholder.example/todo";
+    const env = getPublicSupabaseEnv();
+    expect(env.url).toBe(PUBLIC_SUPABASE_URL);
+    expect(env.configured).toBe(true);
   });
 });
 
