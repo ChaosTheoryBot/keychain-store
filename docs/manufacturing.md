@@ -75,24 +75,28 @@ Public documentation and open-source loader notes for the shared `bbs_3mf` path
 |----------|----------|----------------|
 | `*.stl` (per color) | Separate solid meshes | **Yes** — trimesh round-trip + pytest |
 | `*.3mf` (standard) | Multi-object core 3MF | **Yes** — ZIP/XML structure + mesh reload via trimesh where supported |
-| `*.bambu.3mf` | Multi-part objects + `Metadata/model_settings.config` extruder keys + filament colour **hint** JSON + import notes | **Partially** — XML shape matches documented loader fields; **live Bambu Studio import NOT verified** |
-| Full `project_settings.config` | — | **Not emitted** (would be dishonest without a captured Studio profile) |
+| `*.bambu.3mf` | Multi-part assembly + `model_settings.config` (`normal_part` + `modifier_part` ring reinforcement at 100% infill) + `Slic3r_PE_model.config` + embedded `project_settings.config` (gyroid 15%, 3 walls, 5/5 shells) + import notes | **Partially** — XML/JSON keys match documented Bambu/Orca loader fields; **live Bambu Studio import NOT verified in CI** |
+
+### Ring reinforcement modifier
+
+- Modifier mesh covers the entire ring attachment and extends ≥3 mm into the body.
+- Tagged `subtype="modifier_part"` (Bambu) / `type="modifier_part"` (Slic3r_PE) so it is **not** a second printable object.
+- Modifier override: `sparse_infill_density=100%`. Body defaults stay gyroid 15%.
+- Repositions automatically with left / top-center / right ring placement (geometry rebuilt from scratch).
 
 ### Recommended import / assembly procedure (P1S + AMS)
 
 Until a file is confirmed in Bambu Studio on the owner’s machine:
 
 1. Open Bambu Studio with the P1S + AMS preset you actually print with.
-2. Import either:
-   - **Preferred for reliability:** all per-color STLs from `stl/`, or
-   - The `*.bambu.3mf` / standard `*.3mf` and confirm objects appear.
-3. Assign each object to the correct AMS slot / extruder (match `*.materials.json` and preview colours). Exact hex match to filament inventory when possible.
-4. Merge / assemble on the plate if imported as separate objects; keep Z alignment (artwork on top of base).
-5. Set nozzle (0.2 or 0.4) to match the job; check min feature warnings from the validation report.
-6. Slice, inspect travel/flush, print a scrap if the design is new.
+2. Import `*.bambu.3mf` and confirm **one** plate object with color parts + a **Modifier** named `ring_reinforcement` (not an extra solid).
+3. Confirm process: gyroid sparse infill 15%, wall loops 3, top/bottom shell layers 5; modifier region 100% infill.
+4. Assign AMS slots if needed (match `*.materials.json`). Exact hex match to filament inventory when possible.
+5. Slice: solid attachment, gyroid body, 5 mm hole clear.
+6. First P1S print: check ring strength and boss junction (no delamination).
 7. Only after owner review: mark **Approved for Printing** in the dashboard (Phase 5).
 
-If `*.bambu.3mf` extruder metadata is ignored by a Studio version, fall back to manual AMS assignment from `materials.json` — geometry is still separated correctly.
+If modifier subtype is ignored by a Studio version, the reinforcement mesh may appear as a solid — stop and report before printing.
 
 ## Plate batching
 
@@ -111,7 +115,7 @@ Supabase claim/update wiring remains Phase 5; this package stays import-free of 
 ## Remaining configuration (owner)
 
 1. Confirm filament inventory SKUs / stock against real AMS spools
-2. Capture a known-good Bambu Studio `project_settings.config` if full project export is desired later
+2. Verify `*.bambu.3mf` modifier + embedded project settings in a live Bambu Studio install (CI cannot)
 3. Physically verify one recessed and one surface NFC keychain
 4. Tune `min_feature_mm` / `small_artifact_px` after first real prints
 5. Point the Phase 5 worker at `keychain_manufacturing.run_job`

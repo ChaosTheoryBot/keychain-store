@@ -74,11 +74,14 @@ def test_bambu_style_has_model_settings(simple_logo: Path, tmp_out: Path):
         assert "Metadata/model_settings.config" in zf.namelist()
         cfg_xml = zf.read("Metadata/model_settings.config").decode("utf-8")
         assert 'key="extruder"' in cfg_xml
-        assert "Metadata/project_settings.config" not in zf.namelist()
+        assert "Metadata/project_settings.config" in zf.namelist()
+        project = zf.read("Metadata/project_settings.config").decode("utf-8")
+        assert "gyroid" in project
+        assert "15%" in project
         notes = zf.read("Metadata/IMPORT_NOTES.txt").decode("utf-8")
-        assert "NOT verified" in notes
+        assert "cannot run Bambu Studio" in notes or "Modifier" in notes.lower()
     assert result["bambu_meta"]["bambu_studio_import_verified"] is False
-    assert result["bambu_meta"]["includes_full_project_settings"] is False
+    assert result["bambu_meta"]["includes_full_project_settings"] is True
 
 
 def test_model_settings_extruder_ids(simple_logo: Path):
