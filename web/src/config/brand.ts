@@ -1,20 +1,39 @@
 /**
- * Central brand configuration — change the placeholder name and accent here only.
- * Do not hardcode brand strings or the accent color elsewhere in the UI.
+ * Central brand configuration — name, domain, palette, and logo paths live here.
+ * Do not hardcode brand strings or colors elsewhere in the UI.
  */
 
 export const brand = {
-  /** Placeholder until the owner finalizes naming. */
-  name: "Forma Key",
-  tagline: "Custom 3D-printed keychains",
+  name: "Custom Keyworks",
+  /** Logo lockup tagline */
+  tagline: "Designed by you. Made by us.",
+  /** Locked production domain (DNS / Cloudflare when deploying). */
+  domain: "customkeyworks.com",
+  logo: {
+    /** Charcoal + teal lockup for light backgrounds */
+    full: "/brand/custom-keyworks-logo.png",
+    header: "/brand/custom-keyworks-logo-header.png",
+    /** Warm-white + teal lockup for dark backgrounds */
+    fullOnDark: "/brand/custom-keyworks-logo-white.png",
+    headerOnDark: "/brand/custom-keyworks-logo-white-header.png",
+    alt: "Custom Keyworks — Designed by you. Made by us.",
+  },
   /**
-   * Single distinctive accent (deep teal). Palette otherwise: white, warm off-white,
-   * charcoal, soft gray — see globals.css CSS variables.
+   * Official palette (owner-provided).
+   * CSS variables in globals.css mirror these values.
    */
-  accent: "#0F766E",
-  accentHover: "#0D9488",
-  accentMuted: "#CCFBF1",
-  supportEmail: "hello@example.com",
+  colors: {
+    primaryTeal: "#087F78",
+    softMint: "#C9F7EE",
+    warmWhite: "#FAF9F6",
+    charcoal: "#242424",
+    lightBorder: "#E5E4E0",
+  },
+  /** Convenience aliases used by components / tests */
+  accent: "#087F78",
+  accentHover: "#066861",
+  accentMuted: "#C9F7EE",
+  supportEmail: "hello@customkeyworks.com",
   /** Public product claims — advertise only options we actually support. */
   supported: {
     maxFilamentColors: 4,

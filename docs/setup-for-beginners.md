@@ -85,9 +85,10 @@ If something errors, stop and note the message — do not invent workarounds tha
 ## Step 5 — Turn on Auth redirect URLs
 
 1. In Supabase: **Authentication → URL configuration** (wording may vary slightly).  
-2. Set **Site URL** to: `http://localhost:3000`  
+2. Set **Site URL** to: `http://localhost:3000` (later, for production: `https://customkeyworks.com`)  
 3. Add to **Redirect URLs**:  
    - `http://localhost:3000/auth/callback`  
+   - (later) `https://customkeyworks.com/auth/callback`  
 4. Save.
 
 This lets “confirm email” and “reset password” links return to your local site.
@@ -113,6 +114,8 @@ NEXT_PUBLIC_SITE_URL=http://localhost:3000
 NEXT_PUBLIC_SUPABASE_URL=paste-your-project-url-here
 NEXT_PUBLIC_SUPABASE_ANON_KEY=paste-your-anon-key-here
 ```
+
+For local development, keep `NEXT_PUBLIC_SITE_URL` as `http://localhost:3000`. When the live site is on Cloudflare, change it to `https://customkeyworks.com` (and add that URL + `https://customkeyworks.com/auth/callback` in Supabase Auth settings).
 
 5. Optional: set `OWNER_EMAILS` to the email you will sign up with (comma-separated if several). That helps mark you as the shop owner in the database. You can also set the owner role later in Supabase **Table Editor → profiles**.
 

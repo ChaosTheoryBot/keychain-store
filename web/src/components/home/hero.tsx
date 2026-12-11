@@ -12,6 +12,9 @@ export function Hero() {
           <h1 className="animate-fade-up-delay mt-4 font-display text-4xl font-semibold tracking-tight text-charcoal sm:text-5xl lg:text-6xl">
             Your Ideas. Made Real.
           </h1>
+          <p className="animate-fade-up-delay mt-2 text-sm font-semibold uppercase tracking-[0.14em] text-charcoal/70">
+            {brand.tagline}
+          </p>
           <p className="animate-fade-up-delay-2 mt-5 max-w-xl text-lg leading-relaxed text-muted">
             Turn your favorite photos, artwork, and imagination into personalized
             3D-printed keychains.
