@@ -79,11 +79,11 @@ export async function POST(request: Request) {
       font: parsed.configuration.font ?? "Outfit",
       palette: parsed.configuration.palette ?? [{ hex: "#F5F5F0" }],
       size: parsed.configuration.size ?? {
-        widthMm: 40,
-        heightMm: 40,
-        thicknessMm: 3,
+        widthMm: 60,
+        heightMm: 60,
+        thicknessMm: 4,
       },
-      shape: parsed.configuration.shape ?? "rounded_rect",
+      shape: parsed.configuration.shape ?? "silhouette",
       holePlacement: parsed.configuration.holePlacement ?? "top_center",
       quantity: parsed.quantity,
       nfc: parsed.configuration.nfc ?? {

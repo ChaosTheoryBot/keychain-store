@@ -9,8 +9,10 @@ def hole_from_placement(
     placement: str,
     width_mm: float,
     height_mm: float,
-    diameter_mm: float = 4.0,
-) -> dict[str, float]:
+    diameter_mm: float = 5.0,
+    *,
+    auto: bool = False,
+) -> dict[str, float | bool]:
     """Map configure UI hole placement → JobConfig hole offsets (mm, center origin)."""
     top = height_mm / 2.0 - diameter_mm - 2.0
     left = -(width_mm / 2.0 - diameter_mm - 2.0)
@@ -26,12 +28,15 @@ def hole_from_placement(
         "center": (0.0, 0.0),
     }
     x, y = table.get(placement.lower().replace(" ", "-"), (0.0, top))
-    return {"x_mm": x, "y_mm": y, "diameter_mm": diameter_mm}
+    return {"x_mm": x, "y_mm": y, "diameter_mm": diameter_mm, "auto": auto}
 
 
 def shape_to_engine(shape: str) -> str:
-    s = (shape or "rounded_rectangle").lower().replace("-", "_").replace(" ", "_")
+    s = (shape or "silhouette").lower().replace("-", "_").replace(" ", "_")
     aliases = {
+        "silhouette": "silhouette",
+        "subject": "silhouette",
+        "subject_silhouette": "silhouette",
         "rounded_rect": "rounded_rectangle",
         "roundedrectangle": "rounded_rectangle",
         "rect": "rectangle",
@@ -41,7 +46,7 @@ def shape_to_engine(shape: str) -> str:
         "rectangle": "rectangle",
         "rounded_rectangle": "rounded_rectangle",
     }
-    return aliases.get(s, "rounded_rectangle")
+    return aliases.get(s, "silhouette")
 
 
 def build_job_dict(
@@ -56,12 +61,17 @@ def build_job_dict(
     """Produce JSON accepted by ``keychain_manufacturing.run_job`` / JobConfig."""
     cfg = configuration or {}
     size = cfg.get("size") or {}
-    width = float(size.get("widthMm") or size.get("width_mm") or 40)
-    height = float(size.get("heightMm") or size.get("height_mm") or 40)
-    thickness = float(size.get("thicknessMm") or size.get("thickness_mm") or 3)
-    shape = shape_to_engine(str(cfg.get("shape") or "rounded_rectangle"))
+    width = float(size.get("widthMm") or size.get("width_mm") or 60)
+    height = float(size.get("heightMm") or size.get("height_mm") or 60)
+    thickness = float(size.get("thicknessMm") or size.get("thickness_mm") or 4)
+    shape = shape_to_engine(str(cfg.get("shape") or "silhouette"))
     hole_placement = str(cfg.get("holePlacement") or cfg.get("hole_placement") or "top")
-    hole = hole_from_placement(hole_placement, width, height)
+    hole = hole_from_placement(
+        hole_placement,
+        width,
+        height,
+        auto=(shape == "silhouette"),
+    )
 
     palette = cfg.get("palette") or []
     colors: list[dict[str, Any]] = []
@@ -117,6 +127,8 @@ def build_job_dict(
         "colors": colors,
         "nfc": nfc_spec,
         "text": text_spec,
+        "auto_fit_text": True,
+        "silhouette_border_mm": 1.6,
         "nozzle_mm": float(cfg.get("nozzleMm") or cfg.get("nozzle_mm") or 0.4),
         "base_color_hex": base_hex,
         "notes": str(cfg.get("notes") or ""),
