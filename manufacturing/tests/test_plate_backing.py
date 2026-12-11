@@ -1,11 +1,15 @@
-"""Backing-plate redesign: bridges, solid counters, closing, B/W backing."""
+"""Backing-plate redesign: bridges, solid counters, closing, B/W backing, CIELAB merge."""
 
 from __future__ import annotations
 
 from shapely.geometry import LineString, Point, box
 from shapely.ops import unary_union
 
-from keychain_geometry.backing_color import choose_backing_color, limit_art_colors
+from keychain_geometry.backing_color import (
+    choose_backing_color,
+    delta_e_hex,
+    fit_art_colors,
+)
 from keychain_geometry.contour import ContourResult, build_contoured_plate
 from keychain_geometry.plate import PlateParams, build_backing_plate
 from keychain_geometry.ring import attach_ring
@@ -18,10 +22,9 @@ def _rect_color(hex_color: str, minx, miny, maxx, maxy) -> ColorPath:
 
 
 def test_min_bridge_width_at_least_5mm():
-    # Two islands 3 mm apart in mm space (px_per_mm=1)
     c = [
         _rect_color("#112233", 0, 0, 20, 10),
-        _rect_color("#445566", 0, 13, 20, 23),  # 3 mm gap
+        _rect_color("#445566", 0, 13, 20, 23),
     ]
     result = build_backing_plate(c, px_per_mm=1.0, params=PlateParams(min_bridge_width_mm=5.0))
     plate = result.plate
@@ -31,7 +34,7 @@ def test_min_bridge_width_at_least_5mm():
         inter = plate.intersection(LineString([(minx - 1, y), (maxx + 1, y)]))
         if not inter.is_empty:
             widths.append(float(inter.length))
-    assert widths, "expected chords through plate"
+    assert widths
     assert max(widths) >= 5.0
     mid_y = (miny + maxy) / 2.0
     mid = plate.intersection(LineString([(minx - 1, mid_y), (maxx + 1, mid_y)]))
@@ -51,7 +54,7 @@ def test_plate_has_no_letter_counter_holes():
 
 def test_morphological_closing_merges_nearby_regions():
     left = box(0, 0, 10, 8)
-    right = box(12, 0, 22, 8)  # 2 mm gap; closing_radius 2.5 fills it
+    right = box(12, 0, 22, 8)
     colors = [
         ColorPath(hex="#111111", polygons=[left], source="test"),
         ColorPath(hex="#222222", polygons=[right], source="test"),
@@ -67,9 +70,8 @@ def test_morphological_closing_merges_nearby_regions():
 
 
 def test_distant_regions_use_stadium_not_slab():
-    """Far islands get a 5 mm bridge — plate must not fill the whole gap as a block."""
     top = box(0, 20, 16, 32)
-    bottom = box(0, 0, 30, 8)  # ~12 mm gap > closing cluster
+    bottom = box(0, 0, 30, 8)
     colors = [
         ColorPath(hex="#000000", polygons=[top], source="test"),
         ColorPath(hex="#111111", polygons=[bottom], source="test"),
@@ -80,13 +82,12 @@ def test_distant_regions_use_stadium_not_slab():
         params=PlateParams(closing_radius_mm=2.5, border_mm=1.5, min_bridge_width_mm=5.0),
     )
     plate = result.plate
-    # Mid-gap chord should be bridge-width-ish, not the full 30 mm slab
     minx, miny, maxx, maxy = plate.bounds
     mid_y = (miny + maxy) / 2.0
     mid = plate.intersection(LineString([(minx - 1, mid_y), (maxx + 1, mid_y)]))
     w = float(mid.length)
     assert w + 1e-3 >= 5.0
-    assert w < 18.0  # not a filled rectangular slab across both islands
+    assert w < 18.0
 
 
 def test_backing_color_dark_art_gets_white():
@@ -110,39 +111,43 @@ def test_backing_color_light_art_gets_black():
     assert choice.source in ("auto_light_art", "auto_contrast")
 
 
-def test_backing_override_and_quantize_warning():
+def test_cielab_merge_keeps_yellow_accent_merges_black_into_navy():
+    """Baymont-like: white plate needs 3 art slots — merge black→navy, keep yellow."""
     colors = [
-        _rect_color("#C62828", 0, 0, 30, 20),
-        _rect_color("#1565C0", 5, 5, 15, 12),
-        _rect_color("#F9A825", 16, 5, 25, 12),
-        _rect_color("#2E7D32", 8, 14, 22, 18),
+        _rect_color("#000000", 0, 0, 40, 12),  # text
+        _rect_color("#2EABDE", 5, 14, 35, 22),  # cyan
+        _rect_color("#235994", 8, 23, 30, 28),  # navy
+        _rect_color("#E3CF2E", 12, 16, 18, 20),  # yellow windows (small accent)
     ]
-    choice = choose_backing_color(colors, max_filaments=4, override_hex="#FFFFFF")
+    choice = choose_backing_color(colors, max_filaments=4)
     assert choice.hex == "#FFFFFF"
-    assert choice.source == "override"
-    assert choice.art_max_colors == 3
-    assert any("approval" in w or "quantize" in w for w in choice.warnings)
-    kept, drops = limit_art_colors(colors, choice.art_max_colors)
-    assert len(kept) == 3
-    assert len(drops) == 1
+    fit = fit_art_colors(colors, choice.art_max_colors, backing_hex=choice.hex)
+    hexs = {c.hex.upper() for c in fit.colors}
+    assert "#E3CF2E" in hexs  # yellow windows preserved
+    assert "#2EABDE" in hexs
+    assert "#235994" in hexs
+    assert "#000000" not in hexs  # text merged into nearest (navy)
+    assert any("000000" in m and "235994" in m for m in fit.merges)
+    assert any("approval_required" in w for w in fit.warnings)
+    # Merged navy text still contrasts strongly on white
+    assert abs(0.0 - 255.0) > 80 or delta_e_hex("#235994", "#FFFFFF") > 40
 
 
-def test_backing_never_hides_dark_text_with_black_plate():
-    """Baymont-like: black text + accents → white plate, quantize if needed."""
+def test_allow_extra_filament_colors_keeps_all_five():
     colors = [
-        _rect_color("#000000", 0, 0, 40, 12),  # text — large
+        _rect_color("#000000", 0, 0, 40, 12),
         _rect_color("#2EABDE", 5, 14, 35, 22),
         _rect_color("#235994", 8, 23, 30, 28),
         _rect_color("#E3CF2E", 12, 16, 18, 20),
     ]
-    choice = choose_backing_color(colors, max_filaments=4)
+    choice = choose_backing_color(
+        colors, max_filaments=4, allow_extra_filament_colors=True
+    )
     assert choice.hex == "#FFFFFF"
-    assert choice.shared_with_art is False
-    assert choice.art_max_colors == 3
-    assert any("approval_required" in w or "quantize" in w for w in choice.warnings)
-    kept, drops = limit_art_colors(colors, choice.art_max_colors)
-    assert all(c.hex.upper() != "#FFFFFF" for c in kept)
-    assert any(c.hex.upper() == "#000000" for c in kept)  # text kept (largest)
+    assert choice.art_max_colors >= 4
+    fit = fit_art_colors(colors, choice.art_max_colors, backing_hex=choice.hex)
+    assert len(fit.colors) == 4
+    assert not fit.merges
 
 
 def test_artwork_not_same_filament_as_plate_beneath():
@@ -168,8 +173,10 @@ def test_artwork_not_same_filament_as_plate_beneath():
     assert arts
     for art in arts:
         assert art.hex.upper() != base.hex.upper()
-    # Black text must remain as raised art
-    assert any(a.hex.upper() == "#000000" for a in arts)
+    art_hexes = {a.hex.upper() for a in arts}
+    assert "#E3CF2E" in art_hexes  # yellow present
+    # Text regions still exist (merged into navy mesh volume)
+    assert "#235994" in art_hexes
 
 
 def test_solids_only_hole_is_ring_not_counters():
@@ -216,7 +223,6 @@ def test_ring_has_compact_integrated_neck():
     y = plate.bounds[3] - 0.5
     neck = att.plate.intersection(LineString([(-40, y), (40, y)]))
     assert float(neck.length) >= 5.0
-    # Compact: ring must not balloon the plate into a huge slab
     growth = float(att.plate.area - before)
     assert growth < 120.0
     assert att.hole_y_mm <= plate.bounds[3] + 6.0

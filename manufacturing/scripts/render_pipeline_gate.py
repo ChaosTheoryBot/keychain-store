@@ -259,8 +259,11 @@ def render_one(
     *,
     name: str | None = None,
     title: str | None = None,
+    allow_extra_filament_colors: bool = False,
+    max_filaments: int = 4,
 ) -> tuple[Path, list[dict], list[str]]:
     name = name or logo.stem.replace("-style", "").replace("-mortgage-real", "-real")
+    # Vectorize keeps exact ≤4 opaque logos; extra AMS is a solids/backing concern
     result = vectorize_artwork(logo, max_colors=4, bg_mode="auto", target_width_mm=40)
     validation: list[str] = list(result.warnings)
     px_per_mm = result.width_px / 40.0
@@ -310,7 +313,8 @@ def render_one(
         thickness_mm=3.0,
         artwork_height_mm=0.6,
         hole=hole,
-        max_filaments=4,
+        max_filaments=max_filaments,
+        allow_extra_filament_colors=allow_extra_filament_colors,
     )
     if model.backing is not None:
         validation.append(
@@ -500,6 +504,12 @@ def main():
     ap.add_argument("--logo", type=Path, action="append", default=None)
     ap.add_argument("--name", type=str, default=None)
     ap.add_argument("--title", type=str, default=None)
+    ap.add_argument(
+        "--allow-extra-filament-colors",
+        action="store_true",
+        help="Keep every art colour + backing (manual AMS swaps / extra slots).",
+    )
+    ap.add_argument("--max-filaments", type=int, default=4)
     args = ap.parse_args()
     args.out.mkdir(parents=True, exist_ok=True)
     if args.logo:
@@ -513,7 +523,14 @@ def main():
     all_tables = {}
     all_validation = {}
     for logo, name, title in logos:
-        _path, table, validation = render_one(logo, args.out, name=name, title=title)
+        _path, table, validation = render_one(
+            logo,
+            args.out,
+            name=name,
+            title=title,
+            allow_extra_filament_colors=args.allow_extra_filament_colors,
+            max_filaments=args.max_filaments,
+        )
         key = name or logo.stem
         all_tables[key] = table
         all_validation[key] = validation

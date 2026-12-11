@@ -15,7 +15,7 @@ from shapely.ops import unary_union
 from keychain_geometry.backing_color import (
     BackingChoice,
     choose_backing_color,
-    limit_art_colors,
+    fit_art_colors,
 )
 from keychain_geometry.contour import ContourResult
 from keychain_geometry.vectorize import ColorPath
@@ -100,14 +100,16 @@ def build_solid_model(
     base_hex: str | None = None,
     backing_override_hex: str | None = None,
     max_filaments: int = 4,
+    allow_extra_filament_colors: bool = False,
     hole: dict | None = None,
     nfc_pocket: dict | None = None,
 ) -> SolidModel:
     """
     Build base plate + raised per-color artwork solids.
 
-    Base filament is intelligent B/W backing (or override). Artwork keeps
-    original logo colors; backing counts toward AMS max (default 4).
+    Base filament is intelligent B/W backing (or override). Over-budget art
+    colours are CIELAB-merged (never dropped). allow_extra_filament_colors
+    keeps every art colour when more AMS/manual swaps are available.
     """
     warnings: list[str] = []
     parts: list[SolidPart] = []
@@ -117,15 +119,15 @@ def build_solid_model(
         colors,
         max_filaments=max_filaments,
         override_hex=backing_override_hex or base_hex,
+        allow_extra_filament_colors=allow_extra_filament_colors,
     )
     warnings.extend(backing.warnings)
 
-    art_colors, drop_warnings = limit_art_colors(colors, backing.art_max_colors)
-    warnings.extend(drop_warnings)
-    if drop_warnings:
-        warnings.append(
-            "appearance_changed:art_quantized_for_backing_slot;approval_required"
-        )
+    fit = fit_art_colors(
+        colors, backing.art_max_colors, backing_hex=backing.hex
+    )
+    art_colors = fit.colors
+    warnings.extend(fit.warnings)
 
     # Physical voids only: keyring hole and optional NFC pocket
     body = plate

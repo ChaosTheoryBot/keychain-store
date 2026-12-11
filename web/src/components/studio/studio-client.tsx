@@ -69,6 +69,8 @@ export function StudioClient({ signedIn, userEmail }: Props) {
   const [promptFocused, setPromptFocused] = useState(false);
   const [style, setStyle] = useState<StudioStyle>("Cartoon");
   const [maxColors, setMaxColors] = useState<number>(AMS_MAX_FILAMENT_COLORS);
+  const [amsCeiling, setAmsCeiling] = useState<number>(AMS_MAX_FILAMENT_COLORS);
+  const [allowExtraFilaments, setAllowExtraFilaments] = useState(false);
   const [file, setFile] = useState<File | null>(null);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -93,6 +95,18 @@ export function StudioClient({ signedIn, userEmail }: Props) {
 
   useEffect(() => {
     void (async () => {
+      try {
+        const settingsRes = await fetch("/api/studio/settings");
+        if (settingsRes.ok) {
+          const settings = await settingsRes.json();
+          const ceiling = Number(settings.maxFilamentColors) || AMS_MAX_FILAMENT_COLORS;
+          setAllowExtraFilaments(Boolean(settings.allowExtraFilamentColors));
+          setAmsCeiling(ceiling);
+          setMaxColors((prev) => Math.min(prev, ceiling));
+        }
+      } catch {
+        /* ignore */
+      }
       try {
         const res = await fetch("/api/studio/filaments");
         if (!res.ok) return;
@@ -120,13 +134,13 @@ export function StudioClient({ signedIn, userEmail }: Props) {
   useEffect(() => {
     if (!result?.colors?.length) return;
     setSwatches(
-      result.colors.slice(0, AMS_MAX_FILAMENT_COLORS).map((c) => ({
+      result.colors.slice(0, amsCeiling).map((c) => ({
         hex: c.hex,
         filamentId: c.filamentId,
         filamentName: c.filamentName,
       })),
     );
-  }, [result]);
+  }, [result, amsCeiling]);
 
   async function onGenerate(regenerate = false) {
     setError(null);
@@ -147,7 +161,7 @@ export function StudioClient({ signedIn, userEmail }: Props) {
       const form = new FormData();
       form.set("prompt", trimmedPrompt);
       form.set("style", style);
-      form.set("maxColors", String(Math.min(AMS_MAX_FILAMENT_COLORS, maxColors)));
+      form.set("maxColors", String(Math.min(amsCeiling, maxColors)));
       if (regenerate && result?.designId) {
         form.set("designId", result.designId);
       }
@@ -189,7 +203,7 @@ export function StudioClient({ signedIn, userEmail }: Props) {
         body: JSON.stringify({
           designId: result.designId,
           assetId,
-          palette: swatches.slice(0, AMS_MAX_FILAMENT_COLORS),
+          palette: swatches.slice(0, amsCeiling),
           text: nameText.trim() || undefined,
         }),
       });
@@ -229,7 +243,11 @@ export function StudioClient({ signedIn, userEmail }: Props) {
           <span className="font-medium text-charcoal">your</span> subject —
           any brand mark, mascot, pet, or idea. Iterate until you love the
           image, then we automatically convert it into a printable keychain
-          (max {AMS_MAX_FILAMENT_COLORS} AMS colors total).
+          (max {amsCeiling} filament colors
+          {allowExtraFilaments
+            ? " — extra slots enabled for AMS/manual swaps"
+            : " total including backing"}
+          ).
         </p>
 
         {!signedIn ? (
@@ -279,9 +297,12 @@ export function StudioClient({ signedIn, userEmail }: Props) {
           />
           <span className="mt-1 block text-xs text-soft-gray">
             With a logo upload, we restyle that mark faithfully. Prompts are
-            wrapped for flat, bold, ≤{AMS_MAX_FILAMENT_COLORS}-color,
+            wrapped for flat, bold, ≤{amsCeiling}-color,
             clean-silhouette art that converts well. The hint above is not a
             real prompt — type your own before generating.
+            {allowExtraFilaments ? (
+              <> Extra filament colours are enabled for this shop.</>
+            ) : null}
           </span>
         </label>
 
@@ -316,29 +337,30 @@ export function StudioClient({ signedIn, userEmail }: Props) {
           <span className="mt-1 block text-xs text-soft-gray">
             AI restyles your upload into flat printable art — same subject, not
             a new one. Then approve runs background removal, ≤
-            {AMS_MAX_FILAMENT_COLORS} colors from our filament palette,
+            {amsCeiling} colors from our filament palette,
             silhouette, ring, and name text. PNG, JPEG, or WebP · max{" "}
             {studioConfig.uploads.maxBytes / (1024 * 1024)} MB
           </span>
         </label>
 
         <label className="mt-5 block text-sm font-medium text-charcoal">
-          Color budget ({maxColors}/{AMS_MAX_FILAMENT_COLORS} AMS slots)
+          Color budget ({maxColors}/{amsCeiling} filament slots)
           <input
             type="range"
             min={1}
-            max={AMS_MAX_FILAMENT_COLORS}
+            max={amsCeiling}
             value={maxColors}
             onChange={(e) =>
-              setMaxColors(
-                Math.min(AMS_MAX_FILAMENT_COLORS, Number(e.target.value)),
-              )
+              setMaxColors(Math.min(amsCeiling, Number(e.target.value)))
             }
             className="mt-2 w-full accent-[var(--accent)]"
           />
           <span className="text-xs text-soft-gray">
-            Hard limit {AMS_MAX_FILAMENT_COLORS} total — base, border, artwork,
-            and text share these slots.
+            Limit {amsCeiling} total — base/backing, artwork, and text share
+            these slots
+            {allowExtraFilaments
+              ? " (extra filaments enabled for AMS/manual swaps)."
+              : "."}
           </span>
         </label>
 
@@ -415,11 +437,11 @@ export function StudioClient({ signedIn, userEmail }: Props) {
                 colors={swatches}
                 filaments={filaments}
                 onChange={setSwatches}
-                maxColors={AMS_MAX_FILAMENT_COLORS}
+                maxColors={amsCeiling}
               />
             ) : (
               <div className="flex flex-wrap gap-2">
-                {result.colors.slice(0, AMS_MAX_FILAMENT_COLORS).map((c) => (
+                {result.colors.slice(0, amsCeiling).map((c) => (
                   <span
                     key={c.hex + (c.filamentId ?? "")}
                     className="inline-flex items-center gap-1.5 rounded-full border border-border px-2 py-1 text-xs"
@@ -507,8 +529,8 @@ export function StudioClient({ signedIn, userEmail }: Props) {
         />
         <p className="mt-2 text-xs text-muted">
           Preview of the automatic conversion after you approve the image —
-          subject silhouette, not a round plaque. Max {AMS_MAX_FILAMENT_COLORS}{" "}
-          AMS colors.
+          subject silhouette, not a round plaque. Max {amsCeiling} filament
+          colors.
         </p>
       </section>
     </div>

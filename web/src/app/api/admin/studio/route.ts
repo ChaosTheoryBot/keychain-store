@@ -13,7 +13,8 @@ import { utcDayKey } from "@/lib/studio/rate-limit";
 export const dynamic = "force-dynamic";
 
 const patchSchema = z.object({
-  generationsPerDay: z.number().int().min(1).max(1000),
+  generationsPerDay: z.number().int().min(1).max(1000).optional(),
+  allowExtraFilamentColors: z.boolean().optional(),
 });
 
 const resetSchema = z.object({
@@ -48,6 +49,7 @@ export async function GET() {
     generationsPerDay: limits.generationsPerDay,
     fromDatabase: limits.fromDatabase,
     envDefault: studioConfig.limits.generationsPerDay,
+    allowExtraFilamentColors: limits.allowExtraFilamentColors,
     ownerExemptFromDailyLimit: true,
     myUsageToday: count ?? 0,
     utcDay: utcDayKey(),
@@ -72,26 +74,32 @@ export async function PATCH(request: Request) {
   }
 
   const parsed = patchSchema.safeParse(json);
-  if (!parsed.success) {
+  if (!parsed.success || Object.keys(parsed.data).length === 0) {
     return NextResponse.json(
-      { error: "Invalid generationsPerDay (1–1000)", code: "invalid_body" },
+      {
+        error: "Provide generationsPerDay and/or allowExtraFilamentColors",
+        code: "invalid_body",
+      },
       { status: 400 },
     );
   }
 
   const supabase = await createClient();
+  const current = await resolveGenerationsPerDay(supabase);
+  const row: Record<string, unknown> = {
+    id: 1,
+    updated_at: new Date().toISOString(),
+    updated_by: authz.user.id,
+    generations_per_day:
+      parsed.data.generationsPerDay ?? current.generationsPerDay,
+    allow_extra_filament_colors:
+      parsed.data.allowExtraFilamentColors ?? current.allowExtraFilamentColors,
+  };
+
   const { data, error } = await supabase
     .from("studio_settings")
-    .upsert(
-      {
-        id: 1,
-        generations_per_day: parsed.data.generationsPerDay,
-        updated_at: new Date().toISOString(),
-        updated_by: authz.user.id,
-      },
-      { onConflict: "id" },
-    )
-    .select("generations_per_day, updated_at")
+    .upsert(row, { onConflict: "id" })
+    .select("generations_per_day, allow_extra_filament_colors, updated_at")
     .single();
 
   if (error) {
@@ -100,6 +108,7 @@ export async function PATCH(request: Request) {
 
   return NextResponse.json({
     generationsPerDay: data.generations_per_day,
+    allowExtraFilamentColors: data.allow_extra_filament_colors,
     updatedAt: data.updated_at,
   });
 }

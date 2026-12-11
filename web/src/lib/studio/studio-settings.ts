@@ -5,6 +5,11 @@ export type StudioLimits = {
   generationsPerDay: number;
   /** true when value came from studio_settings row (not env default). */
   fromDatabase: boolean;
+  /**
+   * When true, customers may keep every artwork colour plus contrasting
+   * backing (5+ filaments via AMS / manual swaps). Default false → CIELAB merge.
+   */
+  allowExtraFilamentColors: boolean;
 };
 
 /**
@@ -15,23 +20,36 @@ export async function resolveGenerationsPerDay(
 ): Promise<StudioLimits> {
   const envDefault = studioConfig.limits.generationsPerDay;
   if (!supabase) {
-    return { generationsPerDay: envDefault, fromDatabase: false };
+    return {
+      generationsPerDay: envDefault,
+      fromDatabase: false,
+      allowExtraFilamentColors: false,
+    };
   }
   const { data, error } = await supabase
     .from("studio_settings")
-    .select("generations_per_day")
+    .select("generations_per_day, allow_extra_filament_colors")
     .eq("id", 1)
     .maybeSingle();
   if (error || !data) {
-    return { generationsPerDay: envDefault, fromDatabase: false };
+    return {
+      generationsPerDay: envDefault,
+      fromDatabase: false,
+      allowExtraFilamentColors: false,
+    };
   }
   const n = Number(data.generations_per_day);
   if (!Number.isFinite(n) || n < 1) {
-    return { generationsPerDay: envDefault, fromDatabase: false };
+    return {
+      generationsPerDay: envDefault,
+      fromDatabase: false,
+      allowExtraFilamentColors: Boolean(data.allow_extra_filament_colors),
+    };
   }
   return {
     generationsPerDay: Math.min(1000, Math.floor(n)),
     fromDatabase: true,
+    allowExtraFilamentColors: Boolean(data.allow_extra_filament_colors),
   };
 }
 

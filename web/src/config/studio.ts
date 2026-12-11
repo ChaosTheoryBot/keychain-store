@@ -64,19 +64,22 @@ export const studioConfig = {
 
 /**
  * Resolve color budget for AI + conversion.
- * Hard-capped at AMS_MAX_FILAMENT_COLORS (4) — total filaments including
- * base/body, border, and text. Values above 4 are clamped, never allowed.
+ * Default hard-cap is AMS_MAX_FILAMENT_COLORS (4). When admin enables
+ * allow_extra_filament_colors, callers pass a higher hardMax (e.g. 8).
  */
-export function resolveMaxColors(override?: number | null): number {
-  const hardMax = AMS_MAX_FILAMENT_COLORS;
+export function resolveMaxColors(
+  override?: number | null,
+  hardMax: number = AMS_MAX_FILAMENT_COLORS,
+): number {
+  const cap = Math.max(1, Math.floor(hardMax));
   if (typeof override === "number" && Number.isFinite(override)) {
-    return Math.min(hardMax, Math.max(1, Math.floor(override)));
+    return Math.min(cap, Math.max(1, Math.floor(override)));
   }
   const fromEnv = Number(process.env.STUDIO_MAX_COLORS ?? NaN);
   if (Number.isFinite(fromEnv)) {
-    return Math.min(hardMax, Math.max(1, Math.floor(fromEnv)));
+    return Math.min(cap, Math.max(1, Math.floor(fromEnv)));
   }
-  return Math.min(hardMax, studioConfig.maxColorsDefault);
+  return Math.min(cap, studioConfig.maxColorsDefault);
 }
 
 export function isStudioStyle(value: string): value is StudioStyle {

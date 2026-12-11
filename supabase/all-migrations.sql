@@ -1343,3 +1343,10 @@ comment on table public.studio_settings is
 
 comment on column public.studio_settings.generations_per_day is
   'Max AI generations per authenticated customer per UTC day. Owners are exempt in app code.';
+
+-- ========== 20261211200000_allow_extra_filament_colors.sql ==========
+alter table public.studio_settings
+  add column if not exists allow_extra_filament_colors boolean not null default false;
+
+comment on column public.studio_settings.allow_extra_filament_colors is
+  'When true, customers may keep every artwork colour plus contrasting backing (5+ filaments via AMS/manual swaps). When false, closest CIELAB pairs merge to fit the default AMS budget.';
