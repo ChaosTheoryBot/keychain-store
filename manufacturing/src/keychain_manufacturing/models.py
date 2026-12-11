@@ -53,6 +53,7 @@ class ArtworkMode(StrEnum):
 class NfcMode(StrEnum):
     SURFACE = "surface"
     RECESSED = "recessed"
+    EMBEDDED = "embedded"
 
 
 # Product geometry defaults (owner-locked for P1S keychains)
@@ -117,11 +118,19 @@ class HoleSpec:
 class NfcSpec:
     enabled: bool = False
     mode: NfcMode = NfcMode.SURFACE
-    width_mm: float = 25.0
-    height_mm: float = 15.0
-    depth_mm: float = 0.4
+    width_mm: float = 25.5
+    height_mm: float = 25.5
+    depth_mm: float = 0.5
     x_mm: float = 0.0
     y_mm: float = 0.0
+    # Embedded cylindrical cavity extras
+    diameter_mm: float = 25.5
+    exterior_wall_mm: float = 0.8
+    pause_z_mm: float = 0.0
+    floor_z_mm: float = 0.0
+    roof_z_mm: float = 0.0
+    fit_ok: bool = True
+    fit_reason: str = ""
 
 
 @dataclass
@@ -242,14 +251,31 @@ class JobConfig:
         if contour_like and "auto" not in hole_raw:
             hole.auto = True
         nfc_raw = data.get("nfc") or {}
+        mode_raw = str(
+            nfc_raw.get("mode") or nfc_raw.get("mountType") or nfc_raw.get("mount_type") or "surface"
+        ).lower()
+        if mode_raw in ("none", ""):
+            mode_raw = "embedded" if nfc_raw.get("enabled") else "surface"
+        try:
+            nfc_mode = NfcMode(mode_raw)
+        except ValueError:
+            nfc_mode = NfcMode.EMBEDDED if nfc_raw.get("enabled") else NfcMode.SURFACE
+        diam = float(nfc_raw.get("diameter_mm", 25.5))
         nfc = NfcSpec(
             enabled=bool(nfc_raw.get("enabled", False)),
-            mode=NfcMode(nfc_raw.get("mode", "surface")),
-            width_mm=float(nfc_raw.get("width_mm", 25.0)),
-            height_mm=float(nfc_raw.get("height_mm", 15.0)),
-            depth_mm=float(nfc_raw.get("depth_mm", 0.4)),
+            mode=nfc_mode,
+            width_mm=float(nfc_raw.get("width_mm", diam)),
+            height_mm=float(nfc_raw.get("height_mm", diam)),
+            depth_mm=float(nfc_raw.get("depth_mm", 0.5)),
             x_mm=float(nfc_raw.get("x_mm", 0.0)),
             y_mm=float(nfc_raw.get("y_mm", 0.0)),
+            diameter_mm=diam,
+            exterior_wall_mm=float(nfc_raw.get("exterior_wall_mm", 0.8)),
+            pause_z_mm=float(nfc_raw.get("pause_z_mm", 0.0)),
+            floor_z_mm=float(nfc_raw.get("floor_z_mm", 0.0)),
+            roof_z_mm=float(nfc_raw.get("roof_z_mm", 0.0)),
+            fit_ok=bool(nfc_raw.get("fit_ok", True)),
+            fit_reason=str(nfc_raw.get("fit_reason", "")),
         )
         text = None
         if data.get("text") and data["text"].get("content"):
@@ -364,11 +390,13 @@ class ColorMesh:
 
 @dataclass
 class ModifierMesh:
-    """Non-printable slicer modifier volume (localized process overrides)."""
+    """Non-printable slicer modifier / negative volume."""
 
     name: str
     mesh: Any  # trimesh.Trimesh
     settings: dict[str, str] = field(default_factory=dict)
+    # normal modifier_part | negative_part (empty cavity)
+    subtype: str = "modifier_part"
 
 
 @dataclass
@@ -384,3 +412,7 @@ class ManufacturedModel:
     body_2d: Any | None = None
     hole: HoleSpec | None = None
     ring_side: str = "top"
+    # Embedded NFC cavity plan + pause
+    nfc_pause_z_mm: float | None = None
+    nfc_cavity_2d: Any | None = None
+    manufacturing_manifest: dict[str, Any] = field(default_factory=dict)

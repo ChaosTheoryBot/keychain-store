@@ -1,0 +1,9 @@
+{
+  "diameter_mm": 25.5,
+  "depth_mm": 0.5,
+  "exterior_wall_mm": 0.8,
+  "edge_clearance_mm": 1.5,
+  "ring_clearance_mm": 2.0,
+  "layer_height_mm": 0.16,
+  "_comment": "Owner/admin NFC cavity settings. Overridable per job via configuration.nfcCavity."
+}

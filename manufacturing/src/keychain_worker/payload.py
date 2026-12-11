@@ -175,10 +175,23 @@ def build_job_dict(
         or "none"
     )
     if mount in ("none", ""):
-        mount = "surface"
+        mount = "embedded" if nfc_enabled else "surface"
+    if mount == "embedded" or (nfc_enabled and mount == "surface"):
+        mode = "embedded"
+    elif mount == "recessed":
+        mode = "recessed"
+    else:
+        mode = "surface"
+    # Owner/admin cavity defaults (overridable via configuration.nfcCavity)
+    cavity = cfg.get("nfcCavity") or cfg.get("nfc_cavity") or {}
     nfc_spec = {
         "enabled": nfc_enabled,
-        "mode": "recessed" if mount in ("recessed", "embedded") else "surface",
+        "mode": mode if nfc_enabled else "surface",
+        "diameter_mm": float(cavity.get("diameter_mm") or 25.5),
+        "depth_mm": float(cavity.get("depth_mm") or 0.5),
+        "exterior_wall_mm": float(cavity.get("exterior_wall_mm") or 0.8),
+        "width_mm": float(cavity.get("diameter_mm") or 25.5),
+        "height_mm": float(cavity.get("diameter_mm") or 25.5),
     }
 
     text_content, np = _resolve_name_text(cfg, unit_index)
