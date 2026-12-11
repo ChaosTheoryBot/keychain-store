@@ -15,6 +15,11 @@ const nextConfig: NextConfig = {
         "*.apps.grok.bot",
       ],
     },
+    // Private Cursor Apps gate returns HTML (not CSS) for unauthenticated
+    // `/_next/static/*.css` fetches. Even signed-in document requests can look
+    // fully unstyled when stylesheet subrequests don't carry the gate cookie.
+    // Inlining Tailwind into the HTML removes that extra CSS round-trip.
+    inlineCss: true,
   },
   turbopack: {
     rules: {
