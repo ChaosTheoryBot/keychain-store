@@ -10,11 +10,12 @@ import { loadPricingDiscounts, loadPricingTiers } from "@/lib/pricing/load";
 import { getPublicSupabaseEnv } from "@/lib/env";
 import { createClient } from "@/lib/supabase/server";
 import { DEFAULT_PRODUCT_ID } from "@/config/product";
+import { uuidLike } from "@/lib/validation/uuid";
 
 export const dynamic = "force-dynamic";
 
 const bodySchema = z.object({
-  productId: z.string().uuid().optional(),
+  productId: uuidLike.optional(),
   quantity: z.number().int().positive(),
   nfcEnabled: z.boolean(),
   complexity: z.boolean().optional(),

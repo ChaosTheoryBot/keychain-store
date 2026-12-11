@@ -10,5 +10,21 @@
   },
   "observability": {
     "enabled": true
-  }
+  },
+  // Custom domain (customkeyworks.com): attach in Cloudflare dashboard after
+  // first deploy with owner credentials — do not invent account IDs/tokens.
+  // Workers & Pages → this Worker → Settings → Domains & Routes → Add.
+  // DNS: CNAME/alias customkeyworks.com (+ www) to the Workers route; SSL is automatic.
+  //
+  // Secrets (wrangler secret put …) — never commit values:
+  //   SUPABASE_SERVICE_ROLE_KEY, STRIPE_SECRET_KEY, STRIPE_WEBHOOK_SECRET,
+  //   OPENAI_API_KEY, OWNER_EMAILS (optional)
+  // Public vars (dashboard or [vars] once known):
+  //   NEXT_PUBLIC_SITE_URL=https://customkeyworks.com
+  //   NEXT_PUBLIC_SUPABASE_URL, NEXT_PUBLIC_SUPABASE_ANON_KEY,
+  //   NEXT_PUBLIC_STRIPE_PUBLISHABLE_KEY
+  //
+  // Resource notes: OpenNext SSR typically needs Workers Paid (~$5/mo) because
+  // Free tier 10 ms CPU is too tight. Set a spending limit before launch.
+  "workers_dev": true
 }

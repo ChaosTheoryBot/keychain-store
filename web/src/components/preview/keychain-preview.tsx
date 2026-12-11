@@ -1,8 +1,8 @@
 "use client";
 
-import { Suspense, useState } from "react";
+import { Suspense, useEffect, useState } from "react";
 import { Canvas } from "@react-three/fiber";
-import { OrbitControls, ContactShadows, Environment } from "@react-three/drei";
+import { OrbitControls, ContactShadows } from "@react-three/drei";
 import { KeychainMesh, type PreviewColor } from "@/components/preview/keychain-mesh";
 import { studioConfig } from "@/config/studio";
 
@@ -14,6 +14,10 @@ type Props = {
   className?: string;
 };
 
+/**
+ * Mobile-first 3D preview. Avoids HDR Environment maps (large/lazy network)
+ * and keeps DPR / shadows conservative on small viewports.
+ */
 export function KeychainPreview({
   colors = [{ hex: "#F5F5F0" }, { hex: "#0F766E" }],
   widthMm = studioConfig.preview.defaultWidthMm,
@@ -26,6 +30,15 @@ export function KeychainPreview({
     null,
   );
   const [sizeMm, setSizeMm] = useState(widthMm);
+  const [isNarrow, setIsNarrow] = useState(false);
+
+  useEffect(() => {
+    const mq = window.matchMedia("(max-width: 640px)");
+    const sync = () => setIsNarrow(mq.matches);
+    sync();
+    mq.addEventListener("change", sync);
+    return () => mq.removeEventListener("change", sync);
+  }, []);
 
   const activeColors = colorOverrides ?? colors;
   const colorKey = colors.map((c) => c.hex).join("|");
@@ -51,12 +64,17 @@ export function KeychainPreview({
           <Canvas
             key={colorKey}
             camera={{ position: [0, 0, 0.9], fov: 35 }}
-            dpr={[1, 1.5]}
-            gl={{ antialias: true, powerPreference: "low-power" }}
+            dpr={isNarrow ? [1, 1.25] : [1, 1.5]}
+            gl={{
+              antialias: !isNarrow,
+              powerPreference: "low-power",
+              alpha: true,
+            }}
             className="touch-none"
           >
-            <ambientLight intensity={0.65} />
-            <directionalLight position={[2, 3, 4]} intensity={0.85} />
+            <ambientLight intensity={0.75} />
+            <directionalLight position={[2, 3, 4]} intensity={0.9} />
+            <directionalLight position={[-2, 1, -1]} intensity={0.25} />
             <KeychainMesh
               widthMm={clamped}
               heightMm={(heightMm / widthMm) * clamped}
@@ -65,14 +83,15 @@ export function KeychainPreview({
               colors={activeColors}
               face={face}
             />
-            <ContactShadows
-              position={[0, -0.28, 0]}
-              opacity={0.35}
-              scale={1.2}
-              blur={2.5}
-              far={0.6}
-            />
-            <Environment preset="city" environmentIntensity={0.35} />
+            {!isNarrow ? (
+              <ContactShadows
+                position={[0, -0.28, 0]}
+                opacity={0.35}
+                scale={1.2}
+                blur={2.5}
+                far={0.6}
+              />
+            ) : null}
             <OrbitControls
               enablePan={false}
               minDistance={0.45}

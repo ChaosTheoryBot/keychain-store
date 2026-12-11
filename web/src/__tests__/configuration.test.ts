@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 import {
+  configurationInputSchema,
   validateConfiguration,
   validateNfcUrl,
   type ConfigurationInput,
@@ -24,6 +25,10 @@ function base(overrides: Partial<ConfigurationInput> = {}): ConfigurationInput {
 }
 
 describe("configuration validation", () => {
+  it("parses the seeded catalog product id (Postgres uuid, not only RFC)", () => {
+    expect(() => configurationInputSchema.parse(base())).not.toThrow();
+  });
+
   it("accepts a supported configuration and snapshots it", () => {
     const result = validateConfiguration(base(), FALLBACK_CONSTRAINTS);
     expect(result.ok).toBe(true);

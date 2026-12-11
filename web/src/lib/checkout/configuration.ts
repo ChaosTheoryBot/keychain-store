@@ -1,5 +1,6 @@
 import { z } from "zod";
 import { FALLBACK_CONSTRAINTS } from "@/config/product";
+import { uuidLike } from "@/lib/validation/uuid";
 
 export type ProductConstraints = {
   min_width_mm?: number;
@@ -22,16 +23,16 @@ export type ProductConstraints = {
 };
 
 export const configurationInputSchema = z.object({
-  productId: z.string().uuid(),
-  productConfigurationId: z.string().uuid().optional().nullable(),
-  designId: z.string().uuid().optional().nullable(),
+  productId: uuidLike,
+  productConfigurationId: uuidLike.optional().nullable(),
+  designId: uuidLike.optional().nullable(),
   text: z.string().max(200).optional().default(""),
   font: z.string().min(1),
   palette: z
     .array(
       z.object({
         hex: z.string().regex(/^#[0-9A-Fa-f]{6}$/),
-        filamentId: z.string().uuid().optional().nullable(),
+        filamentId: uuidLike.optional().nullable(),
         filamentName: z.string().optional().nullable(),
       }),
     )

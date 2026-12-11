@@ -44,8 +44,22 @@ export async function POST(request: Request) {
     return NextResponse.json({ error: "Bucket not allowed" }, { status: 400 });
   }
 
+  // Reject path traversal / absolute paths — objects are always relative keys.
+  const path = parsed.data.path;
+  if (
+    path.startsWith("/") ||
+    path.includes("..") ||
+    path.includes("\\") ||
+    path.includes("\0")
+  ) {
+    return NextResponse.json({ error: "Invalid path" }, { status: 400 });
+  }
+
   const supabase = await createClient();
-  const result = await signedDownloadForFile(supabase, parsed.data);
+  const result = await signedDownloadForFile(supabase, {
+    ...parsed.data,
+    path,
+  });
   if ("error" in result) {
     return NextResponse.json({ error: result.error }, { status: 500 });
   }
