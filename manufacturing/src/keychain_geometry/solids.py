@@ -8,11 +8,15 @@ from __future__ import annotations
 
 from dataclasses import dataclass, field
 
-import numpy as np
 import trimesh
 from shapely.geometry import Polygon
 from shapely.ops import unary_union
 
+from keychain_geometry.backing_color import (
+    BackingChoice,
+    choose_backing_color,
+    limit_art_colors,
+)
 from keychain_geometry.contour import ContourResult
 from keychain_geometry.vectorize import ColorPath
 
@@ -31,6 +35,8 @@ class SolidModel:
     thickness_mm: float = 3.0
     artwork_height_mm: float = 0.6
     bounds_mm: tuple[float, float, float, float, float, float] | None = None
+    backing: BackingChoice | None = None
+    warnings: list[str] = field(default_factory=list)
 
     @property
     def part_names(self) -> list[str]:
@@ -83,20 +89,6 @@ def _color_polys_mm(
     return out
 
 
-def _pick_base_hex(colors: list[ColorPath]) -> str | None:
-    """Prefer the color with the single largest island (solid body), not speckles."""
-    best_hex: str | None = None
-    best_island = -1.0
-    for c in colors:
-        if not c.polygons:
-            continue
-        island = max(p.area for p in c.polygons)
-        if island > best_island:
-            best_island = island
-            best_hex = c.hex
-    return best_hex
-
-
 def build_solid_model(
     colors: list[ColorPath],
     contour: ContourResult,
@@ -106,49 +98,99 @@ def build_solid_model(
     thickness_mm: float = 3.0,
     artwork_height_mm: float = 0.6,
     base_hex: str | None = None,
+    backing_override_hex: str | None = None,
+    max_filaments: int = 4,
     hole: dict | None = None,
+    nfc_pocket: dict | None = None,
 ) -> SolidModel:
     """
     Build base plate + raised per-color artwork solids.
 
-    Base filament defaults to the color with the largest single island
-    (swoosh / body), not a fragmented gap-filler that only wins on sum.
+    Base filament is intelligent B/W backing (or override). Artwork keeps
+    original logo colors; backing counts toward AMS max (default 4).
     """
+    warnings: list[str] = []
     parts: list[SolidPart] = []
     plate = contour.plate
 
-    # Ring hole
-    body = plate
-    if hole:
-        from shapely.geometry import Point
+    backing = choose_backing_color(
+        colors,
+        max_filaments=max_filaments,
+        override_hex=backing_override_hex or base_hex,
+    )
+    warnings.extend(backing.warnings)
 
+    art_colors, drop_warnings = limit_art_colors(colors, backing.art_max_colors)
+    warnings.extend(drop_warnings)
+    if drop_warnings:
+        warnings.append(
+            "appearance_changed:art_quantized_for_backing_slot;approval_required"
+        )
+
+    # Physical voids only: keyring hole and optional NFC pocket
+    body = plate
+    from shapely.geometry import Point
+
+    if hole:
         hx = float(hole.get("x_mm", 0))
         hy = float(hole.get("y_mm", 0))
         hr = float(hole.get("diameter_mm", 5.0)) / 2.0
-        body = plate.difference(Point(hx, hy).buffer(hr))
+        body = body.difference(Point(hx, hy).buffer(hr))
         if body.is_empty:
             body = plate
 
-    base_mesh = _extrude(
-        body if isinstance(body, Polygon) else max(body.geoms, key=lambda g: g.area),
-        thickness_mm,
-        0.0,
-    )
+    if nfc_pocket:
+        nx = float(nfc_pocket.get("x_mm", 0))
+        ny = float(nfc_pocket.get("y_mm", 0))
+        nr = float(nfc_pocket.get("diameter_mm", 25.0)) / 2.0
+        # Pocket is a shallow void represented as a plate hole for mesh inventory
+        # when requested; default pipeline leaves plate solid (pocket as modifier later).
+        if nfc_pocket.get("cut_through"):
+            body = body.difference(Point(nx, ny).buffer(nr))
+            if body.is_empty:
+                body = plate
+
+    base_poly = body if isinstance(body, Polygon) else max(body.geoms, key=lambda g: g.area)
+    # Letter counters must NOT be holes — plate exterior only (+ ring/NFC voids)
+    if getattr(base_poly, "interiors", None) and len(base_poly.interiors) > (1 if hole else 0) + (
+        1 if nfc_pocket and nfc_pocket.get("cut_through") else 0
+    ):
+        # Rebuild with only intentional holes
+        from shapely.geometry import Polygon as ShapelyPolygon
+
+        holes = []
+        if hole:
+            hx = float(hole.get("x_mm", 0))
+            hy = float(hole.get("y_mm", 0))
+            hr = float(hole.get("diameter_mm", 5.0)) / 2.0
+            holes.append(list(Point(hx, hy).buffer(hr).exterior.coords))
+        if nfc_pocket and nfc_pocket.get("cut_through"):
+            nx = float(nfc_pocket.get("x_mm", 0))
+            ny = float(nfc_pocket.get("y_mm", 0))
+            nr = float(nfc_pocket.get("diameter_mm", 25.0)) / 2.0
+            holes.append(list(Point(nx, ny).buffer(nr).exterior.coords))
+        base_poly = ShapelyPolygon(base_poly.exterior, holes)
+
+    base_mesh = _extrude(base_poly, thickness_mm, 0.0)
     if base_mesh is None:
         raise ValueError("base extrusion failed")
 
-    bh = base_hex or _pick_base_hex(colors) or "#F5F5F0"
+    bh = backing.hex
     parts.append(SolidPart(name="base", hex=bh, mesh=base_mesh, role="base"))
 
-    mm_layers = _color_polys_mm(colors, px_per_mm=px_per_mm, center=pixel_bounds_center)
+    mm_layers = _color_polys_mm(
+        art_colors, px_per_mm=px_per_mm, center=pixel_bounds_center
+    )
     clip = plate.buffer(-0.05)
     for hx, polys in mm_layers:
-        if hx.upper() == bh.upper() and len(mm_layers) > 1:
-            # Skip base filament as raised duplicate of plate fill
-            continue
+        if hx.upper() == bh.upper():
+            # Same filament as backing — still raise if distinct islands sit on plate
+            # but skip when it's purely the shared fill color with no unique islands.
+            pass
         merged = unary_union(polys).intersection(clip)
         if merged.is_empty:
             continue
+        # If art color equals backing, keep raised artwork (logo painted on plate)
         island_meshes = []
         geoms = [merged] if merged.geom_type == "Polygon" else list(getattr(merged, "geoms", []))
         for g in geoms:
@@ -173,4 +215,6 @@ def build_solid_model(
         thickness_mm=thickness_mm,
         artwork_height_mm=artwork_height_mm,
         bounds_mm=bounds,  # type: ignore[arg-type]
+        backing=backing,
+        warnings=warnings,
     )

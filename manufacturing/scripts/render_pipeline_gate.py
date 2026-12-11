@@ -21,7 +21,8 @@ from shapely.geometry import Polygon
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "src"))
 
-from keychain_geometry.contour import build_contoured_plate
+from keychain_geometry.contour import ContourResult, build_contoured_plate
+from keychain_geometry.ring import RingAttachment, attach_ring
 from keychain_geometry.solids import SolidModel, build_solid_model
 from keychain_geometry.vectorize import exterior_union, vectorize_artwork
 
@@ -78,8 +79,17 @@ def _draw_colors(ax, colors, *, transform=None):
                     ax.add_patch(_poly_to_pathpatch(sub, c.hex))
 
 
-def _caption(ax, text: str) -> None:
-    ax.text(0.5, -0.08, text, transform=ax.transAxes, ha="center", va="top", fontsize=8)
+def _caption(ax, text: str, fontsize: int = 11) -> None:
+    ax.text(
+        0.5,
+        -0.06,
+        text,
+        transform=ax.transAxes,
+        ha="center",
+        va="top",
+        fontsize=fontsize,
+        wrap=True,
+    )
 
 
 def _camera_project(pts: np.ndarray, elev_deg: float, azim_deg: float) -> tuple[np.ndarray, np.ndarray]:
@@ -258,31 +268,40 @@ def render_one(
     assert union is not None
     minx, miny, maxx, maxy = union.bounds
     cx, cy = (minx + maxx) / 2.0, (miny + maxy) / 2.0
-    contour = build_contoured_plate(result.colors, border_mm=1.0, px_per_mm=px_per_mm)
-    minx_mm, miny_mm, maxx_mm, maxy_mm = contour.plate.bounds
-    plate_h = maxy_mm - miny_mm
-    plate_w = maxx_mm - minx_mm
-    # Ring hole needs ≥ ~3 mm wall around a 5 mm hole. A 1 mm contour border
-    # alone is not enough at the top edge — add a small circular boss.
-    from shapely.geometry import Point
-    from shapely.ops import unary_union
-    from keychain_geometry.contour import ContourResult
-
-    hole = None
-    if plate_h >= 12.0 or plate_w >= 20.0:
-        boss_y = maxy_mm + 1.5
-        boss = Point(0.0, boss_y).buffer(4.2)
-        plate = unary_union([contour.plate, boss])
-        if plate.geom_type != "Polygon":
-            plate = max(plate.geoms, key=lambda g: g.area)
+    contour = build_contoured_plate(
+        result.colors,
+        border_mm=1.5,
+        max_bridge_mm=5.0,
+        closing_radius_mm=2.5,
+        exterior_round_mm=1.5,
+        simplify_tolerance_mm=0.1,
+        px_per_mm=px_per_mm,
+    )
+    # Spec §7: top/left/right candidates, ≥2.5 mm wall, integrated filleted boss
+    # (no thin-stem lollipop). Prefer top near roof/swoosh for badge logos.
+    ring: RingAttachment | None = None
+    try:
+        ring = attach_ring(
+            contour.plate,
+            hole_diameter_mm=5.0,
+            wall_mm=2.5,
+            prefer="top",
+        )
         contour = ContourResult(
-            plate=plate,
+            plate=ring.plate,
             border_mm=contour.border_mm,
             bridged=contour.bridged,
             component_count=contour.component_count,
         )
-        hole = {"x_mm": 0.0, "y_mm": boss_y, "diameter_mm": 5.0}
-        maxy_mm = contour.plate.bounds[3]
+        hole = {
+            "x_mm": ring.hole_x_mm,
+            "y_mm": ring.hole_y_mm,
+            "diameter_mm": ring.hole_diameter_mm,
+        }
+        validation.append(f"ring_attachment:{ring.side} — {ring.reason}")
+    except ValueError as exc:
+        hole = None
+        validation.append(f"ring_attachment_failed:{exc}")
     model = build_solid_model(
         result.colors,
         contour,
@@ -291,7 +310,14 @@ def render_one(
         thickness_mm=3.0,
         artwork_height_mm=0.6,
         hole=hole,
+        max_filaments=4,
     )
+    if model.backing is not None:
+        validation.append(
+            f"backing:{model.backing.hex} source={model.backing.source} "
+            f"art_max={model.backing.art_max_colors} shared={model.backing.shared_with_art}"
+        )
+    validation.extend(model.warnings)
     table = _mesh_table(model)
     art_parts = [p for p in model.parts if p.role == "artwork"]
     if result.color_count >= 2 and not art_parts:
@@ -321,28 +347,29 @@ def render_one(
         g = affinity.translate(poly, xoff=-cx, yoff=-cy)
         return affinity.scale(g, xfact=1 / px_per_mm, yfact=-1 / px_per_mm, origin=(0, 0))
 
-    fig = plt.figure(figsize=(18.5, 4.4))
+    # Large readable panels (owner request): bigger figure, higher DPI, larger type
+    fig = plt.figure(figsize=(28, 7.2), dpi=140)
+    title_fs, caption_fs = 15, 11
 
     ax1 = fig.add_subplot(1, 5, 1)
-    # Composite transparent logos onto white so panel 1 is readable
     src = Image.open(logo).convert("RGBA")
     panel1 = Image.new("RGBA", src.size, (255, 255, 255, 255))
     panel1 = Image.alpha_composite(panel1, src)
     ax1.imshow(np.array(panel1))
-    ax1.set_title("1 original", fontsize=11, fontweight="bold")
+    ax1.set_title("1 original", fontsize=title_fs, fontweight="bold")
     ax1.axis("off")
     _caption(ax1, "Source artwork (unchanged).")
 
     ax2 = fig.add_subplot(1, 5, 2)
     ax2.imshow(result.quantized_rgba)
-    ax2.set_title("2 segmentation", fontsize=11, fontweight="bold")
+    ax2.set_title("2 segmentation", fontsize=title_fs, fontweight="bold")
     ax2.axis("off")
     _caption(ax2, "Background removed; flat AMS colors only.")
 
     ax3 = fig.add_subplot(1, 5, 3)
     ax3.set_aspect("equal")
     ax3.invert_yaxis()
-    ax3.set_title("3 vector paths", fontsize=11, fontweight="bold")
+    ax3.set_title("3 vector paths", fontsize=title_fs, fontweight="bold")
     _draw_colors(ax3, result.colors)
     ax3.autoscale_view()
     ax3.axis("off")
@@ -350,17 +377,59 @@ def render_one(
 
     ax4 = fig.add_subplot(1, 5, 4)
     ax4.set_aspect("equal")
-    ax4.set_title("4 backing contour", fontsize=11, fontweight="bold")
+    ax4.set_title("4 backing contour + ring", fontsize=title_fs, fontweight="bold")
+    backing_fill = model.backing.hex if model.backing else "#FFFFFF"
+    ax4.add_patch(
+        _poly_to_pathpatch(contour.plate, backing_fill, edgecolor="#D32F2F", lw=0)
+    )
     _draw_colors(ax4, result.colors, transform=to_mm)
     xs, ys = contour.plate.exterior.xy
-    ax4.plot(xs, ys, color="#D32F2F", linewidth=3.5, solid_capstyle="round", zorder=10)
+    ax4.plot(xs, ys, color="#D32F2F", linewidth=4.0, solid_capstyle="round", zorder=10)
+    if ring is not None:
+        # Show hole + wall ring and label chosen side
+        hole_c = plt.Circle(
+            (ring.hole_x_mm, ring.hole_y_mm),
+            ring.hole_diameter_mm / 2.0,
+            fill=False,
+            edgecolor="#1565C0",
+            linewidth=2.5,
+            zorder=12,
+        )
+        wall_c = plt.Circle(
+            (ring.hole_x_mm, ring.hole_y_mm),
+            ring.hole_diameter_mm / 2.0 + ring.wall_mm,
+            fill=False,
+            edgecolor="#2E7D32",
+            linewidth=2.0,
+            linestyle="--",
+            zorder=11,
+        )
+        ax4.add_patch(hole_c)
+        ax4.add_patch(wall_c)
+        ax4.annotate(
+            f"ring: {ring.side}\n(≥{ring.wall_mm} mm wall)",
+            xy=(ring.hole_x_mm, ring.hole_y_mm),
+            xytext=(ring.hole_x_mm + 6, ring.hole_y_mm + 6),
+            fontsize=10,
+            fontweight="bold",
+            color="#1565C0",
+            arrowprops=dict(arrowstyle="->", color="#1565C0", lw=1.5),
+            zorder=13,
+        )
     ax4.autoscale_view()
     ax4.axis("off")
-    _caption(ax4, "Backing plate: red outline (1 mm border) over the artwork.")
+    backing_hx = model.backing.hex if model.backing else "?"
+    ring_cap = (
+        f"1.5 mm border + ≥5 mm bridges; {backing_hx} backing; "
+        f"integrated {ring.side} ring (≥2.5 mm wall)."
+        if ring
+        else f"Fuller plate (1.5 mm border, closing 2.5 mm); backing {backing_hx}."
+    )
+    _caption(ax4, ring_cap)
 
     ax5 = fig.add_subplot(1, 5, 5)
     ax5.axis("off")
-    ax5.set_title("5 assembled 3D", fontsize=11, fontweight="bold")
+    ax5.set_title("5 assembled 3D", fontsize=title_fs, fontweight="bold")
     from keychain_geometry.solids import SolidPart
 
     rparts = []
@@ -382,11 +451,10 @@ def render_one(
         artwork_height_mm=model.artwork_height_mm,
         bounds_mm=model.bounds_mm,
     )
-    # Owner ask: top-down + lit ¾ (side kept for depth read)
-    view_top = _rasterize_meshes(render_model, size=420, elev_deg=89, azim_deg=0)
-    view_a = _rasterize_meshes(render_model, size=420, elev_deg=32, azim_deg=-52)
-    view_b = _rasterize_meshes(render_model, size=420, elev_deg=14, azim_deg=50)
-    gap = 8
+    view_top = _rasterize_meshes(render_model, size=560, elev_deg=89, azim_deg=0)
+    view_a = _rasterize_meshes(render_model, size=560, elev_deg=32, azim_deg=-52)
+    view_b = _rasterize_meshes(render_model, size=560, elev_deg=14, azim_deg=50)
+    gap = 12
     combo = Image.new(
         "RGB",
         (view_top.width + view_a.width + view_b.width + 2 * gap, view_top.height),
@@ -402,10 +470,12 @@ def render_one(
     view_a.save(out_dir / f"gate-{name}-3d-a.png")
     view_b.save(out_dir / f"gate-{name}-3d-b.png")
 
-    fig.suptitle(title or f"Engine rebuild gate — {name}", fontsize=13, fontweight="bold")
-    fig.tight_layout(rect=[0, 0.05, 1, 0.94])
+    fig.suptitle(
+        title or f"Engine rebuild gate — {name}", fontsize=18, fontweight="bold", y=0.98
+    )
+    fig.tight_layout(rect=[0, 0.04, 1, 0.93])
     out_path = out_dir / f"gate-{name}-pipeline.png"
-    fig.savefig(out_path, dpi=170, bbox_inches="tight", facecolor="white")
+    fig.savefig(out_path, dpi=200, bbox_inches="tight", facecolor="white")
     plt.close(fig)
     print("wrote", out_path)
     for row in table:
@@ -465,7 +535,10 @@ def main():
             for w in warns:
                 md.append(f"- `{w}`")
             md.append("")
-    inv_name = "mesh-inventory-baymont-real.md" if args.name == "baymont-real" else "mesh-inventory.md"
+    if args.name:
+        inv_name = f"mesh-inventory-{args.name}.md"
+    else:
+        inv_name = "mesh-inventory.md"
     (args.out / inv_name).write_text("\n".join(md))
     print("wrote", args.out / inv_name)
 

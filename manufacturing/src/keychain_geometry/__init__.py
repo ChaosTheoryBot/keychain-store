@@ -5,7 +5,10 @@ keychains today; magnets / signs / coasters later. HTTP auth, queues, and
 product job runners stay outside this package.
 """
 
+from keychain_geometry.backing_color import BackingChoice, choose_backing_color
 from keychain_geometry.contour import ContourResult, build_contoured_plate
+from keychain_geometry.plate import PlateParams, PlateResult, build_backing_plate
+from keychain_geometry.ring import RingAttachment, attach_ring
 from keychain_geometry.solids import SolidModel, SolidPart, build_solid_model
 from keychain_geometry.vectorize import ColorPath, VectorizeResult, vectorize_artwork
 
@@ -15,6 +18,13 @@ __all__ = [
     "ColorPath",
     "build_contoured_plate",
     "ContourResult",
+    "build_backing_plate",
+    "PlateParams",
+    "PlateResult",
+    "choose_backing_color",
+    "BackingChoice",
+    "attach_ring",
+    "RingAttachment",
     "build_solid_model",
     "SolidModel",
     "SolidPart",
