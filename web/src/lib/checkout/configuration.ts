@@ -3,7 +3,13 @@ import {
   isAllowedFilamentHex,
   isAllowedFilamentName,
 } from "@/config/filament-inventory";
-import { FALLBACK_CONSTRAINTS } from "@/config/product";
+import {
+  FALLBACK_CONSTRAINTS,
+  FINISH_OPTIONS,
+  finishRaiseMm,
+  normalizeFinish,
+  type FinishId,
+} from "@/config/product";
 import {
   NAME_MAX_LENGTH,
   NFC_CONTENT_TYPES,
@@ -11,6 +17,8 @@ import {
   type NfcContentTypeId,
 } from "@/config/upgrades";
 import { uuidLike } from "@/lib/validation/uuid";
+
+const finishIds = FINISH_OPTIONS.map((f) => f.id) as [FinishId, ...FinishId[]];
 
 export type ProductConstraints = {
   min_width_mm?: number;
@@ -108,7 +116,14 @@ export const configurationInputSchema = z.object({
   complexity: z.boolean().optional(),
   holeDiameterMm: z.number().positive().max(5).optional(),
   borderMm: z.number().positive().max(3).optional(),
-  artworkHeightMm: z.number().positive().max(1.6).optional(),
+  /** 0 allowed for Flat finish. */
+  artworkHeightMm: z.number().min(0).max(1.6).optional(),
+  finish: z.enum(finishIds).optional().default("embossed"),
+  /** Per-color raised overrides keyed by hex (e.g. {"#1A1A1A": true}). */
+  regionOverrides: z
+    .record(z.string().regex(/^#[0-9A-Fa-f]{6}$/), z.boolean())
+    .optional()
+    .default({}),
   maxColors: z.number().int().min(1).max(4).optional(),
 });
 
@@ -512,6 +527,12 @@ export function validateConfiguration(
   const complexity = false;
   const units = buildUnitsSnapshot(input);
   const nameEnabled = Boolean(np?.enabled);
+  const finish = normalizeFinish(input.finish);
+  const raiseMm = finishRaiseMm(finish);
+  const artworkHeightMm =
+    finish === "flat"
+      ? 0
+      : (input.artworkHeightMm ?? raiseMm);
 
   const snapshot = {
     productId: input.productId,
@@ -527,7 +548,14 @@ export function validateConfiguration(
     holePlacement: input.holePlacement,
     holeDiameterMm: input.holeDiameterMm ?? 5,
     borderMm: input.borderMm ?? 3,
-    artworkHeightMm: input.artworkHeightMm ?? 0.8,
+    finish,
+    artworkHeightMm,
+    regionOverrides: Object.fromEntries(
+      Object.entries(input.regionOverrides ?? {}).map(([k, v]) => [
+        k.toUpperCase(),
+        Boolean(v),
+      ]),
+    ),
     maxColors: amsMax,
     quantity: input.quantity,
     namePersonalization: nameEnabled

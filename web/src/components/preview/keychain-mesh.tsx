@@ -23,6 +23,11 @@ type Props = {
   nameText?: string;
   /** Manufacturable artwork (transparent PNG) mapped onto the front face. */
   artworkUrl?: string | null;
+  /**
+   * Relief raise height in mm (Flat=0, Embossed=0.6, Deep=1.0).
+   * Updates immediately with finish — never triggers AI regeneration.
+   */
+  artworkHeightMm?: number;
 };
 
 /**
@@ -39,11 +44,15 @@ export function KeychainMesh({
   silhouette,
   nameText,
   artworkUrl,
+  artworkHeightMm = 0.6,
 }: Props) {
   const scale = 0.01; // mm → scene units
   const w = widthMm * scale;
   const h = heightMm * scale;
   const t = thicknessMm * scale;
+  const raise = Math.max(0, artworkHeightMm) * scale;
+  // Flat still shows a hairline color film so AMS layers remain visible
+  const artDepth = raise > 1e-6 ? raise : Math.max(0.0008, 0.08 * scale);
 
   const shape = useMemo(() => {
     const s = new THREE.Shape();
@@ -126,16 +135,15 @@ export function KeychainMesh({
       <mesh geometry={geometry} castShadow receiveShadow>
         <meshStandardMaterial color={baseColor} roughness={0.55} metalness={0.05} />
       </mesh>
-      {/* Real artwork layers as a textured plane — never an opaque accent box. */}
+      {/* Real artwork as raised/flush extrusion matching finish height. */}
       {artTexture ? (
-        <mesh position={[0, 0, t / 2 + 0.0015]} castShadow>
-          <planeGeometry args={[faceW, faceH]} />
+        <mesh position={[0, 0, t / 2 + artDepth / 2]} castShadow>
+          <boxGeometry args={[faceW, faceH, artDepth]} />
           <meshStandardMaterial
             map={artTexture}
             transparent
             roughness={0.45}
             metalness={0.02}
-            depthWrite={false}
           />
         </mesh>
       ) : null}
@@ -144,7 +152,7 @@ export function KeychainMesh({
           text={nameText.trim().slice(0, 16)}
           color={textColor}
           y={-h * 0.22}
-          z={t / 2 + 0.006}
+          z={t / 2 + artDepth + 0.001}
           maxWidth={w * 0.7}
         />
       ) : null}

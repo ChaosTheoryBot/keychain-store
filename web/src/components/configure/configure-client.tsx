@@ -5,11 +5,15 @@ import Link from "next/link";
 import dynamic from "next/dynamic";
 import {
   DEFAULT_PRODUCT_ID,
+  FINISH_OPTIONS,
   FONT_OPTIONS,
   HOLE_PLACEMENT_OPTIONS,
   FALLBACK_CONSTRAINTS,
   SHAPE_OPTIONS,
+  finishRaiseMm,
+  normalizeFinish,
   normalizeHolePlacement,
+  type FinishId,
   type HolePlacementId,
   type ShapeId,
 } from "@/config/product";
@@ -115,6 +119,9 @@ export function ConfigureClient({
     shape?: string;
     holePlacement?: string;
     quantity?: number;
+    finish?: string;
+    artworkHeightMm?: number;
+    regionOverrides?: Record<string, boolean>;
     nfc?: { enabled?: boolean; targetUrl?: string | null; mountType?: string };
     notes?: string;
   };
@@ -172,6 +179,18 @@ export function ConfigureClient({
   const nfcEnabled = nfcUpgrade.enabled;
   const nfcUrl = nfcUpgrade.targetUrl;
   const nfcMount = nfcUpgrade.mountType;
+  const [finish, setFinish] = useState<FinishId>(() =>
+    normalizeFinish(reorder.finish),
+  );
+  const [regionOverrides, setRegionOverrides] = useState<
+    Record<string, boolean>
+  >(() => {
+    const raw = reorder.regionOverrides ?? {};
+    return Object.fromEntries(
+      Object.entries(raw).map(([k, v]) => [k.toUpperCase(), Boolean(v)]),
+    );
+  });
+  const artworkHeightMm = finishRaiseMm(finish);
   const [notes, setNotes] = useState(reorder.notes ?? "");
   const [discountCode, setDiscountCode] = useState("");
   const [swatches, setSwatches] = useState<SwatchColor[]>(() => {
@@ -277,7 +296,9 @@ export function ConfigureClient({
       holePlacement: effectiveHolePlacement,
       holeDiameterMm: PRINT_DEFAULTS.holeDiameterMm,
       borderMm: PRINT_DEFAULTS.borderMm,
-      artworkHeightMm: PRINT_DEFAULTS.artworkHeightMm,
+      finish,
+      artworkHeightMm,
+      regionOverrides,
       maxColors: AMS_MAX_FILAMENT_COLORS,
       quantity,
       namePersonalization,
@@ -302,6 +323,9 @@ export function ConfigureClient({
       thicknessMm,
       shape,
       effectiveHolePlacement,
+      finish,
+      artworkHeightMm,
+      regionOverrides,
       quantity,
       namePersonalization,
       nfcEnabled,
@@ -511,6 +535,97 @@ export function ConfigureClient({
 
         <fieldset className="mt-6">
           <legend className="text-sm font-medium text-charcoal">
+            Surface finish
+          </legend>
+          <p className="mt-1 text-xs text-soft-gray">
+            Updates the live 3D relief immediately — no AI image request, no
+            price change. Embossed is the default.
+          </p>
+          <div className="mt-3 grid grid-cols-3 gap-3">
+            {FINISH_OPTIONS.map((f) => {
+              const selected = finish === f.id;
+              return (
+                <button
+                  key={f.id}
+                  type="button"
+                  onClick={() => setFinish(f.id)}
+                  aria-pressed={selected}
+                  className={`rounded-2xl border px-3 py-3 text-left transition ${
+                    selected
+                      ? "border-accent bg-accent/10 ring-2 ring-accent"
+                      : "border-border bg-background-elevated hover:border-charcoal/30"
+                  }`}
+                >
+                  <span
+                    className="mb-2 flex h-12 items-end justify-center gap-1"
+                    aria-hidden
+                  >
+                    <FinishGlyph finish={f.id} active={selected} />
+                  </span>
+                  <span className="block text-sm font-semibold text-charcoal">
+                    {f.label}
+                  </span>
+                  <span className="mt-0.5 block text-[11px] text-soft-gray">
+                    {f.description}
+                  </span>
+                </button>
+              );
+            })}
+          </div>
+          {finish !== "flat" && swatches.length > 1 ? (
+            <div className="mt-3 rounded-2xl border border-border bg-background-elevated p-3">
+              <p className="text-xs font-medium text-charcoal">
+                Raised regions (optional override)
+              </p>
+              <p className="mt-0.5 text-[11px] text-soft-gray">
+                Background stays flush by default. Toggle other colors to raise
+                or flatten without regenerating art.
+              </p>
+              <ul className="mt-2 space-y-1.5">
+                {swatches.map((s, i) => {
+                  const key = s.hex.toUpperCase();
+                  const defaultRaised = i > 0;
+                  const raised =
+                    key in regionOverrides
+                      ? regionOverrides[key]!
+                      : defaultRaised;
+                  return (
+                    <li
+                      key={key}
+                      className="flex items-center justify-between gap-2 text-xs"
+                    >
+                      <span className="flex items-center gap-2 text-charcoal">
+                        <span
+                          className="inline-block h-3.5 w-3.5 rounded-sm border border-border"
+                          style={{ backgroundColor: s.hex }}
+                          aria-hidden
+                        />
+                        {s.filamentName ?? s.hex}
+                        {i === 0 ? " (background)" : ""}
+                      </span>
+                      <label className="flex items-center gap-1.5 text-soft-gray">
+                        <input
+                          type="checkbox"
+                          checked={raised}
+                          onChange={(e) =>
+                            setRegionOverrides((prev) => ({
+                              ...prev,
+                              [key]: e.target.checked,
+                            }))
+                          }
+                        />
+                        Raised
+                      </label>
+                    </li>
+                  );
+                })}
+              </ul>
+            </div>
+          ) : null}
+        </fieldset>
+
+        <fieldset className="mt-6">
+          <legend className="text-sm font-medium text-charcoal">
             Keychain shape
           </legend>
           <p className="mt-1 text-xs text-soft-gray">
@@ -654,6 +769,10 @@ export function ConfigureClient({
           holePlacement={effectiveHolePlacement}
           artworkUrl={artworkUrl}
           nameText={text || undefined}
+          artworkHeightMm={artworkHeightMm}
+          finishLabel={
+            FINISH_OPTIONS.find((f) => f.id === finish)?.label ?? "Embossed"
+          }
         />
 
         <div className="rounded-3xl border border-border bg-background-elevated p-6 shadow-[0_20px_50px_-40px_rgba(28,25,23,0.45)]">
@@ -866,6 +985,42 @@ function RingGlyph({
       <rect x="12" y="12" width="16" height="18" rx="3" fill={fill} stroke={stroke} strokeWidth="2" />
       <circle cx={hole.cx} cy={hole.cy} r="4.5" fill="none" stroke={stroke} strokeWidth="2" />
       <circle cx={hole.cx} cy={hole.cy} r="2" fill="#fff" stroke={stroke} strokeWidth="1.5" />
+    </svg>
+  );
+}
+
+function FinishGlyph({
+  finish,
+  active,
+}: {
+  finish: FinishId;
+  active: boolean;
+}) {
+  const stroke = active ? "var(--accent)" : "#78716C";
+  const base = active ? "color-mix(in srgb, var(--accent) 18%, white)" : "#F5F5F0";
+  const raise =
+    finish === "deep_embossed" ? 10 : finish === "embossed" ? 6 : 1;
+  return (
+    <svg width="40" height="40" viewBox="0 0 40 40">
+      <rect
+        x="8"
+        y="22"
+        width="24"
+        height="10"
+        rx="2"
+        fill={base}
+        stroke={stroke}
+        strokeWidth="2"
+      />
+      <rect
+        x="14"
+        y={22 - raise}
+        width="12"
+        height={raise + 2}
+        rx="1"
+        fill={stroke}
+        opacity={finish === "flat" ? 0.35 : 0.85}
+      />
     </svg>
   );
 }

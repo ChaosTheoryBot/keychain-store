@@ -31,6 +31,13 @@ type Props = {
   nameText?: string;
   /** When true, hide the local size/color tinkering (configure owns those knobs). */
   controlled?: boolean;
+  /**
+   * Relief raise (mm). Finish changes update this only — silhouette/AI
+   * artwork URL must NOT refetch when finish changes.
+   */
+  artworkHeightMm?: number;
+  /** Finish label for the preview badge */
+  finishLabel?: string;
 };
 
 export function KeychainPreview({
@@ -46,6 +53,8 @@ export function KeychainPreview({
   artworkUrl,
   nameText,
   controlled = false,
+  artworkHeightMm = 0.6,
+  finishLabel,
 }: Props) {
   const [face, setFace] = useState<1 | -1>(1);
   const [silhouette, setSilhouette] = useState<SilhouettePath | null>(null);
@@ -142,6 +151,7 @@ export function KeychainPreview({
           {shape === "circle" || shape === "square" || shape === "rectangle"
             ? `${shape} · live ring preview`
             : "Custom contour · auto conversion"}
+          {finishLabel ? ` · ${finishLabel}` : ""}
         </p>
         {awaitingArtwork && silError ? (
           <div className="flex h-full flex-col items-center justify-center gap-3 px-6 text-center">
@@ -164,7 +174,7 @@ export function KeychainPreview({
             }
           >
             <Canvas
-              key={`${colorKey}|${artworkUrl ?? "demo"}|${clamped}|${shape}|${holePlacement}|${holeDiameterMm}`}
+              key={`${colorKey}|${artworkUrl ?? "demo"}|${clamped}|${shape}|${holePlacement}|${holeDiameterMm}|${artworkHeightMm}`}
               camera={{ position: [0, 0, 0.9], fov: 35 }}
               dpr={[1, 1.5]}
               gl={{ antialias: true, powerPreference: "low-power" }}
@@ -182,6 +192,7 @@ export function KeychainPreview({
                 silhouette={silhouette}
                 nameText={nameText}
                 artworkUrl={artworkUrl}
+                artworkHeightMm={artworkHeightMm}
               />
               <ContactShadows
                 position={[0, -0.28, 0]}
@@ -223,7 +234,8 @@ export function KeychainPreview({
           </p>
         ) : (
           <p className="text-[11px] text-soft-gray">
-            Matches conversion defaults used for 3MF export
+            Live geometry · finish {artworkHeightMm.toFixed(1)} mm raise ·
+            rotate to inspect
           </p>
         )}
       </div>
