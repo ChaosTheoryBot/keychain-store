@@ -2,9 +2,12 @@ import type { SupabaseClient } from "@supabase/supabase-js";
 import { resolveImageGenerator } from "@/lib/ai/provider";
 import type { StudioStyle } from "@/config/studio";
 import { studioConfig } from "@/config/studio";
+import { assessArtworkQuality } from "@/lib/image-pipeline/quality-gate";
+import type { QualityAssessment } from "@/lib/image-pipeline/quality-gate";
 import { prepareManufacturableArtwork } from "@/lib/image-pipeline/simplify";
 import type { FilamentColor, PipelineWarning } from "@/lib/image-pipeline/types";
 import { decodeAndValidateUpload } from "@/lib/uploads/decode";
+import type { GenerationStageId } from "@/lib/studio/generation-stages";
 import {
   checksumBytes,
   computeRequestHash,
@@ -54,6 +57,9 @@ export type GenerateSuccess = {
   height: number;
   maxColors: number;
   duplicateOf?: string;
+  /** Stages completed server-side (for progress UI honesty). */
+  completedStages: GenerationStageId[];
+  quality?: QualityAssessment | null;
 };
 
 export type GenerateFailure = {
@@ -62,6 +68,7 @@ export type GenerateFailure = {
   code: string;
   message: string;
   retryAfterMs?: number;
+  quality?: QualityAssessment | null;
 };
 
 export async function runStudioGeneration(
@@ -96,6 +103,9 @@ export async function runStudioGeneration(
   let sourceDecoded: Awaited<ReturnType<typeof decodeAndValidateUpload>> | null =
     null;
 
+  let uploadQuality: QualityAssessment | null = null;
+  const completedStages: GenerationStageId[] = ["validate"];
+
   if (input.sourceBytes && input.sourceBytes.length > 0) {
     sourceDecoded = await decodeAndValidateUpload(input.sourceBytes, {
       filename: input.sourceFilename ?? undefined,
@@ -110,6 +120,25 @@ export async function runStudioGeneration(
       };
     }
     sourceChecksum = checksumBytes(input.sourceBytes);
+    uploadQuality = assessArtworkQuality({
+      rgba: sourceDecoded.rgba,
+      width: sourceDecoded.widthPx,
+      height: sourceDecoded.heightPx,
+      targetWidthMm: 40,
+    });
+    completedStages.push("quality");
+    if (uploadQuality.outcome === "reject") {
+      const top = uploadQuality.reasons.find((r) => r.severity === "reject");
+      return {
+        ok: false,
+        status: 422,
+        code: "quality_rejected",
+        message:
+          top?.message ??
+          `This image scored ${uploadQuality.score}/100 and isn’t ready for a clean keychain. Try a sharper, flatter logo.`,
+        quality: uploadQuality,
+      };
+    }
   }
 
   const requestHash = computeRequestHash({
@@ -251,6 +280,7 @@ export async function runStudioGeneration(
   }
 
   try {
+    completedStages.push("prompt");
     const aiResult = await resolved.generator.generate({
       prompt,
       style: input.style,
@@ -264,6 +294,7 @@ export async function runStudioGeneration(
             }
           : undefined,
     });
+    completedStages.push("generate");
 
     const inventory = await loadFilaments(supabase);
     const artworkRgba = await rgbaFromPngOrSource(aiResult.bytes, sourceDecoded);
@@ -275,6 +306,7 @@ export async function runStudioGeneration(
       maxColors: input.maxColors,
       inventory,
     });
+    completedStages.push("quantize");
 
     let previewUrl: string | null = null;
     let assetId: string | null = null;
@@ -365,13 +397,22 @@ export async function runStudioGeneration(
       recordLocalUsage(input.userId, aiResult.estimatedCostCents);
     }
 
+    completedStages.push("store");
+    // Surface upload quality notes as soft pipeline warnings (best-effort codes).
+    const qualityWarnings: PipelineWarning[] = (
+      uploadQuality?.reasons.filter((r) => r.severity !== "reject") ?? []
+    ).map((r) => ({
+      code: "low_contrast" as const,
+      message: r.message,
+    }));
+
     return {
       ok: true,
       designId: designId!,
       generationId: generationId!,
       assetId,
       provider: aiResult.provider,
-      warnings: prepared.warnings,
+      warnings: [...qualityWarnings, ...prepared.warnings],
       colors: prepared.colors.map((c) => ({
         hex: c.hex,
         filamentId: c.filamentId,
@@ -381,6 +422,8 @@ export async function runStudioGeneration(
       width: prepared.width,
       height: prepared.height,
       maxColors: prepared.maxColors,
+      completedStages: [...completedStages],
+      quality: uploadQuality,
     };
   } catch (err) {
     if (supabase && generationId) {

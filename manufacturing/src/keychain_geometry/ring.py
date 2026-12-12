@@ -12,7 +12,7 @@ from typing import Literal
 from shapely.geometry import LineString, Point, Polygon, box
 from shapely.ops import nearest_points, unary_union
 
-Side = Literal["top", "left", "right"]
+Side = Literal["top", "left", "right", "bottom"]
 
 
 @dataclass
@@ -85,6 +85,15 @@ def _edge_anchor(body: Polygon, side: Side) -> tuple[float, float, float]:
             width = min(12.0, h * 0.35)
         return float(p.x), float(p.y), float(width)
 
+    if side == "bottom":
+        target = Point((minx + maxx) / 2.0, miny - 1.0)
+        p, _ = nearest_points(body.exterior, target)
+        y = max(p.y, miny) + 0.4
+        width = _chord_width(body, y=y)
+        if width < 3.0:
+            width = min(12.0, w * 0.35)
+        return float(p.x), float(p.y), float(width)
+
     target = Point(maxx + 1.0, (miny + maxy) / 2.0)
     p, _ = nearest_points(body.exterior, target)
     x = min(p.x, maxx) - 0.4
@@ -120,6 +129,15 @@ def _compact_tab_attachment(
             body.bounds[3] - root_depth,
             hx + tab_w / 2.0,
             hy + boss_r * 0.15,
+        )
+    elif side == "bottom":
+        hx = ax
+        hy = body.bounds[1] - protrude
+        tab = box(
+            hx - tab_w / 2.0,
+            hy - boss_r * 0.15,
+            hx + tab_w / 2.0,
+            body.bounds[1] + root_depth,
         )
     elif side == "left":
         hx = body.bounds[0] - protrude
@@ -161,6 +179,8 @@ def _compact_tab_attachment(
         # Nudge hole farther out and retry once
         if side == "top":
             hy = body.bounds[3] + boss_r * 0.75
+        elif side == "bottom":
+            hy = body.bounds[1] - boss_r * 0.75
         elif side == "left":
             hx = body.bounds[0] - boss_r * 0.75
         else:
@@ -178,6 +198,8 @@ def _compact_tab_attachment(
 
     if side == "top":
         neck = _chord_width(merged, y=body.bounds[3] - 0.3)
+    elif side == "bottom":
+        neck = _chord_width(merged, y=body.bounds[1] + 0.3)
     elif side == "left":
         neck = _chord_width(merged, x=body.bounds[0] + 0.3)
     else:
@@ -210,7 +232,7 @@ def attach_ring(
     hole_diameter_mm: float = 5.0,
     wall_mm: float = 2.5,
     prefer: Side | None = "top",
-    sides: tuple[Side, ...] = ("top", "left", "right"),
+    sides: tuple[Side, ...] = ("top", "left", "right", "bottom"),
 ) -> RingAttachment:
     if plate.is_empty or plate.geom_type not in ("Polygon", "MultiPolygon"):
         raise ValueError("plate must be a non-empty polygon")

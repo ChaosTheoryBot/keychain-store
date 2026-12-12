@@ -86,8 +86,9 @@ export async function POST(request: Request) {
         heightMm: 60,
         thicknessMm: 4,
       },
-      shape: parsed.configuration.shape ?? "silhouette",
-      holePlacement: parsed.configuration.holePlacement ?? "top_center",
+      shape: parsed.configuration.shape ?? "contour",
+      holePlacement: parsed.configuration.holePlacement ?? "top",
+      cornerRoundness: parsed.configuration.cornerRoundness ?? 0.35,
       quantity: parsed.quantity,
       nfc: parsed.configuration.nfc ?? {
         enabled: parsed.nfcEnabled,

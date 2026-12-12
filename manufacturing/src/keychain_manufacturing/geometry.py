@@ -299,6 +299,28 @@ def generate_model(
     else:
         outline = build_plaque_outline(cfg)
         art_frame = outline
+        # Integrated ring tab for Shape / plaque modes (never a floating hole).
+        if cfg.hole.auto:
+            try:
+                from keychain_geometry.ring import attach_ring
+
+                prefer = cfg.ring_side if cfg.ring_side in ("top", "left", "right", "bottom") else "top"
+                att = attach_ring(
+                    outline,
+                    hole_diameter_mm=cfg.hole.diameter_mm,
+                    wall_mm=max(2.5, cfg.tolerances.min_wall_mm * 0.85),
+                    prefer=prefer,  # type: ignore[arg-type]
+                )
+                outline = att.plate
+                cfg.hole = HoleSpec(
+                    x_mm=att.hole_x_mm,
+                    y_mm=att.hole_y_mm,
+                    diameter_mm=att.hole_diameter_mm,
+                    auto=True,
+                )
+            except Exception:
+                # Fall back to configured hole offsets if attach fails
+                pass
 
     hole = hole_polygon(cfg)
     body_2d = outline.difference(hole)

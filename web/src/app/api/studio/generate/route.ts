@@ -1,7 +1,12 @@
 import { NextResponse } from "next/server";
 import { z } from "zod";
 import { AMS_MAX_FILAMENT_COLORS } from "@/config/print-defaults";
-import { isStudioStyle, resolveMaxColors, STUDIO_STYLES } from "@/config/studio";
+import {
+  DEFAULT_STUDIO_STYLE,
+  resolveMaxColors,
+  resolveStudioStyle,
+  STUDIO_STYLES,
+} from "@/config/studio";
 import { requireStudioUser } from "@/lib/studio/authz";
 import { runStudioGeneration } from "@/lib/studio/generate-service";
 import { resolveStudioSession } from "@/lib/studio/session";
@@ -38,7 +43,7 @@ export async function POST(request: Request) {
 
   const contentType = request.headers.get("content-type") ?? "";
   let prompt = "";
-  let style = "Cartoon";
+  let styleRaw: string = DEFAULT_STUDIO_STYLE;
   let designId: string | null = null;
   let maxColors: number | undefined;
   let sourceBytes: Uint8Array | null = null;
@@ -49,7 +54,7 @@ export async function POST(request: Request) {
     if (contentType.includes("multipart/form-data")) {
       const form = await request.formData();
       prompt = String(form.get("prompt") ?? "");
-      style = String(form.get("style") ?? "Cartoon");
+      styleRaw = String(form.get("style") ?? DEFAULT_STUDIO_STYLE);
       designId = (form.get("designId") as string) || null;
       const maxRaw = form.get("maxColors");
       if (maxRaw != null && String(maxRaw).length) {
@@ -65,7 +70,7 @@ export async function POST(request: Request) {
     } else {
       const json = bodySchema.parse(await request.json());
       prompt = json.prompt;
-      style = json.style;
+      styleRaw = json.style;
       designId = json.designId ?? null;
       maxColors =
         json.maxColors != null
@@ -79,7 +84,8 @@ export async function POST(request: Request) {
     );
   }
 
-  if (!isStudioStyle(style)) {
+  const style = resolveStudioStyle(styleRaw);
+  if (!style) {
     return NextResponse.json(
       { error: "Unsupported style", code: "invalid_style" },
       { status: 400 },
@@ -104,7 +110,11 @@ export async function POST(request: Request) {
       headers["Retry-After"] = String(Math.ceil(result.retryAfterMs / 1000));
     }
     return NextResponse.json(
-      { error: result.message, code: result.code },
+      {
+        error: result.message,
+        code: result.code,
+        quality: result.quality ?? null,
+      },
       { status: result.status, headers },
     );
   }

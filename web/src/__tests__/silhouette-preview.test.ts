@@ -45,10 +45,13 @@ describe("silhouette preview extraction", () => {
     expect(path!.hole.radiusMm).toBe(2.5);
   });
 
-  it("provides a neutral demo silhouette for empty studio state (not apple)", () => {
+  it("provides a neutral demo silhouette for empty studio state with attached ring", () => {
     const demo = demoNeutralSilhouette(60);
     expect(demo.exterior.length).toBeGreaterThan(10);
     expect(demo.hole.radiusMm).toBe(2.5);
-    expect(demo.widthMm).toBe(60);
+    expect(demo.widthMm).toBeGreaterThan(30);
+    expect(demo.heightMm).toBeGreaterThan(30);
+    // Hole sits on the plate (not floating far above like the old 0.88*half bug)
+    expect(Math.abs(demo.hole.y)).toBeLessThan(demo.heightMm / 2 + 1);
   });
 });

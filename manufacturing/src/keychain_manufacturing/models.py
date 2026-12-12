@@ -187,6 +187,10 @@ class JobConfig:
     auto_fit_text: bool = True
     # Horizontal bias for auto ring boss (-1 left … +1 right).
     ring_x_bias: float = 0.0
+    # Preferred loop side for integrated ring tab (top/left/right/bottom).
+    ring_side: str = "top"
+    # 0–1 corner roundness for Shape mode (persisted from configure UI).
+    corner_roundness: float = 0.35
 
     @classmethod
     def from_dict(cls, data: dict[str, Any]) -> JobConfig:
@@ -254,6 +258,8 @@ class JobConfig:
             silhouette_border_mm=float(data.get("silhouette_border_mm", 1.6)),
             auto_fit_text=bool(data.get("auto_fit_text", True)),
             ring_x_bias=float(data.get("ring_x_bias", 0.0)),
+            ring_side=str(data.get("ring_side", "top") or "top"),
+            corner_roundness=float(data.get("corner_roundness", 0.35)),
         )
 
     def to_dict(self) -> dict[str, Any]:

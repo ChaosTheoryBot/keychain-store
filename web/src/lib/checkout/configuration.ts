@@ -49,6 +49,8 @@ export const configurationInputSchema = z.object({
   }),
   shape: z.string().min(1),
   holePlacement: z.string().min(1),
+  /** 0 = square corners, 1 = max rounding (pill/circle). Shape mode only. */
+  cornerRoundness: z.number().min(0).max(1).optional(),
   quantity: z.number().int().positive(),
   nfc: z.object({
     enabled: z.boolean(),
@@ -158,7 +160,13 @@ function mergeConstraints(
     max_notes_length: raw?.max_notes_length ?? f.max_notes_length,
     complexity_color_threshold:
       raw?.complexity_color_threshold ?? f.complexity_color_threshold,
-    allowed_shapes: raw?.allowed_shapes ?? f.allowed_shapes,
+    // Always allow current customer shape ids even if DB constraints are stale.
+    allowed_shapes: Array.from(
+      new Set([
+        ...(raw?.allowed_shapes ?? []),
+        ...f.allowed_shapes,
+      ]),
+    ),
     allowed_fonts: raw?.allowed_fonts ?? f.allowed_fonts,
     allowed_hole_placements: {
       ...f.allowed_hole_placements,
@@ -200,14 +208,24 @@ export function validateConfiguration(
   }
 
   const holesForShape = c.allowed_hole_placements[input.shape] ?? [];
-  if (
-    c.allowed_shapes.includes(input.shape) &&
-    !holesForShape.includes(input.holePlacement)
-  ) {
+  const legacyHoles = FALLBACK_CONSTRAINTS.legacy_hole_placements as readonly string[];
+  const holeOk =
+    holesForShape.includes(input.holePlacement) ||
+    legacyHoles.includes(input.holePlacement);
+  if (c.allowed_shapes.includes(input.shape) && !holeOk) {
     issues.push({
       code: "hole_placement_unsupported",
       message: `Hole placement "${input.holePlacement}" is not supported for shape "${input.shape}".`,
       field: "holePlacement",
+    });
+  }
+
+  const roundness = input.cornerRoundness ?? FALLBACK_CONSTRAINTS.default_corner_roundness;
+  if (roundness < 0 || roundness > 1) {
+    issues.push({
+      code: "corner_roundness_out_of_range",
+      message: "Corner roundness must be between 0 and 1.",
+      field: "cornerRoundness",
     });
   }
 
@@ -348,6 +366,7 @@ export function validateConfiguration(
     size: input.size,
     shape: input.shape,
     holePlacement: input.holePlacement,
+    cornerRoundness: input.cornerRoundness ?? FALLBACK_CONSTRAINTS.default_corner_roundness,
     holeDiameterMm: input.holeDiameterMm ?? 5,
     borderMm: input.borderMm ?? 3,
     artworkHeightMm: input.artworkHeightMm ?? 0.8,

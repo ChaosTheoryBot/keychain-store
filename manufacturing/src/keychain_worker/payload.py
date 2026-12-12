@@ -17,38 +17,57 @@ def hole_from_placement(
 ) -> dict[str, float | bool]:
     """Map configure UI hole placement → JobConfig hole offsets (mm, center origin)."""
     top = height_mm / 2.0 - diameter_mm - 2.0
+    bottom = -(height_mm / 2.0 - diameter_mm - 2.0)
     left = -(width_mm / 2.0 - diameter_mm - 2.0)
     right = width_mm / 2.0 - diameter_mm - 2.0
+    key = placement.lower().replace(" ", "_").replace("-", "_")
     table: dict[str, tuple[float, float]] = {
         "top": (0.0, top),
-        "top-center": (0.0, top),
         "top_center": (0.0, top),
-        "top-left": (left, top),
         "top_left": (left, top),
-        "top-right": (right, top),
         "top_right": (right, top),
+        "bottom": (0.0, bottom),
+        "bottom_center": (0.0, bottom),
+        "left": (left, 0.0),
+        "left_center": (left, 0.0),
+        "right": (right, 0.0),
+        "right_center": (right, 0.0),
         "center": (0.0, 0.0),
     }
-    x, y = table.get(placement.lower().replace(" ", "-"), (0.0, top))
+    x, y = table.get(key, (0.0, top))
     return {"x_mm": x, "y_mm": y, "diameter_mm": diameter_mm, "auto": auto}
+
+
+def ring_side_from_placement(placement: str) -> str:
+    """Map loop-side / hole placement → attach_ring prefer side."""
+    key = placement.lower().replace(" ", "_").replace("-", "_")
+    if key in ("left", "left_center", "middle_left"):
+        return "left"
+    if key in ("right", "right_center", "middle_right"):
+        return "right"
+    if key in ("bottom", "bottom_center", "bottom_middle"):
+        return "bottom"
+    return "top"
 
 
 def ring_x_bias_from_placement(placement: str) -> float:
     """Horizontal bias for silhouette auto ring boss (-1 left … +1 right)."""
     key = placement.lower().replace(" ", "_").replace("-", "_")
-    if key in ("top_left", "topleft"):
+    if key in ("top_left", "topleft", "left", "left_center"):
         return -0.55
-    if key in ("top_right", "topright"):
+    if key in ("top_right", "topright", "right", "right_center"):
         return 0.55
     return 0.0
 
 
 def shape_to_engine(shape: str) -> str:
-    s = (shape or "silhouette").lower().replace("-", "_").replace(" ", "_")
+    s = (shape or "contour").lower().replace("-", "_").replace(" ", "_")
     aliases = {
+        "contour": "silhouette",
         "silhouette": "silhouette",
         "subject": "silhouette",
         "subject_silhouette": "silhouette",
+        "shape": "rounded_rectangle",
         "rounded_rect": "rounded_rectangle",
         "roundedrectangle": "rounded_rectangle",
         "rect": "rectangle",
@@ -57,8 +76,27 @@ def shape_to_engine(shape: str) -> str:
         "oval": "oval",
         "rectangle": "rectangle",
         "rounded_rectangle": "rounded_rectangle",
+        "square": "rounded_rectangle",
     }
     return aliases.get(s, "silhouette")
+
+
+def corner_radius_from_roundness(
+    width_mm: float,
+    height_mm: float,
+    roundness: float | None,
+    *,
+    fallback_mm: float = 4.0,
+) -> float:
+    """Map 0–1 cornerRoundness → mm radius (0=square, 1=half shorter side)."""
+    if roundness is None:
+        return fallback_mm
+    t = max(0.0, min(1.0, float(roundness)))
+    max_r = min(width_mm, height_mm) / 2.0
+    if t <= 1e-6:
+        return 0.0
+    min_r = min(0.4, max_r)
+    return min_r + t * (max_r - min_r)
 
 
 def build_job_dict(
@@ -76,20 +114,32 @@ def build_job_dict(
     width = float(size.get("widthMm") or size.get("width_mm") or 60)
     height = float(size.get("heightMm") or size.get("height_mm") or 60)
     thickness = float(size.get("thicknessMm") or size.get("thickness_mm") or 4)
-    shape = shape_to_engine(str(cfg.get("shape") or "silhouette"))
-    hole_placement = str(cfg.get("holePlacement") or cfg.get("hole_placement") or "top_center")
+    shape = shape_to_engine(str(cfg.get("shape") or "contour"))
+    hole_placement = str(cfg.get("holePlacement") or cfg.get("hole_placement") or "top")
     # Owner decision: 5 mm hole with ≥3 mm wall (enforced via tolerances.min_wall_mm).
     hole_diameter = float(
         cfg.get("holeDiameterMm") or cfg.get("hole_diameter_mm") or 5.0
     )
     hole_diameter = 5.0
+    # Contour + Shape both get integrated ring tabs (auto boss / attach_ring).
     hole = hole_from_placement(
         hole_placement,
         width,
         height,
         diameter_mm=hole_diameter,
-        auto=(shape == "silhouette"),
+        auto=True,
     )
+    roundness_raw = cfg.get("cornerRoundness")
+    if roundness_raw is None:
+        roundness_raw = cfg.get("corner_roundness")
+    try:
+        roundness_val = float(roundness_raw) if roundness_raw is not None else None
+    except (TypeError, ValueError):
+        roundness_val = None
+    # Circle legacy → full roundness
+    if str(cfg.get("shape") or "").lower() in ("circle",):
+        roundness_val = 1.0
+    corner_radius_mm = corner_radius_from_roundness(width, height, roundness_val)
 
     palette = cfg.get("palette") or []
     colors: list[dict[str, Any]] = []
@@ -157,8 +207,10 @@ def build_job_dict(
             "thickness_mm": 4.0,
         },
         "shape": shape,
-        "corner_radius_mm": 4.0,
+        "corner_radius_mm": corner_radius_mm,
+        "corner_roundness": roundness_val if roundness_val is not None else 0.35,
         "hole": hole,
+        "ring_side": ring_side_from_placement(hole_placement),
         "ring_x_bias": ring_x_bias_from_placement(hole_placement),
         "artwork_mode": "raised",
         "artwork_height_mm": art_h,

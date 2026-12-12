@@ -84,13 +84,13 @@ describe("duplicate request hash", () => {
     const a = computeRequestHash({
       userId: "u1",
       prompt: "  Hello Dog  ",
-      style: "Cartoon",
+      style: "Clean logo",
       maxColors: 4,
     });
     const b = computeRequestHash({
       userId: "u1",
       prompt: "hello dog",
-      style: "Cartoon",
+      style: "Clean logo",
       maxColors: 4,
     });
     expect(a).toBe(b);
@@ -100,12 +100,12 @@ describe("duplicate request hash", () => {
     const a = computeRequestHash({
       userId: "u1",
       prompt: "dog",
-      style: "Cartoon",
+      style: "Clean logo",
     });
     const b = computeRequestHash({
       userId: "u1",
       prompt: "dog",
-      style: "Minimal",
+      style: "Minimal line",
     });
     expect(a).not.toBe(b);
   });

@@ -70,7 +70,7 @@ describe("OpenAIImageGenerator model fallback", () => {
 
     const result = await gen.generate({
       prompt: "a blue keychain whale",
-      style: "Cartoon",
+      style: "Clean logo",
       requestId: "test-1",
     });
 
@@ -100,7 +100,7 @@ describe("OpenAIImageGenerator model fallback", () => {
     await expect(
       gen.generate({
         prompt: "a blue keychain whale",
-        style: "Minimal",
+        style: "Minimal line",
         requestId: "test-2",
       }),
     ).rejects.toThrow(/OPENAI_IMAGE_MODEL/);

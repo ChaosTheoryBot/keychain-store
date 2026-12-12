@@ -24,7 +24,7 @@ function buildPlaceholderPng(style: string): Uint8Array {
   const palette =
     style === "Silhouette"
       ? [[26, 26, 26]]
-      : style === "Minimal"
+      : style === "Minimal line" || style === "Clean logo"
         ? [
             [245, 245, 240],
             [15, 118, 110],

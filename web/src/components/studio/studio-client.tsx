@@ -2,7 +2,12 @@
 
 import { useCallback, useEffect, useState } from "react";
 import dynamic from "next/dynamic";
-import { STUDIO_STYLES, type StudioStyle, studioConfig } from "@/config/studio";
+import {
+  DEFAULT_STUDIO_STYLE,
+  STUDIO_STYLES,
+  type StudioStyle,
+  studioConfig,
+} from "@/config/studio";
 import { AMS_MAX_FILAMENT_COLORS } from "@/config/print-defaults";
 import { brand } from "@/config/brand";
 import {
@@ -10,6 +15,16 @@ import {
   type FilamentOption,
   type SwatchColor,
 } from "@/components/studio/color-swatch-editor";
+import { GenerationProgress } from "@/components/studio/generation-progress";
+import { QualityGatePanel } from "@/components/studio/quality-gate-panel";
+import {
+  assessArtworkQuality,
+  type QualityAssessment,
+} from "@/lib/image-pipeline/quality-gate";
+import {
+  createStageTicker,
+  type StageProgress,
+} from "@/lib/studio/generation-stages";
 
 const KeychainPreview = dynamic(
   () =>
@@ -53,6 +68,8 @@ type GenResult = {
   }[];
   previewUrl: string | null;
   maxColors: number;
+  quality?: QualityAssessment | null;
+  completedStages?: string[];
 };
 
 type Props = {
@@ -67,12 +84,16 @@ export function StudioClient({ signedIn, userEmail }: Props) {
   // Empty by default — never prefill an example as the real value.
   const [prompt, setPrompt] = useState("");
   const [promptFocused, setPromptFocused] = useState(false);
-  const [style, setStyle] = useState<StudioStyle>("Cartoon");
+  const [style, setStyle] = useState<StudioStyle>(DEFAULT_STUDIO_STYLE);
   const [maxColors, setMaxColors] = useState<number>(AMS_MAX_FILAMENT_COLORS);
   const [amsCeiling, setAmsCeiling] = useState<number>(AMS_MAX_FILAMENT_COLORS);
   const [allowExtraFilaments, setAllowExtraFilaments] = useState(false);
   const [file, setFile] = useState<File | null>(null);
+  const [uploadQuality, setUploadQuality] = useState<QualityAssessment | null>(
+    null,
+  );
   const [busy, setBusy] = useState(false);
+  const [progress, setProgress] = useState<StageProgress | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [result, setResult] = useState<GenResult | null>(null);
   const [history, setHistory] = useState<HistoryItem[]>([]);
@@ -80,6 +101,33 @@ export function StudioClient({ signedIn, userEmail }: Props) {
   const [swatches, setSwatches] = useState<SwatchColor[]>([]);
   const [filaments, setFilaments] = useState<FilamentOption[]>([]);
   const [nameText, setNameText] = useState("");
+
+  async function assessFile(next: File | null) {
+    setUploadQuality(null);
+    if (!next) return;
+    try {
+      const buf = await next.arrayBuffer();
+      // Decode via createImageBitmap for client quality gate
+      const bmp = await createImageBitmap(new Blob([buf], { type: next.type }));
+      const canvas = document.createElement("canvas");
+      canvas.width = bmp.width;
+      canvas.height = bmp.height;
+      const ctx = canvas.getContext("2d");
+      if (!ctx) return;
+      ctx.drawImage(bmp, 0, 0);
+      bmp.close();
+      const img = ctx.getImageData(0, 0, canvas.width, canvas.height);
+      const assessment = assessArtworkQuality({
+        rgba: new Uint8Array(img.data.buffer),
+        width: img.width,
+        height: img.height,
+        targetWidthMm: 40,
+      });
+      setUploadQuality(assessment);
+    } catch {
+      setUploadQuality(null);
+    }
+  }
 
   const loadHistory = useCallback(async () => {
     if (!signedIn) return;
@@ -156,7 +204,14 @@ export function StudioClient({ signedIn, userEmail }: Props) {
       );
       return;
     }
+    if (file && uploadQuality?.outcome === "reject") {
+      setError(
+        `Upload scored ${uploadQuality.score}/100 and was rejected. Fix the notes below, then try again.`,
+      );
+      return;
+    }
     setBusy(true);
+    const ticker = createStageTicker(setProgress);
     try {
       const form = new FormData();
       form.set("prompt", trimmedPrompt);
@@ -173,15 +228,22 @@ export function StudioClient({ signedIn, userEmail }: Props) {
       });
       const data = await res.json();
       if (!res.ok) {
+        if (data.quality) setUploadQuality(data.quality as QualityAssessment);
         setError(data.error ?? "Generation failed");
         return;
       }
       setResult(data as GenResult);
+      if ((data as GenResult).quality) {
+        setUploadQuality((data as GenResult).quality ?? null);
+      }
       await loadHistory();
     } catch {
       setError("Network error while generating.");
     } finally {
+      ticker.stop(true);
       setBusy(false);
+      // Keep final 100% briefly then clear
+      setTimeout(() => setProgress(null), 1200);
     }
   }
 
@@ -308,6 +370,11 @@ export function StudioClient({ signedIn, userEmail }: Props) {
 
         <div className="mt-5">
           <p className="text-sm font-medium text-charcoal">Style</p>
+          <p className="mt-1 text-xs text-soft-gray">
+            Professional print presets for keychain production. Every option
+            stays flat, solid-color, and die-cut friendly. Want a cartoonier
+            look? Say so in your prompt — we honor that within print rules.
+          </p>
           <div className="mt-2 flex flex-wrap gap-2">
             {STUDIO_STYLES.map((s) => (
               <button
@@ -332,16 +399,20 @@ export function StudioClient({ signedIn, userEmail }: Props) {
             type="file"
             accept="image/png,image/jpeg,image/webp"
             className="mt-2 block w-full text-sm text-muted file:mr-3 file:rounded-full file:border-0 file:bg-accent-muted file:px-4 file:py-2 file:text-sm file:font-semibold file:text-accent"
-            onChange={(e) => setFile(e.target.files?.[0] ?? null)}
+            onChange={(e) => {
+              const next = e.target.files?.[0] ?? null;
+              setFile(next);
+              void assessFile(next);
+            }}
           />
           <span className="mt-1 block text-xs text-soft-gray">
-            AI restyles your upload into flat printable art — same subject, not
-            a new one. Then approve runs background removal, ≤
-            {amsCeiling} colors from our filament palette,
-            silhouette, ring, and name text. PNG, JPEG, or WebP · max{" "}
-            {studioConfig.uploads.maxBytes / (1024 * 1024)} MB
+            We score every upload for print readiness (accept / warn / reject).
+            AI restyles your mark into flat printable art — same subject. PNG,
+            JPEG, or WebP · max {studioConfig.uploads.maxBytes / (1024 * 1024)}{" "}
+            MB
           </span>
         </label>
+        <QualityGatePanel assessment={uploadQuality} />
 
         <label className="mt-5 block text-sm font-medium text-charcoal">
           Color budget ({maxColors}/{amsCeiling} filament slots)
@@ -364,10 +435,18 @@ export function StudioClient({ signedIn, userEmail }: Props) {
           </span>
         </label>
 
+        {busy || progress ? (
+          <GenerationProgress progress={progress} className="mt-6" />
+        ) : null}
+
         <div className="mt-6 flex flex-wrap gap-3">
           <button
             type="button"
-            disabled={busy || !signedIn}
+            disabled={
+              busy ||
+              !signedIn ||
+              (Boolean(file) && uploadQuality?.outcome === "reject")
+            }
             onClick={() => void onGenerate(false)}
             className="rounded-full bg-accent px-5 py-2.5 text-sm font-semibold text-white transition hover:bg-accent-hover disabled:opacity-50"
           >
@@ -528,9 +607,9 @@ export function StudioClient({ signedIn, userEmail }: Props) {
           nameText={nameText || undefined}
         />
         <p className="mt-2 text-xs text-muted">
-          Preview of the automatic conversion after you approve the image —
-          subject silhouette, not a round plaque. Max {amsCeiling} filament
-          colors.
+          Live preview: swatch changes remap colors immediately (interim texture
+          remap — final mesh/3MF uses manufacturing conversion). Max{" "}
+          {amsCeiling} filament colors.
         </p>
       </section>
     </div>

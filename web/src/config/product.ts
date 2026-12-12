@@ -7,11 +7,26 @@
 export const DEFAULT_PRODUCT_SLUG = "custom-keychain";
 export const DEFAULT_PRODUCT_ID = "11111111-1111-1111-1111-111111111111";
 
+/**
+ * Customer shape modes (launch):
+ * - Contour: die-cut around the artwork silhouette
+ * - Shape: auto-sized rounded rectangle with a roundness slider (0=square … 1=pill/circle)
+ *
+ * Legacy ids (silhouette, rounded_rect, circle, tag) remain accepted in validation
+ * for old cart/order snapshots but are not shown in the customer UI.
+ */
 export const SHAPE_OPTIONS = [
-  { id: "silhouette", label: "Subject silhouette (recommended)" },
-  { id: "rounded_rect", label: "Rounded rectangle" },
-  { id: "circle", label: "Circle" },
-  { id: "tag", label: "Tag" },
+  { id: "contour", label: "Contour" },
+  { id: "shape", label: "Shape" },
+] as const;
+
+export const LEGACY_SHAPE_IDS = [
+  "silhouette",
+  "rounded_rect",
+  "circle",
+  "tag",
+  "rounded_rectangle",
+  "rectangle",
 ] as const;
 
 export const FONT_OPTIONS = [
@@ -20,10 +35,12 @@ export const FONT_OPTIONS = [
   { id: "Georgia", label: "Georgia" },
 ] as const;
 
+/** Loop / ring side — works for Contour and Shape. */
 export const HOLE_PLACEMENT_OPTIONS = [
-  { id: "top_center", label: "Top center" },
-  { id: "top_left", label: "Top left" },
-  { id: "top_right", label: "Top right" },
+  { id: "top", label: "Top" },
+  { id: "left", label: "Left" },
+  { id: "right", label: "Right" },
+  { id: "bottom", label: "Bottom" },
 ] as const;
 
 export const NFC_MOUNT_OPTIONS = [
@@ -35,6 +52,11 @@ export type ShapeId = (typeof SHAPE_OPTIONS)[number]["id"];
 export type FontId = (typeof FONT_OPTIONS)[number]["id"];
 export type HolePlacementId = (typeof HOLE_PLACEMENT_OPTIONS)[number]["id"];
 export type NfcMountId = (typeof NFC_MOUNT_OPTIONS)[number]["id"];
+
+/** Roundness 0 = square corners, 1 = max (pill / circle). */
+export const DEFAULT_CORNER_ROUNDNESS = 0.35;
+
+const ALL_LOOP_SIDES = ["top", "left", "right", "bottom"] as const;
 
 /** Fallback constraints when DB config is unavailable (dev / tests). */
 export const FALLBACK_CONSTRAINTS = {
@@ -63,12 +85,33 @@ export const FALLBACK_CONSTRAINTS = {
    * length never flips the legacy complexity flag; color-count pricing removed.
    */
   complexity_color_threshold: 999,
-  allowed_shapes: ["silhouette", "rounded_rect", "circle", "tag"] as const,
+  /** Customer + legacy shape ids accepted by the validator. */
+  allowed_shapes: [
+    "contour",
+    "shape",
+    "silhouette",
+    "rounded_rect",
+    "circle",
+    "tag",
+  ] as const,
   allowed_fonts: ["Outfit", "DM Sans", "Georgia"] as const,
   allowed_hole_placements: {
-    silhouette: ["top_center", "top_left", "top_right"],
-    rounded_rect: ["top_center", "top_left", "top_right"],
-    circle: ["top_center"],
-    tag: ["top_center", "top_left"],
+    contour: ALL_LOOP_SIDES,
+    shape: ALL_LOOP_SIDES,
+    silhouette: ALL_LOOP_SIDES,
+    rounded_rect: ALL_LOOP_SIDES,
+    circle: ALL_LOOP_SIDES,
+    tag: ["top", "left", "top_center", "top_left"] as const,
+    // Legacy placements still accepted on old snapshots
   } as const,
+  /** Also accept legacy hole placement strings during validation. */
+  legacy_hole_placements: [
+    "top_center",
+    "top_left",
+    "top_right",
+    "bottom_center",
+  ] as const,
+  default_corner_roundness: DEFAULT_CORNER_ROUNDNESS,
+  min_corner_roundness: 0,
+  max_corner_roundness: 1,
 } as const;

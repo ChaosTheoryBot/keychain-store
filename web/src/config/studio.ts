@@ -6,18 +6,48 @@
 import { brand } from "@/config/brand";
 import { AMS_MAX_FILAMENT_COLORS } from "@/config/print-defaults";
 
+/**
+ * Professional, print-friendly style presets for keychain production.
+ * No playful/childish presets (e.g. Cartoon) — customers can still ask for
+ * a cartoonier look in their text prompt; the wrap honors that request.
+ */
 export const STUDIO_STYLES = [
-  "Cartoon",
-  "Minimal",
+  "Clean logo",
   "Bold outline",
-  "Flat illustration",
+  "Flat vector",
+  "Minimal line",
   "Silhouette",
+  "Emblem",
 ] as const;
 
 export type StudioStyle = (typeof STUDIO_STYLES)[number];
 
+/** Most professional / print-friendly default. */
+export const DEFAULT_STUDIO_STYLE: StudioStyle = "Clean logo";
+
+/** Map retired / legacy chip labels onto the professional set. */
+const LEGACY_STYLE_ALIASES: Record<string, StudioStyle> = {
+  cartoon: "Flat vector",
+  minimal: "Minimal line",
+  "flat illustration": "Flat vector",
+  "flat-illustration": "Flat vector",
+  "bold outline": "Bold outline",
+  "bold-outline": "Bold outline",
+  silhouette: "Silhouette",
+  emblem: "Emblem",
+  "emblem/badge": "Emblem",
+  badge: "Emblem",
+  "clean logo": "Clean logo",
+  "clean-logo": "Clean logo",
+  "flat vector": "Flat vector",
+  "flat-vector": "Flat vector",
+  "minimal line": "Minimal line",
+  "minimal-line": "Minimal line",
+};
+
 export const studioConfig = {
   styles: STUDIO_STYLES,
+  defaultStyle: DEFAULT_STUDIO_STYLE,
   /** Default max distinct filament colors (AMS slots). Configurable. */
   maxColorsDefault: brand.supported.maxFilamentColors,
   uploads: {
@@ -84,4 +114,16 @@ export function resolveMaxColors(
 
 export function isStudioStyle(value: string): value is StudioStyle {
   return (STUDIO_STYLES as readonly string[]).includes(value);
+}
+
+/**
+ * Resolve a style string from the client (including legacy chip names)
+ * to a current StudioStyle, or null if unknown.
+ */
+export function resolveStudioStyle(value: string | null | undefined): StudioStyle | null {
+  if (!value || !value.trim()) return DEFAULT_STUDIO_STYLE;
+  const trimmed = value.trim();
+  if (isStudioStyle(trimmed)) return trimmed;
+  const alias = LEGACY_STYLE_ALIASES[trimmed.toLowerCase()];
+  return alias ?? null;
 }
