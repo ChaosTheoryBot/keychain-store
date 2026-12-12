@@ -25,6 +25,12 @@ export type ConversionInput = {
   inventory?: FilamentColor[];
   /** Default true — automatic background removal after image approval. */
   removeBackground?: boolean;
+  /** Customer plate mode from Studio (Contour vs Shape). */
+  shape?: "contour" | "shape";
+  /** 0 = square, 1 = pill/circle — Shape mode only. */
+  cornerRoundness?: number;
+  /** Ring / loop side. */
+  holePlacement?: "top" | "left" | "right" | "bottom";
 };
 
 export type KeychainConversion = {
@@ -70,6 +76,20 @@ export function convertApprovedImageToKeychain(
   });
 
   const thicknessMm = PRINT_DEFAULTS.thicknessMm;
+  const shape = input.shape === "shape" ? ("shape" as const) : ("contour" as const);
+  const holePlacement =
+    input.holePlacement === "left" ||
+    input.holePlacement === "right" ||
+    input.holePlacement === "bottom"
+      ? input.holePlacement
+      : ("top" as const);
+  const cornerRoundness = Math.min(
+    1,
+    Math.max(
+      0,
+      typeof input.cornerRoundness === "number" ? input.cornerRoundness : 0.35,
+    ),
+  );
   const print = {
     widthMm: PRINT_DEFAULTS.widthMm,
     heightMm: PRINT_DEFAULTS.heightMm,
@@ -80,9 +100,9 @@ export function convertApprovedImageToKeychain(
     ),
     borderMm: clampBorderMm(PRINT_DEFAULTS.borderMm),
     holeDiameterMm: clampHoleDiameterMm(PRINT_DEFAULTS.holeDiameterMm),
-    holePlacement: "top" as const,
-    shape: "contour" as const,
-    cornerRoundness: 0.35,
+    holePlacement,
+    shape,
+    cornerRoundness,
   };
 
   const snapshot = {

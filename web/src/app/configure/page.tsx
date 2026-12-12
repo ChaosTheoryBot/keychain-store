@@ -11,6 +11,9 @@ type SearchParams = Promise<{
   reorder?: string;
   item?: string;
   canceled?: string;
+  shape?: string;
+  roundness?: string;
+  loop?: string;
 }>;
 
 export default async function ConfigurePage({
@@ -29,6 +32,24 @@ export default async function ConfigurePage({
     color_hex: string;
   }[] = [];
   let reorderSnapshot: Record<string, unknown> | null = null;
+
+  // Studio → Configure handoff can pass Contour/Shape prefs in the query string.
+  const queryShapePrefs: Record<string, unknown> = {};
+  if (sp.shape === "contour" || sp.shape === "shape") {
+    queryShapePrefs.shape = sp.shape;
+  }
+  const roundness = sp.roundness != null ? Number(sp.roundness) : NaN;
+  if (Number.isFinite(roundness)) {
+    queryShapePrefs.cornerRoundness = Math.min(1, Math.max(0, roundness));
+  }
+  if (
+    sp.loop === "top" ||
+    sp.loop === "left" ||
+    sp.loop === "right" ||
+    sp.loop === "bottom"
+  ) {
+    queryShapePrefs.holePlacement = sp.loop;
+  }
 
   if (configured) {
     try {
@@ -85,7 +106,13 @@ export default async function ConfigurePage({
         designId={sp.design ?? null}
         filaments={filaments}
         stripeConfigured={stripe.configured}
-        initialReorder={reorderSnapshot}
+        initialReorder={
+          reorderSnapshot
+            ? { ...queryShapePrefs, ...reorderSnapshot }
+            : Object.keys(queryShapePrefs).length
+              ? queryShapePrefs
+              : null
+        }
       />
     </>
   );

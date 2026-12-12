@@ -33,6 +33,9 @@ const bodySchema = z.object({
   assetId: z.string().uuid(),
   palette: paletteSchema,
   text: z.string().max(48).optional(),
+  shape: z.enum(["contour", "shape"]).optional(),
+  cornerRoundness: z.number().min(0).max(1).optional(),
+  holePlacement: z.enum(["top", "left", "right", "bottom"]).optional(),
 });
 
 /**
@@ -87,12 +90,43 @@ export async function POST(request: Request) {
       png.data[o + 2] = 110;
       png.data[o + 3] = 255;
     }
+    const localShape =
+      parsed?.shape ??
+      (raw &&
+      typeof raw === "object" &&
+      "shape" in raw &&
+      ((raw as { shape?: string }).shape === "shape" ||
+        (raw as { shape?: string }).shape === "contour")
+        ? (raw as { shape: "contour" | "shape" }).shape
+        : undefined);
+    const localRoundness =
+      parsed?.cornerRoundness ??
+      (raw &&
+      typeof raw === "object" &&
+      "cornerRoundness" in raw &&
+      typeof (raw as { cornerRoundness?: unknown }).cornerRoundness === "number"
+        ? (raw as { cornerRoundness: number }).cornerRoundness
+        : undefined);
+    const localHole =
+      parsed?.holePlacement ??
+      (raw &&
+      typeof raw === "object" &&
+      "holePlacement" in raw &&
+      ["top", "left", "right", "bottom"].includes(
+        String((raw as { holePlacement?: string }).holePlacement),
+      )
+        ? (raw as { holePlacement: "top" | "left" | "right" | "bottom" })
+            .holePlacement
+        : undefined);
     const conversion = convertApprovedImageToKeychain({
       rgba: Uint8Array.from(png.data),
       width: 64,
       height: 64,
       maxColors: AMS_MAX_FILAMENT_COLORS,
       inventory: DEFAULT_FILAMENT_INVENTORY,
+      shape: localShape,
+      cornerRoundness: localRoundness,
+      holePlacement: localHole,
     });
     conversion.snapshot.palette = palette;
     if (parsed?.text) conversion.snapshot.text = parsed.text;
@@ -191,6 +225,9 @@ export async function POST(request: Request) {
       height,
       maxColors: AMS_MAX_FILAMENT_COLORS,
       inventory,
+      shape: parsed.shape,
+      cornerRoundness: parsed.cornerRoundness,
+      holePlacement: parsed.holePlacement,
     });
 
     if (parsed.palette?.length) {

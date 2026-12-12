@@ -8,6 +8,11 @@ import {
   type StudioStyle,
   studioConfig,
 } from "@/config/studio";
+import {
+  DEFAULT_CORNER_ROUNDNESS,
+  HOLE_PLACEMENT_OPTIONS,
+  SHAPE_OPTIONS,
+} from "@/config/product";
 import { AMS_MAX_FILAMENT_COLORS } from "@/config/print-defaults";
 import { brand } from "@/config/brand";
 import {
@@ -101,6 +106,13 @@ export function StudioClient({ signedIn, userEmail }: Props) {
   const [swatches, setSwatches] = useState<SwatchColor[]>([]);
   const [filaments, setFilaments] = useState<FilamentOption[]>([]);
   const [nameText, setNameText] = useState("");
+  const [shape, setShape] = useState<"contour" | "shape">("contour");
+  const [cornerRoundness, setCornerRoundness] = useState(
+    DEFAULT_CORNER_ROUNDNESS,
+  );
+  const [holePlacement, setHolePlacement] = useState<
+    "top" | "left" | "right" | "bottom"
+  >("top");
 
   async function assessFile(next: File | null) {
     setUploadQuality(null);
@@ -267,6 +279,9 @@ export function StudioClient({ signedIn, userEmail }: Props) {
           assetId,
           palette: swatches.slice(0, amsCeiling),
           text: nameText.trim() || undefined,
+          shape,
+          cornerRoundness,
+          holePlacement,
         }),
       });
       const data = await res.json();
@@ -342,9 +357,73 @@ export function StudioClient({ signedIn, userEmail }: Props) {
           <li className="rounded-xl border border-border bg-background-elevated px-3 py-2">
             <span className="font-semibold text-charcoal">3. Adjust</span>
             <br />
-            Colors · text · ring · size
+            Contour/Shape · loop · colors
           </li>
         </ol>
+
+        <fieldset className="mt-8">
+          <legend className="text-sm font-medium text-charcoal">Shape</legend>
+          <p className="mt-1 text-xs text-soft-gray">
+            Contour die-cuts around your artwork. Shape uses a rounded plate
+            with a live corner slider. Preview updates immediately — no upload
+            required.
+          </p>
+          <div className="mt-2 flex flex-wrap gap-2">
+            {SHAPE_OPTIONS.map((s) => (
+              <button
+                key={s.id}
+                type="button"
+                onClick={() => setShape(s.id)}
+                className={`rounded-full px-3 py-1.5 text-xs font-semibold transition ${
+                  shape === s.id
+                    ? "bg-accent text-white"
+                    : "border border-border bg-background-elevated text-charcoal"
+                }`}
+              >
+                {s.label}
+              </button>
+            ))}
+          </div>
+        </fieldset>
+
+        {shape === "shape" ? (
+          <label className="mt-4 block text-sm font-medium text-charcoal">
+            Corner roundness ({Math.round(cornerRoundness * 100)}%)
+            <input
+              type="range"
+              min={0}
+              max={100}
+              value={Math.round(cornerRoundness * 100)}
+              onChange={(e) => setCornerRoundness(Number(e.target.value) / 100)}
+              className="mt-2 w-full accent-[var(--accent)]"
+            />
+            <span className="text-xs text-soft-gray">
+              0 = square · 100 = pill (or circle when the plate is square).
+            </span>
+          </label>
+        ) : null}
+
+        <fieldset className="mt-4">
+          <legend className="text-sm font-medium text-charcoal">
+            Loop side
+          </legend>
+          <div className="mt-2 flex flex-wrap gap-2">
+            {HOLE_PLACEMENT_OPTIONS.map((h) => (
+              <button
+                key={h.id}
+                type="button"
+                onClick={() => setHolePlacement(h.id)}
+                className={`rounded-full px-3 py-1.5 text-xs font-semibold transition ${
+                  holePlacement === h.id
+                    ? "bg-accent text-white"
+                    : "border border-border bg-background-elevated text-charcoal"
+                }`}
+              >
+                {h.label}
+              </button>
+            ))}
+          </div>
+        </fieldset>
 
         <label className="mt-8 block text-sm font-medium text-charcoal">
           Prompt
@@ -470,7 +549,7 @@ export function StudioClient({ signedIn, userEmail }: Props) {
           </button>
           {approved && result ? (
             <a
-              href={`/configure?design=${encodeURIComponent(result.designId)}`}
+              href={`/configure?design=${encodeURIComponent(result.designId)}&shape=${encodeURIComponent(shape)}&roundness=${encodeURIComponent(String(cornerRoundness))}&loop=${encodeURIComponent(holePlacement)}`}
               className="rounded-full bg-accent px-5 py-2.5 text-sm font-semibold text-white transition hover:bg-accent-hover"
             >
               Adjust & checkout
@@ -605,11 +684,20 @@ export function StudioClient({ signedIn, userEmail }: Props) {
           colors={previewColors}
           artworkUrl={result?.previewUrl ?? null}
           nameText={nameText || undefined}
+          shape={shape}
+          cornerRoundness={cornerRoundness}
+          holePlacement={holePlacement}
+          controlled
         />
         <p className="mt-2 text-xs text-muted">
-          Live preview: swatch changes remap colors immediately (interim texture
-          remap — final mesh/3MF uses manufacturing conversion). Max{" "}
-          {amsCeiling} filament colors.
+          Live preview: Contour/Shape, loop side, and swatch colors update
+          immediately (interim texture remap — final mesh/3MF uses manufacturing
+          conversion). Max {amsCeiling} filament colors. Same Shape controls are
+          also on{" "}
+          <a href="/configure" className="font-semibold text-accent">
+            Configure
+          </a>{" "}
+          at checkout.
         </p>
       </section>
     </div>
