@@ -3,6 +3,7 @@
 import { useEffect, useMemo, useState } from "react";
 import * as THREE from "three";
 import type { SilhouettePath } from "@/lib/preview/silhouette";
+import { remapImageDataToSwatches } from "@/lib/preview/recolor-artwork";
 
 export type PreviewColor = { hex: string };
 
@@ -138,6 +139,7 @@ export function KeychainMesh({
   const baseColor = colors[0]?.hex ?? "#F5F5F0";
   const textColor = colors[2]?.hex ?? colors[1]?.hex ?? "#1A1A1A";
 
+  const colorKey = colors.map((c) => c.hex).join("|");
   const [artTexture, setArtTexture] = useState<THREE.Texture | null>(null);
   useEffect(() => {
     if (!artworkUrl) {
@@ -190,6 +192,18 @@ export function KeychainMesh({
             }
             ctx.clearRect(0, 0, canvas.width, canvas.height);
             ctx.drawImage(img, 0, 0);
+            // Interim live remap: snap artwork pixels onto customer filament swatches
+            // without regenerating AI artwork (Stage 4 stopgap until geometry API).
+            if (colors.length > 0) {
+              const src = ctx.getImageData(0, 0, canvas.width, canvas.height);
+              const remapped = remapImageDataToSwatches(src, colors);
+              const pixels = new Uint8ClampedArray(remapped.data);
+              ctx.putImageData(
+                new ImageData(pixels, remapped.width, remapped.height),
+                0,
+                0,
+              );
+            }
             const tex = new THREE.CanvasTexture(canvas);
             applyTex(tex);
             resolve();
@@ -220,7 +234,7 @@ export function KeychainMesh({
       if (objectUrl) URL.revokeObjectURL(objectUrl);
       if (texToDispose) texToDispose.dispose();
     };
-  }, [artworkUrl]);
+  }, [artworkUrl, colorKey, colors]);
 
   return (
     <group rotation={[face === -1 ? Math.PI : 0, 0, 0]}>

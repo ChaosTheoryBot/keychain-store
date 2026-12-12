@@ -110,7 +110,11 @@ export async function POST(request: Request) {
       headers["Retry-After"] = String(Math.ceil(result.retryAfterMs / 1000));
     }
     return NextResponse.json(
-      { error: result.message, code: result.code },
+      {
+        error: result.message,
+        code: result.code,
+        quality: result.quality ?? null,
+      },
       { status: result.status, headers },
     );
   }
