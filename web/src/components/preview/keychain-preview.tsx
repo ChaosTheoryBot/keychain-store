@@ -201,7 +201,7 @@ export function KeychainPreview({
           {badgeLabel}
         </p>
         {!artworkUrl && showMesh ? (
-          <p className="pointer-events-none absolute left-3 right-3 top-12 z-10 rounded-md bg-charcoal/70 px-2 py-1.5 text-center text-[11px] text-white">
+          <p className="pointer-events-none absolute bottom-3 left-3 z-10 max-w-[11rem] rounded-md bg-charcoal/70 px-2 py-1.5 text-[11px] text-white">
             Upload your logo to preview
           </p>
         ) : null}
