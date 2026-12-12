@@ -147,6 +147,31 @@ export function ConfigureClient({
         filamentName: p.filamentName,
       }));
     }
+    // Prefer a light base so empty-state / shape previews read clearly
+    const white = filaments.find(
+      (f) =>
+        f.color_hex.toUpperCase() === "#F5F5F0" ||
+        f.color_name.toLowerCase() === "white",
+    );
+    if (white) {
+      const second = filaments.find((f) => f.id !== white.id);
+      return [
+        {
+          hex: white.color_hex,
+          filamentId: white.id,
+          filamentName: white.color_name,
+        },
+        ...(second
+          ? [
+              {
+                hex: second.color_hex,
+                filamentId: second.id,
+                filamentName: second.color_name,
+              },
+            ]
+          : []),
+      ];
+    }
     return filaments.slice(0, 2).map((f) => ({
       hex: f.color_hex,
       filamentId: f.id,

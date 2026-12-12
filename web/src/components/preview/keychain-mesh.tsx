@@ -59,9 +59,26 @@ export function KeychainMesh({
   artworkUrl,
   artworkHeightMm = 0.6,
 }: Props) {
-  const scale = 0.01; // mm → scene units
-  const w = widthMm * scale;
-  const h = heightMm * scale;
+  // Fit silhouette AABB (incl. integrated ring tab) into ~0.55 scene units
+  // so Shape-mode plates with a protruding boss never blow past the camera.
+  const silBounds = useMemo(() => {
+    let minX = Infinity;
+    let maxX = -Infinity;
+    let minY = Infinity;
+    let maxY = -Infinity;
+    for (const p of silhouette.exterior) {
+      minX = Math.min(minX, p.x);
+      maxX = Math.max(maxX, p.x);
+      minY = Math.min(minY, p.y);
+      maxY = Math.max(maxY, p.y);
+    }
+    const bw = Math.max(1, maxX - minX);
+    const bh = Math.max(1, maxY - minY);
+    return { bw, bh, maxDim: Math.max(bw, bh) };
+  }, [silhouette]);
+  const scale = 0.55 / silBounds.maxDim;
+  const w = (silhouette.widthMm || widthMm) * scale;
+  const h = (silhouette.heightMm || heightMm) * scale;
   const t = thicknessMm * scale;
   const bevel = t * BODY_BEVEL_THICKNESS_FRAC;
   const raise = Math.max(0, artworkHeightMm) * scale;
@@ -121,20 +138,12 @@ export function KeychainMesh({
    * (transparent outside the subject) sits just in front of the beveled face.
    */
   const artPlaneSize = useMemo(() => {
-    let minX = Infinity;
-    let maxX = -Infinity;
-    let minY = Infinity;
-    let maxY = -Infinity;
-    for (const p of silhouette.exterior) {
-      minX = Math.min(minX, p.x);
-      maxX = Math.max(maxX, p.x);
-      minY = Math.min(minY, p.y);
-      maxY = Math.max(maxY, p.y);
-    }
-    const pw = Math.max(1, maxX - minX) * scale;
-    const ph = Math.max(1, maxY - minY) * scale;
-    return { pw, ph };
-  }, [silhouette, scale]);
+    // Artwork sits on the plate body (exclude ring protrusion roughly via
+    // the smaller of silhouette AABB vs declared plate size).
+    const bodyW = Math.min(silBounds.bw, silhouette.widthMm || widthMm);
+    const bodyH = Math.min(silBounds.bh, silhouette.heightMm || heightMm);
+    return { pw: bodyW * scale * 0.92, ph: bodyH * scale * 0.92 };
+  }, [silhouette, scale, silBounds, widthMm, heightMm]);
 
   const baseColor = colors[0]?.hex ?? "#F5F5F0";
   const textColor = colors[2]?.hex ?? colors[1]?.hex ?? "#1A1A1A";

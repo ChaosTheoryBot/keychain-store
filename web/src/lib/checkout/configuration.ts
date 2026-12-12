@@ -160,7 +160,13 @@ function mergeConstraints(
     max_notes_length: raw?.max_notes_length ?? f.max_notes_length,
     complexity_color_threshold:
       raw?.complexity_color_threshold ?? f.complexity_color_threshold,
-    allowed_shapes: raw?.allowed_shapes ?? f.allowed_shapes,
+    // Always allow current customer shape ids even if DB constraints are stale.
+    allowed_shapes: Array.from(
+      new Set([
+        ...(raw?.allowed_shapes ?? []),
+        ...f.allowed_shapes,
+      ]),
+    ),
     allowed_fonts: raw?.allowed_fonts ?? f.allowed_fonts,
     allowed_hole_placements: {
       ...f.allowed_hole_placements,
