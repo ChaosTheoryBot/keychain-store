@@ -197,16 +197,51 @@ function recenter(pts: Point2[]): { pts: Point2[]; widthMm: number; heightMm: nu
   };
 }
 
+/** Monotone-chain convex hull (CCW). Input need not be closed. */
+function convexHull(points: Point2[]): Point2[] {
+  const pts = points
+    .slice()
+    .sort((a, b) => (a.x === b.x ? a.y - b.y : a.x - b.x));
+  if (pts.length <= 2) return pts;
+  const cross = (o: Point2, a: Point2, b: Point2) =>
+    (a.x - o.x) * (b.y - o.y) - (a.y - o.y) * (b.x - o.x);
+  const lower: Point2[] = [];
+  for (const p of pts) {
+    while (
+      lower.length >= 2 &&
+      cross(lower[lower.length - 2]!, lower[lower.length - 1]!, p) <= 0
+    ) {
+      lower.pop();
+    }
+    lower.push(p);
+  }
+  const upper: Point2[] = [];
+  for (let i = pts.length - 1; i >= 0; i--) {
+    const p = pts[i]!;
+    while (
+      upper.length >= 2 &&
+      cross(upper[upper.length - 2]!, upper[upper.length - 1]!, p) <= 0
+    ) {
+      upper.pop();
+    }
+    upper.push(p);
+  }
+  lower.pop();
+  upper.pop();
+  return lower.concat(upper);
+}
+
 /**
  * Union body exterior with a circular boss and place the hole inside the boss.
- * Hole center is always ≥ wallMm inside the merged exterior.
+ * Uses a convex hull of body∪boss — robust for square/pill plates with a tab.
+ * Hole center is always inside the boss (wall ≥ wallMm).
  */
 export function attachIntegratedRing(
   bodyExterior: Point2[],
   loopSide: LoopSide,
   holeDiameterMm: number,
   wallMm: number,
-  bossSegments = 48,
+  bossSegments = 64,
 ): {
   exterior: Point2[];
   hole: { x: number; y: number; radiusMm: number };
@@ -223,7 +258,7 @@ export function attachIntegratedRing(
   const b = boundsOf(body);
   const cx = (b.minX + b.maxX) / 2;
   const cy = (b.minY + b.maxY) / 2;
-  // Protrude so ~55% of boss sits outside the AABB edge; still overlaps plate
+  // Overlap ~45% of boss into the plate so the tab is structurally integrated
   const protrude = bossR * 0.55;
 
   let hx = cx;
@@ -242,39 +277,34 @@ export function attachIntegratedRing(
     hy = cy;
   }
 
-  // Ensure hole is inside body∪boss: boss always contains hole by construction;
-  // verify wall to boss exterior = wallMm + 0.25 ≥ wallMm.
   const hole = { x: hx, y: hy, radiusMm: holeR };
 
-  // Sample boss circle
   const bossPts: Point2[] = [];
   for (let i = 0; i < bossSegments; i++) {
     const a = (i / bossSegments) * Math.PI * 2;
     bossPts.push({ x: hx + bossR * Math.cos(a), y: hy + bossR * Math.sin(a) });
   }
 
-  // Merge boundary: keep body points outside boss; keep boss points outside body;
-  // order by angle around combined centroid (star-ish — body+overlapping boss is OK).
-  const keptBody = body.filter((p) => distPoint(p, hole) >= bossR - 1e-3);
-  const keptBoss = bossPts.filter((p) => !pointInPoly(p, body));
-  const merged = keptBody.concat(keptBoss);
-  if (merged.length < 8) {
-    // Fallback: full boss + body (convex-ish hull by angle)
-    merged.length = 0;
-    merged.push(...body, ...bossPts);
+  // Dense sample of body + boss → convex hull (always a clean printable outline)
+  const hull = convexHull(body.concat(bossPts));
+  if (hull.length < 6) {
+    // Extremely degenerate — fall back to body alone with hole nudged inside
+    const recentered = recenter(body.concat([body[0]!]));
+    return {
+      exterior: recentered.pts,
+      hole: {
+        x: 0,
+        y: recentered.heightMm / 2 - wallMm - holeR,
+        radiusMm: holeR,
+      },
+      widthMm: recentered.widthMm,
+      heightMm: recentered.heightMm,
+    };
   }
+  const first = hull[0]!;
+  const exterior = hull.concat([{ x: first.x, y: first.y }]);
 
-  const midX =
-    merged.reduce((s, p) => s + p.x, 0) / Math.max(merged.length, 1);
-  const midY =
-    merged.reduce((s, p) => s + p.y, 0) / Math.max(merged.length, 1);
-  merged.sort(
-    (a, b) => Math.atan2(a.y - midY, a.x - midX) - Math.atan2(b.y - midY, b.x - midX),
-  );
-  const first = merged[0]!;
-  const exterior = merged.concat([{ x: first.x, y: first.y }]);
-
-  // Verify hole is inside exterior; if not, push further out and rebuild once
+  // If hole somehow outside hull, push farther out along the side and rebuild once
   if (!pointInPoly(hole, exterior)) {
     if (loopSide === "top") hy = b.maxY + bossR * 0.75;
     else if (loopSide === "bottom") hy = b.minY - bossR * 0.75;
@@ -287,18 +317,10 @@ export function attachIntegratedRing(
       const a = (i / bossSegments) * Math.PI * 2;
       boss2.push({ x: hx + bossR * Math.cos(a), y: hy + bossR * Math.sin(a) });
     }
-    const keptBody2 = body.filter((p) => distPoint(p, hole) >= bossR - 1e-3);
-    const keptBoss2 = boss2.filter((p) => !pointInPoly(p, body));
-    const m2 = keptBody2.concat(keptBoss2);
-    const mx = m2.reduce((s, p) => s + p.x, 0) / Math.max(m2.length, 1);
-    const my = m2.reduce((s, p) => s + p.y, 0) / Math.max(m2.length, 1);
-    m2.sort(
-      (a, b) => Math.atan2(a.y - my, a.x - mx) - Math.atan2(b.y - my, b.x - mx),
-    );
-    const f2 = m2[0]!;
-    const ext2 = m2.concat([{ x: f2.x, y: f2.y }]);
+    const hull2 = convexHull(body.concat(boss2));
+    const f2 = hull2[0]!;
+    const ext2 = hull2.concat([{ x: f2.x, y: f2.y }]);
     const recentered = recenter(ext2);
-    // Shift hole with recenter
     const bb = boundsOf(ext2);
     const ox = -(bb.minX + bb.maxX) / 2;
     const oy = -(bb.minY + bb.maxY) / 2;

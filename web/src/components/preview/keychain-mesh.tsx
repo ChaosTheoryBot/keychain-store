@@ -59,8 +59,8 @@ export function KeychainMesh({
   artworkUrl,
   artworkHeightMm = 0.6,
 }: Props) {
-  // Fit silhouette AABB (incl. integrated ring tab) into ~0.55 scene units
-  // so Shape-mode plates with a protruding boss never blow past the camera.
+  // Fit silhouette AABB (incl. integrated ring tab) into ~0.48 scene units
+  // with padding so the ring tab never clips the canvas edges.
   const silBounds = useMemo(() => {
     let minX = Infinity;
     let maxX = -Infinity;
@@ -76,7 +76,7 @@ export function KeychainMesh({
     const bh = Math.max(1, maxY - minY);
     return { bw, bh, maxDim: Math.max(bw, bh) };
   }, [silhouette]);
-  const scale = 0.55 / silBounds.maxDim;
+  const scale = 0.48 / silBounds.maxDim;
   const w = (silhouette.widthMm || widthMm) * scale;
   const h = (silhouette.heightMm || heightMm) * scale;
   const t = thicknessMm * scale;
