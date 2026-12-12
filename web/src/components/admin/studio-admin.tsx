@@ -6,6 +6,7 @@ type StudioAdminState = {
   generationsPerDay: number;
   fromDatabase: boolean;
   envDefault: number;
+  allowExtraFilamentColors: boolean;
   ownerExemptFromDailyLimit: boolean;
   myUsageToday: number;
   utcDay: string;
@@ -14,6 +15,7 @@ type StudioAdminState = {
 export function StudioAdmin() {
   const [state, setState] = useState<StudioAdminState | null>(null);
   const [limitInput, setLimitInput] = useState("10");
+  const [allowExtra, setAllowExtra] = useState(false);
   const [resetEmail, setResetEmail] = useState("");
   const [busy, setBusy] = useState(false);
   const [message, setMessage] = useState<string | null>(null);
@@ -29,6 +31,7 @@ export function StudioAdmin() {
     }
     setState(json as StudioAdminState);
     setLimitInput(String(json.generationsPerDay));
+    setAllowExtra(Boolean(json.allowExtraFilamentColors));
   }, []);
 
   useEffect(() => {
@@ -45,6 +48,7 @@ export function StudioAdmin() {
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
           generationsPerDay: Number(limitInput),
+          allowExtraFilamentColors: allowExtra,
         }),
       });
       const json = await res.json();
@@ -52,7 +56,11 @@ export function StudioAdmin() {
         setError(json.error ?? "Save failed");
         return;
       }
-      setMessage(`Saved customer daily limit: ${json.generationsPerDay}`);
+      setMessage(
+        `Saved: daily limit ${json.generationsPerDay}; extra filaments ${
+          json.allowExtraFilamentColors ? "on" : "off"
+        }`,
+      );
       await load();
     } finally {
       setBusy(false);
@@ -153,13 +161,28 @@ export function StudioAdmin() {
                 className="mt-1 block w-40 rounded-md border border-border bg-background px-3 py-2"
               />
             </label>
+            <label className="flex items-center gap-2 text-sm text-charcoal">
+              <input
+                type="checkbox"
+                checked={allowExtra}
+                onChange={(e) => setAllowExtra(e.target.checked)}
+                className="size-4 rounded border-border"
+              />
+              <span>
+                Allow extra filament colors
+                <span className="mt-0.5 block text-xs text-muted">
+                  Keep every artwork colour + backing (5+) via AMS/manual swaps.
+                  Off = CIELAB merge to fit default AMS 4.
+                </span>
+              </span>
+            </label>
             <button
               type="button"
               disabled={busy}
               onClick={() => void saveLimit()}
               className="rounded-md bg-accent px-4 py-2 text-sm font-medium text-white disabled:opacity-60"
             >
-              Save limit
+              Save settings
             </button>
           </div>
         </section>

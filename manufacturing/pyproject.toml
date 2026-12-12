@@ -1,6 +1,6 @@
 [project]
 name = "keychain-manufacturing"
-version = "0.5.0"
+version = "0.6.0"
 description = "Independent Python packages: image-prep, geometry/export, and Phase 5 durable job worker."
 readme = "README.md"
 requires-python = ">=3.11"
@@ -15,16 +15,32 @@ dependencies = [
   "rtree>=1.0",
   "networkx>=3.0",
   "scipy>=1.11",
+  "vtracer>=0.6",
+  "svg.path>=6.3",
+  "fonttools>=4.50",
 ]
 
 [project.optional-dependencies]
 dev = [
   "pytest>=8.0",
   "ruff>=0.6",
+  "matplotlib>=3.8",
 ]
 worker = [
   "supabase>=2.4",
   "httpx>=0.27",
+]
+rembg = [
+  "rembg>=2.0",
+]
+api = [
+  "fastapi>=0.115",
+  "uvicorn[standard]>=0.30",
+]
+geometry = [
+  # Manifold / lib3mf land in later stages; declared for planning.
+  # "manifold3d>=2.0",
+  # "lib3mf>=2.0",
 ]
 
 [project.scripts]

@@ -1,9 +1,11 @@
 import { NextResponse } from "next/server";
 import { z } from "zod";
+import { AMS_MAX_FILAMENT_COLORS } from "@/config/print-defaults";
 import { isStudioStyle, resolveMaxColors, STUDIO_STYLES } from "@/config/studio";
 import { requireStudioUser } from "@/lib/studio/authz";
 import { runStudioGeneration } from "@/lib/studio/generate-service";
 import { resolveStudioSession } from "@/lib/studio/session";
+import { resolveGenerationsPerDay } from "@/lib/studio/studio-settings";
 import { getPublicSupabaseEnv } from "@/lib/env";
 import { createClient } from "@/lib/supabase/server";
 
@@ -14,7 +16,7 @@ const bodySchema = z.object({
   prompt: z.string().min(3).max(2000),
   style: z.enum(STUDIO_STYLES),
   designId: z.string().uuid().optional().nullable(),
-  maxColors: z.number().int().min(1).max(4).optional(),
+  maxColors: z.number().int().min(1).max(8).optional(),
 });
 
 export async function POST(request: Request) {
@@ -26,6 +28,13 @@ export async function POST(request: Request) {
       { status: authz.status },
     );
   }
+
+  const { configured } = getPublicSupabaseEnv();
+  const supabase = configured ? await createClient() : null;
+  const limits = await resolveGenerationsPerDay(supabase);
+  const hardMax = limits.allowExtraFilamentColors
+    ? Math.max(AMS_MAX_FILAMENT_COLORS, 8)
+    : AMS_MAX_FILAMENT_COLORS;
 
   const contentType = request.headers.get("content-type") ?? "";
   let prompt = "";
@@ -44,7 +53,7 @@ export async function POST(request: Request) {
       designId = (form.get("designId") as string) || null;
       const maxRaw = form.get("maxColors");
       if (maxRaw != null && String(maxRaw).length) {
-        maxColors = resolveMaxColors(Number(maxRaw));
+        maxColors = resolveMaxColors(Number(maxRaw), hardMax);
       }
       const file = form.get("file");
       if (file && typeof file === "object" && "arrayBuffer" in file) {
@@ -58,7 +67,10 @@ export async function POST(request: Request) {
       prompt = json.prompt;
       style = json.style;
       designId = json.designId ?? null;
-      maxColors = json.maxColors;
+      maxColors =
+        json.maxColors != null
+          ? resolveMaxColors(json.maxColors, hardMax)
+          : undefined;
     }
   } catch {
     return NextResponse.json(
@@ -73,9 +85,6 @@ export async function POST(request: Request) {
       { status: 400 },
     );
   }
-
-  const { configured } = getPublicSupabaseEnv();
-  const supabase = configured ? await createClient() : null;
 
   const result = await runStudioGeneration(supabase, {
     userId: authz.user.id,
