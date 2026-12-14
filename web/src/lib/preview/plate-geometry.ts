@@ -24,11 +24,137 @@ export type PlatePath = {
   /** Safe half-extents for centered artwork (inside plate, clear of corners/ring). */
   artSafeHalfW: number;
   artSafeHalfH: number;
+  /** Artwork center in final plate coords (body center, not loop-shifted AABB). */
+  artCenter: Point2;
 };
 
 export const MIN_PRINTABLE_CORNER_RADIUS_MM = 0.4;
 export const DEFAULT_CORNER_ROUNDNESS = 0.35;
 export const DEFAULT_PLATE_MARGIN_MM = 3;
+
+/** Plate/logo margin must stay ≥ nozzle tolerance (0.4 mm) at print size. */
+export function clampPlateMarginMm(marginMm: number): number {
+  return Math.max(MIN_PRINTABLE_CORNER_RADIUS_MM, marginMm);
+}
+
+/**
+ * Size Shape body (before loop) so logo + margin stay inside for this roundness.
+ * - 0: even rectangular border from logo bounds
+ * - 1: circle/oval — plate diagonal = logo bounding diagonal + 2×margin (aspect kept)
+ * - in between: lerp, then grow for corner-arc inset so margin stays ≥ m
+ */
+export function sizeShapeBodyFromArt(
+  artWidthMm: number,
+  artHeightMm: number,
+  marginMm: number,
+  roundness: number,
+): {
+  widthMm: number;
+  heightMm: number;
+  artHalfW: number;
+  artHalfH: number;
+  marginMm: number;
+} {
+  const m = clampPlateMarginMm(marginMm);
+  const aw = Math.max(1, artWidthMm);
+  const ah = Math.max(1, artHeightMm);
+  const t = Math.min(1, Math.max(0, roundness));
+
+  const rectW = aw + 2 * m;
+  const rectH = ah + 2 * m;
+
+  // Circle/oval: long side = logo bounding diagonal + 2×margin, aspect kept.
+  // Also never smaller than the even-border rect so margin stays ≥ m on both axes.
+  const diag = Math.hypot(aw, ah);
+  const span = diag + 2 * m;
+  let ovalW: number;
+  let ovalH: number;
+  if (aw >= ah) {
+    ovalW = span;
+    ovalH = span * (ah / Math.max(aw, 1e-6));
+  } else {
+    ovalH = span;
+    ovalW = span * (aw / Math.max(ah, 1e-6));
+  }
+  ovalW = Math.max(ovalW, rectW);
+  ovalH = Math.max(ovalH, rectH);
+
+  // Lerp so margin stays consistent as the roundness slider moves.
+  const widthMm = rectW + (ovalW - rectW) * t;
+  const heightMm = rectH + (ovalH - rectH) * t;
+
+  return {
+    widthMm,
+    heightMm,
+    artHalfW: aw / 2,
+    artHalfH: ah / 2,
+    marginMm: m,
+  };
+}
+
+/**
+ * Fit artwork mm size so Contour/Shape body (before ring) stays within maxBodyMm.
+ */
+export function sizeArtMmForPlate(
+  artAspectW: number,
+  artAspectH: number,
+  opts?: {
+    maxBodyMm?: number;
+    marginMm?: number;
+    roundness?: number;
+    mode?: ShapeMode;
+  },
+): { artWidthMm: number; artHeightMm: number; marginMm: number } {
+  const maxBodyMm = opts?.maxBodyMm ?? 60;
+  const m = clampPlateMarginMm(opts?.marginMm ?? DEFAULT_PLATE_MARGIN_MM);
+  const roundness = opts?.roundness ?? 0;
+  const mode = opts?.mode ?? "shape";
+  const aspect = artAspectW / Math.max(artAspectH, 1);
+
+  let artW: number;
+  let artH: number;
+  if (aspect >= 1) {
+    artW = Math.max(8, maxBodyMm - 2 * m);
+    artH = Math.max(8, artW / aspect);
+  } else {
+    artH = Math.max(8, maxBodyMm - 2 * m);
+    artW = Math.max(8, artH * aspect);
+  }
+
+  if (mode === "shape") {
+    let scale = 1;
+    for (let i = 0; i < 4; i++) {
+      const body = sizeShapeBodyFromArt(artW * scale, artH * scale, m, roundness);
+      const next = Math.min(
+        1,
+        maxBodyMm / Math.max(body.widthMm, body.heightMm, 1),
+      );
+      scale *= next;
+      if (next >= 1 - 1e-9) break;
+    }
+    // Final clamp if margin-dominated sizing still overflows slightly.
+    const body = sizeShapeBodyFromArt(artW * scale, artH * scale, m, roundness);
+    const fit = Math.min(
+      1,
+      maxBodyMm / Math.max(body.widthMm, body.heightMm, 1),
+    );
+    scale *= fit;
+    return {
+      artWidthMm: artW * scale,
+      artHeightMm: artH * scale,
+      marginMm: m,
+    };
+  }
+
+  const bodyW = artW + 2 * m;
+  const bodyH = artH + 2 * m;
+  const scale = Math.min(1, maxBodyMm / Math.max(bodyW, bodyH, 1));
+  return {
+    artWidthMm: artW * scale,
+    artHeightMm: artH * scale,
+    marginMm: m,
+  };
+}
 
 /** Fit artwork aspect into a max footprint (mm) for Shape / Contour targets. */
 export function sizePlateFromArtAspect(
@@ -239,6 +365,8 @@ export function attachIntegratedRing(
   hole: { x: number; y: number; radiusMm: number };
   widthMm: number;
   heightMm: number;
+  /** Body center in the returned (recentered) coordinate system. */
+  artCenter: Point2;
 } {
   const holeR = holeDiameterMm / 2;
   const bossR = holeR + wallMm + 0.25;
@@ -325,15 +453,18 @@ export function attachIntegratedRing(
     const ext2 = m2.concat([{ x: g0.x, y: g0.y }]);
     const recentered = recenter(ext2);
     const bb = boundsOf(ext2);
+    const ox = -(bb.minX + bb.maxX) / 2;
+    const oy = -(bb.minY + bb.maxY) / 2;
     return {
       exterior: recentered.pts,
       hole: {
-        x: hole.x - (bb.minX + bb.maxX) / 2,
-        y: hole.y - (bb.minY + bb.maxY) / 2,
+        x: hole.x + ox,
+        y: hole.y + oy,
         radiusMm: holeR,
       },
       widthMm: recentered.widthMm,
       heightMm: recentered.heightMm,
+      artCenter: { x: cx + ox, y: cy + oy },
     };
   }
 
@@ -346,6 +477,7 @@ export function attachIntegratedRing(
     hole: { x: hole.x + ox, y: hole.y + oy, radiusMm: holeR },
     widthMm: recentered.widthMm,
     heightMm: recentered.heightMm,
+    artCenter: { x: cx + ox, y: cy + oy },
   };
 }
 
@@ -392,28 +524,51 @@ export function buildShapePlate(opts: {
   );
   const holeDiameterMm = opts.holeDiameterMm ?? 5;
   const wallMm = opts.wallMm ?? 3;
-  const marginMm = opts.marginMm ?? DEFAULT_PLATE_MARGIN_MM;
+  const marginMm = clampPlateMarginMm(opts.marginMm ?? DEFAULT_PLATE_MARGIN_MM);
 
-  let widthMm = Math.max(18, opts.widthMm);
-  let heightMm = Math.max(18, opts.heightMm);
-  const radius = cornerRadiusFromRoundness(widthMm, heightMm, opts.roundness);
-  const inset = cornerInsetForArt(radius);
-
-  // Auto-grow plate so artwork + margin stay inside rounded corners
   const artHalfW = opts.artHalfW;
   const artHalfH = opts.artHalfH;
+
+  let widthMm: number;
+  let heightMm: number;
   let artCornerClipWarning = false;
+
   if (artHalfW != null && artHalfH != null) {
-    const needW = artHalfW * 2 + marginMm * 2 + inset * 2;
-    const needH = artHalfH * 2 + marginMm * 2 + inset * 2;
-    if (needW > widthMm || needH > heightMm) {
-      widthMm = Math.max(widthMm, needW);
-      heightMm = Math.max(heightMm, needH);
-    }
-    // Warn if art corners would still sit past the rounded corner arc
-    const safeHalfW = widthMm / 2 - inset - marginMm * 0.25;
-    const safeHalfH = heightMm / 2 - inset - marginMm * 0.25;
-    if (artHalfW > safeHalfW || artHalfH > safeHalfH) {
+    const sized = sizeShapeBodyFromArt(
+      artHalfW * 2,
+      artHalfH * 2,
+      marginMm,
+      opts.roundness,
+    );
+    widthMm = Math.max(18, sized.widthMm);
+    heightMm = Math.max(18, sized.heightMm);
+  } else {
+    widthMm = Math.max(18, opts.widthMm);
+    heightMm = Math.max(18, opts.heightMm);
+  }
+
+  const radius = cornerRadiusFromRoundness(widthMm, heightMm, opts.roundness);
+
+  if (artHalfW != null && artHalfH != null) {
+    // Radial / AABB check: logo corner must stay ≥ margin inside the body.
+    const cornerDist = Math.hypot(artHalfW, artHalfH);
+    const plateCornerRoom = Math.hypot(
+      Math.max(0, widthMm / 2 - marginMm),
+      Math.max(0, heightMm / 2 - marginMm),
+    );
+    // Also compare against rounded-corner inscribed box at high roundness.
+    const inset = cornerInsetForArt(radius);
+    const axialOk =
+      artHalfW + marginMm <= widthMm / 2 + 1e-3 &&
+      artHalfH + marginMm <= heightMm / 2 + 1e-3;
+    const radialOk = cornerDist <= plateCornerRoom + 1e-3;
+    const arcOk =
+      artHalfW <= widthMm / 2 - inset + 1e-3 &&
+      artHalfH <= heightMm / 2 - inset + 1e-3;
+    // Warn only if both the rect fit and the circle/oval fit fail.
+    if (!axialOk && !radialOk) {
+      artCornerClipWarning = true;
+    } else if (opts.roundness > 0.85 && !arcOk && !radialOk) {
       artCornerClipWarning = true;
     }
   }
@@ -421,8 +576,11 @@ export function buildShapePlate(opts: {
   const body = buildRoundedRectExterior(widthMm, heightMm, radius);
   const attached = attachIntegratedRing(body, loopSide, holeDiameterMm, wallMm);
 
-  const artSafeHalfW = attached.widthMm / 2 - inset - wallMm * 0.15;
-  const artSafeHalfH = attached.heightMm / 2 - inset - wallMm * 0.15;
+  // Safe art box is the logo footprint (margin stays visible as plate fill).
+  const artSafeHalfW =
+    artHalfW != null ? Math.max(1, artHalfW) : Math.max(1, widthMm / 2 - marginMm);
+  const artSafeHalfH =
+    artHalfH != null ? Math.max(1, artHalfH) : Math.max(1, heightMm / 2 - marginMm);
 
   return {
     exterior: attached.exterior,
@@ -434,8 +592,9 @@ export function buildShapePlate(opts: {
     loopSide,
     shapeMode: "shape",
     artCornerClipWarning,
-    artSafeHalfW: Math.max(1, artSafeHalfW),
-    artSafeHalfH: Math.max(1, artSafeHalfH),
+    artSafeHalfW,
+    artSafeHalfH,
+    artCenter: attached.artCenter,
   };
 }
 
@@ -488,6 +647,7 @@ export function buildEmptyStatePlate(opts: {
     artCornerClipWarning: false,
     artSafeHalfW: attached.widthMm * 0.35,
     artSafeHalfH: attached.heightMm * 0.35,
+    artCenter: attached.artCenter,
   };
 }
 

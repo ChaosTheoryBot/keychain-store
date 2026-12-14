@@ -216,7 +216,7 @@ export function ConfigureClient({
           ) : null}
 
           <label className="block text-sm font-medium text-charcoal">
-            Notes for Shock (optional)
+            Order notes (optional)
             <textarea
               value={notes}
               onChange={(e) => setNotes(e.target.value.slice(0, 500))}

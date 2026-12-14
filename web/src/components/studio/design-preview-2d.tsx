@@ -5,8 +5,10 @@ import { clampLoopWallMm } from "@/config/manufacturing-tolerance";
 import { PRINT_DEFAULTS } from "@/config/print-defaults";
 import {
   buildShapePlate,
+  clampPlateMarginMm,
   normalizeLoopSide,
   normalizeShapeMode,
+  sizeArtMmForPlate,
   type LoopSide,
   type Point2,
   type ShapeMode,
@@ -15,7 +17,6 @@ import {
   extractSilhouetteFromImageUrl,
   type SilhouettePath,
 } from "@/lib/preview/silhouette";
-import { sizePlateFromArtAspect } from "@/lib/preview/plate-geometry";
 
 type Props = {
   imageUrl?: string | null;
@@ -47,7 +48,7 @@ function drawPath(
 
 /**
  * 2D keychain preview: Contour or Shape plate with integrated loop hole.
- * Matches the baked MakerWorld export silhouette (no 3D).
+ * Logo sits inside a visible margin band; matches the baked MakerWorld PNG.
  */
 export function DesignPreview2d({
   imageUrl,
@@ -81,7 +82,13 @@ export function DesignPreview2d({
 
         const artW = img.naturalWidth || img.width;
         const artH = img.naturalHeight || img.height;
-        const sized = sizePlateFromArtAspect(artW, artH);
+        const marginMm = clampPlateMarginMm(PRINT_DEFAULTS.borderMm);
+        const artSized = sizeArtMmForPlate(artW, artH, {
+          maxBodyMm: PRINT_DEFAULTS.widthMm,
+          marginMm,
+          roundness: cornerRoundness,
+          mode: shape,
+        });
 
         let plate: {
           exterior: Point2[];
@@ -90,39 +97,44 @@ export function DesignPreview2d({
           heightMm: number;
           artSafeHalfW: number;
           artSafeHalfH: number;
+          artCenter: Point2;
         };
 
         const wallMm = clampLoopWallMm(PRINT_DEFAULTS.holeWallMm);
         if (shape === "shape") {
           const built = buildShapePlate({
-            widthMm: sized.widthMm,
-            heightMm: sized.heightMm,
+            widthMm: artSized.artWidthMm + 2 * marginMm,
+            heightMm: artSized.artHeightMm + 2 * marginMm,
             roundness: cornerRoundness,
             loopSide: loop,
             holeDiameterMm: PRINT_DEFAULTS.holeDiameterMm,
             wallMm,
-            artHalfW: sized.widthMm / 2 - PRINT_DEFAULTS.borderMm,
-            artHalfH: sized.heightMm / 2 - PRINT_DEFAULTS.borderMm,
+            artHalfW: artSized.artWidthMm / 2,
+            artHalfH: artSized.artHeightMm / 2,
+            marginMm,
           });
           plate = built;
         } else {
           const sil: SilhouettePath | null = await extractSilhouetteFromImageUrl(
             imageUrl,
-            sized.widthMm,
-            sized.heightMm,
+            artSized.artWidthMm,
+            artSized.artHeightMm,
             PRINT_DEFAULTS.holeDiameterMm,
-            Math.max(PRINT_DEFAULTS.borderMm, wallMm),
+            marginMm,
             loop,
             wallMm,
           );
           if (!sil) {
             const built = buildShapePlate({
-              widthMm: sized.widthMm,
-              heightMm: sized.heightMm,
+              widthMm: artSized.artWidthMm + 2 * marginMm,
+              heightMm: artSized.artHeightMm + 2 * marginMm,
               roundness: 0.35,
               loopSide: loop,
               holeDiameterMm: PRINT_DEFAULTS.holeDiameterMm,
               wallMm,
+              artHalfW: artSized.artWidthMm / 2,
+              artHalfH: artSized.artHeightMm / 2,
+              marginMm,
             });
             plate = built;
           } else {
@@ -131,8 +143,9 @@ export function DesignPreview2d({
               hole: sil.hole,
               widthMm: sil.widthMm,
               heightMm: sil.heightMm,
-              artSafeHalfW: sil.widthMm / 2 - PRINT_DEFAULTS.borderMm,
-              artSafeHalfH: sil.heightMm / 2 - PRINT_DEFAULTS.borderMm,
+              artSafeHalfW: artSized.artWidthMm / 2,
+              artSafeHalfH: artSized.artHeightMm / 2,
+              artCenter: sil.artCenter,
             };
           }
         }
@@ -152,19 +165,19 @@ export function DesignPreview2d({
         const cx = w / 2;
         const cy = h / 2;
 
-        // Plate body
+        // Plate body (margin band shows around the logo)
         drawPath(ctx, plate.exterior, scale, cx, cy);
         ctx.fillStyle = "#F5F5F0";
         ctx.fill();
 
-        // Artwork clipped to plate
+        // Artwork clipped to plate, sized to artSafe box (margin remains)
         ctx.save();
         drawPath(ctx, plate.exterior, scale, cx, cy);
         ctx.clip();
         const artWmm = plate.artSafeHalfW * 2;
         const artHmm = plate.artSafeHalfH * 2;
-        const ax = cx - plate.artSafeHalfW * scale;
-        const ay = cy - plate.artSafeHalfH * scale;
+        const ax = cx + plate.artCenter.x * scale - plate.artSafeHalfW * scale;
+        const ay = cy - plate.artCenter.y * scale - plate.artSafeHalfH * scale;
         ctx.drawImage(img, ax, ay, artWmm * scale, artHmm * scale);
         ctx.restore();
 
@@ -197,6 +210,16 @@ export function DesignPreview2d({
         );
         ctx.strokeStyle = "rgba(30,30,30,0.45)";
         ctx.stroke();
+
+        // Subtle margin guide (logo bounds)
+        ctx.strokeStyle = "rgba(30,30,30,0.12)";
+        ctx.lineWidth = 1;
+        ctx.strokeRect(
+          ax,
+          ay,
+          artWmm * scale,
+          artHmm * scale,
+        );
 
         setStatus("ready");
       } catch {
@@ -235,7 +258,7 @@ export function DesignPreview2d({
       <p className="border-t border-border bg-background-elevated px-3 py-2 text-center text-[11px] font-semibold uppercase tracking-wider text-soft-gray">
         {status === "drawing"
           ? "Drawing plate + loop…"
-          : "2D plate · loop · MakerWorld-ready"}
+          : "2D plate · margin · loop · MakerWorld-ready"}
       </p>
     </div>
   );

@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
 import {
   DEFAULT_STUDIO_STYLE,
   STUDIO_STYLES,
@@ -66,10 +66,14 @@ type CreateMode = "ai" | "plain_logo";
 const PROMPT_PLACEHOLDER =
   "Describe your company logo or the design you want…";
 
+const PROMPT_MIN_HEIGHT_PX = 72;
+const PROMPT_MAX_HEIGHT_PX = 240;
+
 export function StudioClient({ signedIn, userEmail }: Props) {
   const [mode, setMode] = useState<CreateMode>("ai");
   const [prompt, setPrompt] = useState("");
   const [promptFocused, setPromptFocused] = useState(false);
+  const promptRef = useRef<HTMLTextAreaElement>(null);
   const [style, setStyle] = useState<StudioStyle>(DEFAULT_STUDIO_STYLE);
   const [maxColors, setMaxColors] = useState<number>(AMS_MAX_FILAMENT_COLORS);
   const [amsCeiling, setAmsCeiling] = useState<number>(AMS_MAX_FILAMENT_COLORS);
@@ -130,6 +134,17 @@ export function StudioClient({ signedIn, userEmail }: Props) {
       /* ignore */
     }
   }, [signedIn]);
+
+  useLayoutEffect(() => {
+    const el = promptRef.current;
+    if (!el) return;
+    el.style.height = "auto";
+    const next = Math.min(
+      PROMPT_MAX_HEIGHT_PX,
+      Math.max(PROMPT_MIN_HEIGHT_PX, el.scrollHeight),
+    );
+    el.style.height = `${next}px`;
+  }, [prompt, mode]);
 
   useEffect(() => {
     void (async () => {
@@ -287,9 +302,9 @@ export function StudioClient({ signedIn, userEmail }: Props) {
           Design your 2D image
         </h1>
         <p className="mt-3 max-w-xl text-muted">
-          Create a flat, print-friendly design. Shock turns each confirmed image
-          into a keychain with MakerWorld. Choose AI design or a plain logo
-          upload (no AI).
+          Create a flat, print-friendly design. We&apos;ll turn each confirmed
+          image into a keychain with MakerWorld. Choose AI design or a plain
+          logo upload (no AI).
         </p>
 
         {!signedIn ? (
@@ -388,12 +403,17 @@ export function StudioClient({ signedIn, userEmail }: Props) {
             <label className="mt-6 block text-sm font-medium text-charcoal">
               Prompt
               <textarea
+                ref={promptRef}
                 value={prompt}
                 onChange={(e) => setPrompt(e.target.value)}
                 onFocus={() => setPromptFocused(true)}
                 onBlur={() => setPromptFocused(false)}
                 rows={3}
-                className="mt-2 w-full rounded-xl border border-border bg-background-elevated px-3 py-2.5 text-sm outline-none ring-accent focus:ring-2"
+                className="mt-2 w-full resize-none overflow-y-auto rounded-xl border border-border bg-background-elevated px-3 py-2.5 text-sm outline-none ring-accent focus:ring-2"
+                style={{
+                  minHeight: PROMPT_MIN_HEIGHT_PX,
+                  maxHeight: PROMPT_MAX_HEIGHT_PX,
+                }}
                 placeholder={promptFocused ? "" : PROMPT_PLACEHOLDER}
               />
             </label>
@@ -465,7 +485,7 @@ export function StudioClient({ signedIn, userEmail }: Props) {
               className="mt-2 w-full accent-[var(--accent)]"
             />
             <span className="mt-1 block text-xs text-soft-gray">
-              {Math.round(cornerRoundness * 100)}% — square → pill
+              {Math.round(cornerRoundness * 100)}% — square → circle / oval
             </span>
           </label>
         ) : null}

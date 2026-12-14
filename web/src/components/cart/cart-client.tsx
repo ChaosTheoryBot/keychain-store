@@ -170,7 +170,7 @@ export function CartClient({
 
     if (!stripeConfigured) {
       setError(
-        "Stripe test keys are not set yet. Checkout is disabled until Shock adds them — you can still request 100+ quotes.",
+        "Stripe test keys are not set yet. Checkout is disabled until we add them — you can still request 100+ quotes.",
       );
       return;
     }
@@ -540,8 +540,8 @@ export function CartClient({
 
           {!stripeConfigured && quoteLines.length === 0 ? (
             <p className="rounded-xl border border-amber-200 bg-amber-50 px-3 py-2 text-sm text-amber-900">
-              Stripe test keys are not set. Checkout is disabled until Shock
-              adds them — 100+ quote requests still work.
+              Stripe test keys are not set. Checkout is disabled until we add
+              them — 100+ quote requests still work.
             </p>
           ) : null}
 
