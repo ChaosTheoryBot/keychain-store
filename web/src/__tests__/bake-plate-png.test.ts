@@ -52,4 +52,40 @@ describe("bakeKeychainPlatePng", () => {
     expect(baked.cornerRoundness).toBe(0.8);
     expect(baked.holePlacement).toBe("left");
   });
+
+  it("keeps outside and loop hole fully transparent (PNG alpha)", () => {
+    const logo = solidLogo(64, 64);
+    const baked = bakeKeychainPlatePng({
+      ...logo,
+      shape: "shape",
+      cornerRoundness: 0,
+      holePlacement: "top",
+      outSizePx: 320,
+    });
+    const decoded = PNG.sync.read(baked.png);
+    // Corners of the raster are outside the plate → alpha 0
+    const cornerA = decoded.data[3] ?? 255;
+    expect(cornerA).toBe(0);
+    // Must have both opaque plate/logo pixels and clear cutout pixels
+    let opaque = 0;
+    let clear = 0;
+    for (let i = 0; i < decoded.width * decoded.height; i++) {
+      const a = decoded.data[i * 4 + 3] ?? 0;
+      if (a > 200) opaque++;
+      else clear++;
+    }
+    expect(opaque).toBeGreaterThan(500);
+    expect(clear).toBeGreaterThan(500);
+    // Sample near top-center of image — should hit transparent hole or outside
+    const midX = Math.floor(decoded.width / 2);
+    let holeClear = false;
+    for (let y = 0; y < Math.floor(decoded.height * 0.35); y++) {
+      const a = decoded.data[(y * decoded.width + midX) * 4 + 3] ?? 255;
+      if (a < 16) {
+        holeClear = true;
+        break;
+      }
+    }
+    expect(holeClear).toBe(true);
+  });
 });
