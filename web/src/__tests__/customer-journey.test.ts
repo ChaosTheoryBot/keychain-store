@@ -275,10 +275,10 @@ describe("customer journey (mocked Stripe + OpenAI)", () => {
     expect(result.ok).toBe(true);
     if (!result.ok) throw new Error(result.error);
     expect(result.alreadyProcessed).toBe(false);
-    expect(result.jobsQueued).toBe(1);
+    // 2D pivot: no geometry/3MF manufacturing jobs are enqueued.
+    expect(result.jobsQueued).toBe(0);
     expect(db.__tables.orders?.[0]?.status).toBe("paid");
-    expect(db.__tables.manufacturing_jobs ?? []).toHaveLength(1);
-    expect(db.__tables.manufacturing_jobs?.[0]?.status).toBe("queued");
+    expect(db.__tables.manufacturing_jobs ?? []).toHaveLength(0);
     expect(db.__tables.payments ?? []).toHaveLength(1);
 
     // 6. Idempotent replay must not double-queue jobs.
@@ -297,6 +297,6 @@ describe("customer journey (mocked Stripe + OpenAI)", () => {
       expect(replay.alreadyProcessed).toBe(true);
       expect(replay.jobsQueued).toBe(0);
     }
-    expect(db.__tables.manufacturing_jobs ?? []).toHaveLength(1);
+    expect(db.__tables.manufacturing_jobs ?? []).toHaveLength(0);
   });
 });

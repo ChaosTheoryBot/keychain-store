@@ -2,201 +2,107 @@
 
 import { useCallback, useEffect, useMemo, useState, useTransition } from "react";
 import Link from "next/link";
-import dynamic from "next/dynamic";
 import {
   DEFAULT_PRODUCT_ID,
-  DEFAULT_CORNER_ROUNDNESS,
-  FONT_OPTIONS,
-  HOLE_PLACEMENT_OPTIONS,
-  NFC_MOUNT_OPTIONS,
-  SHAPE_OPTIONS,
   FALLBACK_CONSTRAINTS,
 } from "@/config/product";
 import {
-  AMS_MAX_FILAMENT_COLORS,
-  PRINT_DEFAULTS,
-} from "@/config/print-defaults";
-import { brand } from "@/config/brand";
-import { formatUsd } from "@/lib/pricing/engine";
-import {
-  ColorSwatchEditor,
-  type SwatchColor,
-} from "@/components/studio/color-swatch-editor";
-
-const KeychainPreview = dynamic(
-  () =>
-    import("@/components/preview/keychain-preview").then(
-      (m) => m.KeychainPreview,
-    ),
-  {
-    ssr: false,
-    loading: () => (
-      <div className="aspect-square animate-pulse rounded-2xl bg-warm-wash" />
-    ),
-  },
-);
-
-type Filament = {
-  id: string;
-  color_name: string;
-  color_hex: string;
-};
-
-type QuoteDisplay = {
-  quote: {
-    tierName: string;
-    quantity: number;
-    unitPriceCents: number;
-    nfcSurchargeCents: number;
-    complexitySurchargeCents: number;
-    lineSubtotalCents: number;
-    discountCents: number;
-    totalCents: number;
-  };
-  display: {
-    unit: string;
-    total: string;
-    nfc: string;
-    complexity: string;
-    discount: string;
-  };
-};
+  CUSTOM_QUOTE_MIN_QTY,
+  FALLBACK_2D_TIERS,
+  NFC_SURCHARGE_CENTS,
+  formatUsd,
+} from "@/config/pricing-2d";
+import { PRINT_DEFAULTS } from "@/config/print-defaults";
+import { DesignPreview2d } from "@/components/studio/design-preview-2d";
+import { quotePrice } from "@/lib/pricing/engine";
+import type { PricingTierRow } from "@/lib/pricing/types";
 
 type Props = {
   signedIn: boolean;
   userEmail: string | null;
   designId: string | null;
-  filaments: Filament[];
+  filaments: { id: string; color_name: string; color_hex: string }[];
   stripeConfigured: boolean;
   initialReorder?: Record<string, unknown> | null;
+  designPreviewUrl?: string | null;
+};
+
+type QuoteOk = {
+  ok: true;
+  quote: {
+    tierName: string;
+    quantity: number;
+    unitPriceCents: number;
+    nfcSurchargeCents: number;
+    lineSubtotalCents: number;
+    totalCents: number;
+  };
 };
 
 type Issue = { code: string; message: string; field?: string };
+
+function toTier(): PricingTierRow[] {
+  return FALLBACK_2D_TIERS.map((t) => ({
+    id: t.id,
+    product_id: DEFAULT_PRODUCT_ID,
+    name: t.name,
+    min_qty: t.min_qty,
+    max_qty: t.max_qty,
+    unit_price_cents: t.unit_price_cents,
+    nfc_surcharge_cents: NFC_SURCHARGE_CENTS,
+    complexity_surcharge_cents: 0,
+    sort_order: t.sort_order,
+    is_active: true,
+  }));
+}
 
 export function ConfigureClient({
   signedIn,
   userEmail,
   designId,
-  filaments,
   stripeConfigured,
   initialReorder,
+  designPreviewUrl,
 }: Props) {
   const reorder = (initialReorder ?? {}) as {
-    text?: string;
-    font?: string;
-    palette?: {
-      hex: string;
-      filamentId?: string | null;
-      filamentName?: string | null;
-    }[];
-    size?: { widthMm: number; heightMm: number; thicknessMm: number };
-    shape?: string;
-    holePlacement?: string;
-    cornerRoundness?: number;
     quantity?: number;
-    nfc?: { enabled?: boolean; targetUrl?: string | null; mountType?: string };
+    nfc?: { enabled?: boolean; targetUrl?: string | null };
     notes?: string;
+    shipping?: {
+      name?: string;
+      line1?: string;
+      line2?: string;
+      city?: string;
+      state?: string;
+      postal?: string;
+      country?: string;
+    };
   };
 
-  const initialShape =
-    reorder.shape === "shape" ||
-    reorder.shape === "rounded_rect" ||
-    reorder.shape === "circle" ||
-    reorder.shape === "tag"
-      ? "shape"
-      : "contour";
-
-  const [text, setText] = useState(reorder.text ?? "");
-  const [font, setFont] = useState(reorder.font ?? "Outfit");
-  const [shape, setShape] = useState<"contour" | "shape">(initialShape);
-  const [cornerRoundness, setCornerRoundness] = useState(
-    typeof reorder.cornerRoundness === "number"
-      ? Math.min(1, Math.max(0, reorder.cornerRoundness))
-      : reorder.shape === "circle"
-        ? 1
-        : DEFAULT_CORNER_ROUNDNESS,
+  const [step, setStep] = useState<1 | 2 | 3>(1);
+  const [quantity, setQuantity] = useState(
+    Math.min(99, Math.max(1, reorder.quantity ?? 1)),
   );
-  const normalizeHole = (raw: string | undefined): string => {
-    const key = (raw ?? "top").toLowerCase().replace(/[\s-]/g, "_");
-    if (key === "left" || key === "left_center") return "left";
-    if (key === "right" || key === "right_center") return "right";
-    if (key === "bottom" || key === "bottom_center") return "bottom";
-    return "top";
-  };
-  const [holePlacement, setHolePlacement] = useState(
-    normalizeHole(reorder.holePlacement),
-  );
-  const [widthMm, setWidthMm] = useState(
-    reorder.size?.widthMm ?? PRINT_DEFAULTS.widthMm,
-  );
-  const [heightMm, setHeightMm] = useState(
-    reorder.size?.heightMm ?? PRINT_DEFAULTS.heightMm,
-  );
-  const thicknessMm = PRINT_DEFAULTS.thicknessMm;
-  const [quantity, setQuantity] = useState(reorder.quantity ?? 1);
   const [nfcEnabled, setNfcEnabled] = useState(reorder.nfc?.enabled ?? false);
   const [nfcUrl, setNfcUrl] = useState(reorder.nfc?.targetUrl ?? "");
-  const [nfcMount, setNfcMount] = useState(reorder.nfc?.mountType ?? "surface");
   const [notes, setNotes] = useState(reorder.notes ?? "");
-  const [discountCode, setDiscountCode] = useState("");
-  const [swatches, setSwatches] = useState<SwatchColor[]>(() => {
-    if (reorder.palette?.length) {
-      return reorder.palette.slice(0, AMS_MAX_FILAMENT_COLORS).map((p) => ({
-        hex: p.hex,
-        filamentId: p.filamentId,
-        filamentName: p.filamentName,
-      }));
-    }
-    // Prefer a light base so empty-state / shape previews read clearly
-    const white = filaments.find(
-      (f) =>
-        f.color_hex.toUpperCase() === "#F5F5F0" ||
-        f.color_name.toLowerCase() === "white",
-    );
-    if (white) {
-      const second = filaments.find((f) => f.id !== white.id);
-      return [
-        {
-          hex: white.color_hex,
-          filamentId: white.id,
-          filamentName: white.color_name,
-        },
-        ...(second
-          ? [
-              {
-                hex: second.color_hex,
-                filamentId: second.id,
-                filamentName: second.color_name,
-              },
-            ]
-          : []),
-      ];
-    }
-    return filaments.slice(0, 2).map((f) => ({
-      hex: f.color_hex,
-      filamentId: f.id,
-      filamentName: f.color_name,
-    }));
-  });
   const [email, setEmail] = useState(userEmail ?? "");
-  const [quote, setQuote] = useState<QuoteDisplay | null>(null);
-  const [issues, setIssues] = useState<Issue[]>([]);
+  const [shipName, setShipName] = useState(reorder.shipping?.name ?? "");
+  const [line1, setLine1] = useState(reorder.shipping?.line1 ?? "");
+  const [line2, setLine2] = useState(reorder.shipping?.line2 ?? "");
+  const [city, setCity] = useState(reorder.shipping?.city ?? "");
+  const [state, setState] = useState(reorder.shipping?.state ?? "");
+  const [postal, setPostal] = useState(reorder.shipping?.postal ?? "");
+  const [country, setCountry] = useState(reorder.shipping?.country ?? "US");
   const [error, setError] = useState<string | null>(null);
+  const [issues, setIssues] = useState<Issue[]>([]);
   const [pending, startTransition] = useTransition();
-  const [checkoutBusy, setCheckoutBusy] = useState(false);
-  const [artworkUrl, setArtworkUrl] = useState<string | null>(null);
-
-  const allowedHoles =
-    FALLBACK_CONSTRAINTS.allowed_hole_placements[shape] ??
-    (["top", "left", "right", "bottom"] as const);
-  const effectiveHolePlacement = (
-    allowedHoles as readonly string[]
-  ).includes(holePlacement)
-    ? holePlacement
-    : "top";
+  const [previewUrl, setPreviewUrl] = useState<string | null>(
+    designPreviewUrl ?? null,
+  );
 
   useEffect(() => {
-    if (!designId || !signedIn) return;
+    if (!designId || previewUrl) return;
     void (async () => {
       try {
         const res = await fetch("/api/studio/designs");
@@ -205,543 +111,511 @@ export function ConfigureClient({
         const match = (data.designs ?? []).find(
           (d: { id: string }) => d.id === designId,
         );
-        if (match?.previewUrl) setArtworkUrl(match.previewUrl as string);
-        const conv = match?.configuration?.conversion as
-          | { palette?: SwatchColor[]; text?: string }
-          | undefined;
-        if (conv?.palette?.length) {
-          setSwatches(conv.palette.slice(0, AMS_MAX_FILAMENT_COLORS));
-        }
-        if (typeof conv?.text === "string" && conv.text && !reorder.text) {
-          setText(conv.text);
-        }
+        if (match?.previewUrl) setPreviewUrl(match.previewUrl as string);
       } catch {
-        /* preview optional */
+        /* ignore */
       }
     })();
-  }, [designId, signedIn, reorder.text]);
+  }, [designId, previewUrl]);
 
-  const palette = useMemo(() => {
-    const selected = swatches.slice(0, AMS_MAX_FILAMENT_COLORS);
-    if (selected.length === 0) {
-      return [{ hex: "#F5F5F0", filamentId: "fil-white", filamentName: "White" }];
-    }
-    return selected.map((s) => ({
-      hex: s.hex,
-      filamentId: s.filamentId ?? null,
-      filamentName: s.filamentName ?? null,
-    }));
-  }, [swatches]);
-
-  const configuration = useMemo(
-    () => ({
+  const liveQuote = useMemo(() => {
+    return quotePrice(toTier(), {
       productId: DEFAULT_PRODUCT_ID,
-      designId,
-      text,
-      font,
-      palette,
-      size: { widthMm, heightMm, thicknessMm },
-      shape,
-      holePlacement: effectiveHolePlacement,
-      cornerRoundness,
-      holeDiameterMm: PRINT_DEFAULTS.holeDiameterMm,
-      borderMm: PRINT_DEFAULTS.borderMm,
-      artworkHeightMm: PRINT_DEFAULTS.artworkHeightMm,
-      maxColors: AMS_MAX_FILAMENT_COLORS,
-      quantity,
-      nfc: {
-        enabled: nfcEnabled,
-        targetUrl: nfcEnabled ? nfcUrl : null,
-        mountType: nfcEnabled ? nfcMount : "none",
-      },
-      notes,
-      discountCode: discountCode || null,
-    }),
-    [
-      designId,
-      text,
-      font,
-      palette,
-      widthMm,
-      heightMm,
-      thicknessMm,
-      shape,
-      cornerRoundness,
-      effectiveHolePlacement,
       quantity,
       nfcEnabled,
-      nfcUrl,
-      nfcMount,
-      notes,
-      discountCode,
-    ],
-  );
-
-  const refreshQuote = useCallback(() => {
-    startTransition(async () => {
-      setError(null);
-      try {
-        const res = await fetch("/api/pricing/quote", {
-          method: "POST",
-          headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({
-            productId: DEFAULT_PRODUCT_ID,
-            quantity,
-            nfcEnabled,
-            discountCode: discountCode || null,
-            configuration,
-          }),
-        });
-        const data = await res.json();
-        if (!res.ok) {
-          setQuote(null);
-          setIssues(data.issues ?? []);
-          setError(data.error ?? "Could not price this configuration");
-          return;
-        }
-        setIssues([]);
-        setQuote(data as QuoteDisplay);
-      } catch {
-        setError("Network error while pricing.");
-      }
+      complexity: false,
     });
-  }, [quantity, nfcEnabled, discountCode, configuration]);
+  }, [quantity, nfcEnabled]);
 
-  useEffect(() => {
-    const t = setTimeout(() => refreshQuote(), 200);
-    return () => clearTimeout(t);
-  }, [refreshQuote]);
+  const needsCustomQuote = quantity >= CUSTOM_QUOTE_MIN_QTY;
 
-  async function onCheckout() {
-    setError(null);
-    setCheckoutBusy(true);
-    try {
-      if (!stripeConfigured) {
-        setError(
-          "Stripe is not configured yet. Set test-mode STRIPE_SECRET_KEY and NEXT_PUBLIC_STRIPE_PUBLISHABLE_KEY.",
-        );
-        return;
-      }
-
-      // Guests mint a short-lived signed token; signed-in sessions skip it.
-      let guestToken: string | null = null;
-      const tokenRes = await fetch("/api/checkout/guest-token", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ email }),
-      });
-      const tokenData = await tokenRes.json().catch(() => ({}));
-      if (!tokenRes.ok) {
-        setError(
-          (tokenData as { error?: string }).error ??
-            "Could not start guest checkout.",
-        );
-        return;
-      }
-      if (
-        (tokenData as { mode?: string }).mode === "guest" &&
-        typeof (tokenData as { guestToken?: string }).guestToken === "string"
-      ) {
-        guestToken = (tokenData as { guestToken: string }).guestToken;
-      }
-
-      const res = await fetch("/api/checkout/session", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ email, configuration, guestToken }),
-      });
-      const data = await res.json();
-      if (!res.ok) {
-        setIssues(data.issues ?? []);
-        setError(data.error ?? "Checkout failed");
-        return;
-      }
-      window.location.href = data.checkoutUrl as string;
-    } catch {
-      setError("Network error starting checkout.");
-    } finally {
-      setCheckoutBusy(false);
+  const validateNfc = useCallback((): Issue | null => {
+    if (!nfcEnabled) return null;
+    const raw = nfcUrl.trim();
+    if (!raw) {
+      return {
+        code: "nfc_url_required",
+        message: "NFC requires a destination URL.",
+        field: "nfcUrl",
+      };
     }
+    try {
+      const u = new URL(raw);
+      if (u.protocol !== "https:" && u.protocol !== "http:") {
+        return {
+          code: "nfc_url_protocol",
+          message: "NFC URL must start with https://",
+          field: "nfcUrl",
+        };
+      }
+    } catch {
+      return {
+        code: "nfc_url_invalid",
+        message: "Enter a valid URL (https://…).",
+        field: "nfcUrl",
+      };
+    }
+    return null;
+  }, [nfcEnabled, nfcUrl]);
+
+  function goPay() {
+    setError(null);
+    setIssues([]);
+    const nfcIssue = validateNfc();
+    if (nfcIssue) {
+      setIssues([nfcIssue]);
+      setError(nfcIssue.message);
+      setStep(1);
+      return;
+    }
+    if (!email.trim() || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email.trim())) {
+      setError("Enter a valid email for the order.");
+      setStep(2);
+      return;
+    }
+    if (!shipName.trim() || !line1.trim() || !city.trim() || !postal.trim()) {
+      setError("Complete the shipping address.");
+      setStep(2);
+      return;
+    }
+
+    if (needsCustomQuote) {
+      startTransition(() => {
+        void (async () => {
+          try {
+            const res = await fetch("/api/orders/quote-request", {
+              method: "POST",
+              headers: { "Content-Type": "application/json" },
+              body: JSON.stringify({
+                designId,
+                email: email.trim().toLowerCase(),
+                quantity,
+                nfcEnabled,
+                nfcUrl: nfcEnabled ? nfcUrl.trim() : null,
+                notes,
+                shipping: {
+                  name: shipName.trim(),
+                  line1: line1.trim(),
+                  line2: line2.trim() || null,
+                  city: city.trim(),
+                  state: state.trim(),
+                  postal: postal.trim(),
+                  country,
+                },
+              }),
+            });
+            const data = await res.json();
+            if (!res.ok) {
+              setError(data.error ?? "Quote request failed");
+              return;
+            }
+            window.location.href = `/orders/${data.orderId}?token=${encodeURIComponent(data.publicToken)}&quote=1`;
+          } catch {
+            setError("Network error submitting quote request.");
+          }
+        })();
+      });
+      return;
+    }
+
+    if (!stripeConfigured) {
+      setError(
+        "Stripe test keys are not set yet. Checkout is disabled until Shock adds them — the rest of the flow is ready to test.",
+      );
+      return;
+    }
+
+    startTransition(() => {
+      void (async () => {
+        try {
+          const configuration = {
+            productId: DEFAULT_PRODUCT_ID,
+            designId: designId ?? undefined,
+            quantity,
+            shape: "contour",
+            holePlacement: "top",
+            cornerRoundness: 0.35,
+            size: {
+              widthMm: PRINT_DEFAULTS.widthMm,
+              heightMm: PRINT_DEFAULTS.heightMm,
+              thicknessMm: PRINT_DEFAULTS.thicknessMm,
+            },
+            nfc: {
+              enabled: nfcEnabled,
+              targetUrl: nfcEnabled ? nfcUrl.trim() : null,
+              mountType: "surface",
+            },
+            notes: notes.trim() || undefined,
+            shippingAddress: {
+              name: shipName.trim(),
+              line1: line1.trim(),
+              line2: line2.trim() || null,
+              city: city.trim(),
+              state: state.trim(),
+              postal: postal.trim(),
+              country,
+            },
+            pivot: "2d_makerworld",
+          };
+
+          let guestToken: string | undefined;
+          if (!signedIn) {
+            const gt = await fetch("/api/checkout/guest-token", {
+              method: "POST",
+              headers: { "Content-Type": "application/json" },
+              body: JSON.stringify({ email: email.trim().toLowerCase() }),
+            });
+            const gtData = await gt.json();
+            if (!gt.ok) {
+              setError(gtData.error ?? "Could not start guest checkout");
+              return;
+            }
+            guestToken = gtData.token;
+          }
+
+          const res = await fetch("/api/checkout/session", {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({
+              email: email.trim().toLowerCase(),
+              guestToken,
+              configuration,
+            }),
+          });
+          const data = await res.json();
+          if (!res.ok) {
+            setError(data.error ?? "Checkout failed");
+            if (data.issues) setIssues(data.issues as Issue[]);
+            return;
+          }
+          window.location.href = data.checkoutUrl as string;
+        } catch {
+          setError("Network error starting checkout.");
+        }
+      })();
+    });
   }
 
-  const syncSize = (side: number) => {
-    const clamped = Math.min(
-      FALLBACK_CONSTRAINTS.max_width_mm,
-      Math.max(FALLBACK_CONSTRAINTS.min_width_mm, side),
-    );
-    setWidthMm(clamped);
-    setHeightMm(clamped);
-  };
+  const quote = liveQuote.ok ? (liveQuote as QuoteOk).quote : null;
 
   return (
-    <div className="mx-auto grid max-w-6xl gap-10 px-4 py-10 sm:px-6 lg:grid-cols-[1.05fr_0.95fr] lg:py-14">
-      <section className="animate-fade-up">
+    <div className="mx-auto grid max-w-6xl gap-8 px-4 py-8 sm:px-6 lg:grid-cols-[1fr_0.9fr] lg:py-12">
+      <section>
         <p className="font-display text-sm font-semibold uppercase tracking-[0.16em] text-accent">
-          Adjust
+          Order
         </p>
-        <h1 className="mt-2 font-display text-3xl font-semibold tracking-tight text-charcoal sm:text-4xl">
-          Simple keychain tweaks
+        <h1 className="mt-2 font-display text-3xl font-semibold tracking-tight text-charcoal">
+          Quantity, NFC & shipping
         </h1>
-        <p className="mt-3 max-w-xl text-muted">
-          Your approved image was converted automatically. Change colors, name,
-          ring position, and size — everything else uses safe P1S defaults (max{" "}
-          {AMS_MAX_FILAMENT_COLORS} AMS colors total).
+        <p className="mt-2 max-w-xl text-sm text-muted">
+          Flat 2D designs only — Shock manufactures each confirmed image in
+          MakerWorld. Phone-friendly steps below.
         </p>
 
-        {!designId ? (
-          <p className="mt-4 rounded-2xl border border-border bg-warm-wash px-4 py-3 text-sm text-charcoal">
-            Tip: approve artwork in the{" "}
-            <Link href="/studio" className="font-semibold text-accent">
-              Design Studio
-            </Link>{" "}
-            first so we can run automatic conversion.
-          </p>
-        ) : (
-          <p className="mt-4 text-sm text-muted">
-            Linked design: <span className="font-mono text-xs">{designId}</span>
-          </p>
-        )}
-
-        <div className="mt-8">
-          <ColorSwatchEditor
-            colors={swatches}
-            filaments={filaments}
-            onChange={setSwatches}
-            maxColors={AMS_MAX_FILAMENT_COLORS}
-          />
+        <div className="mt-6 flex gap-2 text-xs font-semibold">
+          {[1, 2, 3].map((n) => (
+            <button
+              key={n}
+              type="button"
+              onClick={() => setStep(n as 1 | 2 | 3)}
+              className={`min-h-10 flex-1 rounded-full px-2 py-2 ${
+                step === n
+                  ? "bg-accent text-white"
+                  : "border border-border text-charcoal"
+              }`}
+            >
+              {n === 1 ? "Options" : n === 2 ? "Ship" : "Pay"}
+            </button>
+          ))}
         </div>
 
-        <label className="mt-8 block text-sm font-medium text-charcoal">
-          Name / text
-          <input
-            value={text}
-            onChange={(e) => setText(e.target.value)}
-            maxLength={FALLBACK_CONSTRAINTS.max_text_length}
-            className="mt-2 w-full rounded-xl border border-border bg-background-elevated px-3 py-2.5 text-sm outline-none ring-accent focus:ring-2"
-            placeholder="Optional short name"
-          />
-          <span className="mt-1 block text-xs text-soft-gray">
-            Text reuses a palette color — it does not add a 5th AMS slot.
-          </span>
-        </label>
+        {step === 1 ? (
+          <div className="mt-6 space-y-6">
+            <label className="block text-sm font-medium text-charcoal">
+              Quantity
+              <input
+                type="number"
+                min={1}
+                max={FALLBACK_CONSTRAINTS.max_quantity}
+                value={quantity}
+                onChange={(e) =>
+                  setQuantity(Math.max(1, Number(e.target.value) || 1))
+                }
+                className="mt-2 w-full max-w-[10rem] rounded-xl border border-border bg-background-elevated px-3 py-3 text-base"
+              />
+              <span className="mt-1 block text-xs text-soft-gray">
+                1–4 $14.99 · 5–9 $12.99 · 10–24 $9.99 · 25–49 $7.99 · 50–99 $6.49
+                · 100+ custom quote
+              </span>
+            </label>
 
-        <fieldset className="mt-6">
-          <legend className="text-sm font-medium text-charcoal">Font</legend>
-          <div className="mt-2 flex flex-wrap gap-2">
-            {FONT_OPTIONS.map((f) => (
-              <button
-                key={f.id}
-                type="button"
-                onClick={() => setFont(f.id)}
-                className={`rounded-full px-3 py-1.5 text-xs font-semibold transition ${
-                  font === f.id
-                    ? "bg-accent text-white"
-                    : "border border-border bg-background-elevated text-charcoal"
-                }`}
-              >
-                {f.label}
-              </button>
-            ))}
-          </div>
-        </fieldset>
+            <label className="flex items-start gap-3 text-sm font-medium text-charcoal">
+              <input
+                type="checkbox"
+                checked={nfcEnabled}
+                onChange={(e) => setNfcEnabled(e.target.checked)}
+                className="mt-1 h-5 w-5 accent-[var(--accent)]"
+              />
+              <span>
+                Add NFC tag (+{formatUsd(NFC_SURCHARGE_CENTS)} each)
+                <span className="mt-1 block text-xs font-normal text-soft-gray">
+                  Same $3 upcharge at every quantity.
+                </span>
+              </span>
+            </label>
 
-        <label className="mt-6 block text-sm font-medium text-charcoal">
-          Size ({widthMm} mm)
-          <input
-            type="range"
-            min={FALLBACK_CONSTRAINTS.min_width_mm}
-            max={FALLBACK_CONSTRAINTS.max_width_mm}
-            value={widthMm}
-            onChange={(e) => syncSize(Number(e.target.value))}
-            className="mt-2 w-full accent-[var(--accent)]"
-          />
-          <span className="text-xs text-soft-gray">
-            Thickness {thicknessMm} mm · border {PRINT_DEFAULTS.borderMm} mm ·
-            hole {PRINT_DEFAULTS.holeDiameterMm} mm with ≥
-            {PRINT_DEFAULTS.holeWallMm} mm wall · max 60×60 mm · from $
-            {(PRINT_DEFAULTS.basePriceCents / 100).toFixed(2)} (no multicolor
-            surcharge)
-          </span>
-        </label>
-
-        <fieldset className="mt-6">
-          <legend className="text-sm font-medium text-charcoal">Shape</legend>
-          <p className="mt-1 text-xs text-soft-gray">
-            Contour die-cuts around your artwork. Shape uses a rounded plate
-            sized from the logo with a live corner slider.
-          </p>
-          <div className="mt-2 flex flex-wrap gap-2">
-            {SHAPE_OPTIONS.map((s) => (
-              <button
-                key={s.id}
-                type="button"
-                onClick={() => setShape(s.id)}
-                className={`rounded-full px-3 py-1.5 text-xs font-semibold transition ${
-                  shape === s.id
-                    ? "bg-accent text-white"
-                    : "border border-border bg-background-elevated text-charcoal"
-                }`}
-              >
-                {s.label}
-              </button>
-            ))}
-          </div>
-        </fieldset>
-
-        {shape === "shape" ? (
-          <label className="mt-6 block text-sm font-medium text-charcoal">
-            Corner roundness ({Math.round(cornerRoundness * 100)}%)
-            <input
-              type="range"
-              min={0}
-              max={100}
-              value={Math.round(cornerRoundness * 100)}
-              onChange={(e) => setCornerRoundness(Number(e.target.value) / 100)}
-              className="mt-2 w-full accent-[var(--accent)]"
-            />
-            <span className="text-xs text-soft-gray">
-              0 = square · 100 = pill (or circle when the plate is square).
-              Preview updates live without regenerating artwork.
-            </span>
-          </label>
-        ) : null}
-
-        <fieldset className="mt-6">
-          <legend className="text-sm font-medium text-charcoal">
-            Loop side
-          </legend>
-          <div className="mt-2 flex flex-wrap gap-2">
-            {HOLE_PLACEMENT_OPTIONS.filter((h) =>
-              (allowedHoles as readonly string[]).includes(h.id),
-            ).map((h) => (
-              <button
-                key={h.id}
-                type="button"
-                onClick={() => setHolePlacement(h.id)}
-                className={`rounded-full px-3 py-1.5 text-xs font-semibold transition ${
-                  effectiveHolePlacement === h.id
-                    ? "bg-accent text-white"
-                    : "border border-border bg-background-elevated text-charcoal"
-                }`}
-              >
-                {h.label}
-              </button>
-            ))}
-          </div>
-        </fieldset>
-
-        <label className="mt-6 block text-sm font-medium text-charcoal">
-          Quantity
-          <input
-            type="number"
-            min={1}
-            max={FALLBACK_CONSTRAINTS.max_quantity}
-            value={quantity}
-            onChange={(e) => setQuantity(Number(e.target.value))}
-            className="mt-2 w-full max-w-[10rem] rounded-xl border border-border bg-background-elevated px-3 py-2 text-sm"
-          />
-        </label>
-
-        <div className="mt-6 rounded-2xl border border-border bg-background-elevated p-4">
-          <label className="flex items-center gap-3 text-sm font-medium text-charcoal">
-            <input
-              type="checkbox"
-              checked={nfcEnabled}
-              onChange={(e) => setNfcEnabled(e.target.checked)}
-              className="size-4 accent-[var(--accent)]"
-            />
-            NFC upgrade (URL programmed after print — physical testing pending)
-          </label>
-          {nfcEnabled ? (
-            <div className="mt-4 space-y-3">
-              <label className="block text-sm text-charcoal">
-                Target URL (HTTPS)
+            {nfcEnabled ? (
+              <label className="block text-sm font-medium text-charcoal">
+                NFC destination URL
                 <input
+                  type="url"
+                  inputMode="url"
+                  placeholder="https://yoursite.com/…"
                   value={nfcUrl}
                   onChange={(e) => setNfcUrl(e.target.value)}
-                  placeholder="https://example.com/your-link"
-                  className="mt-2 w-full rounded-xl border border-border px-3 py-2 text-sm"
+                  className="mt-2 w-full rounded-xl border border-border bg-background-elevated px-3 py-3 text-base"
                 />
               </label>
-              <fieldset>
-                <legend className="text-sm text-charcoal">Mount</legend>
-                <div className="mt-2 flex flex-wrap gap-2">
-                  {NFC_MOUNT_OPTIONS.map((m) => (
-                    <button
-                      key={m.id}
-                      type="button"
-                      onClick={() => setNfcMount(m.id)}
-                      className={`rounded-full px-3 py-1.5 text-xs font-semibold ${
-                        nfcMount === m.id
-                          ? "bg-accent text-white"
-                          : "border border-border text-charcoal"
-                      }`}
-                    >
-                      {m.label}
-                    </button>
-                  ))}
-                </div>
-              </fieldset>
+            ) : null}
+
+            <label className="block text-sm font-medium text-charcoal">
+              Notes for Shock (optional)
+              <textarea
+                value={notes}
+                onChange={(e) => setNotes(e.target.value.slice(0, 500))}
+                rows={3}
+                className="mt-2 w-full rounded-xl border border-border bg-background-elevated px-3 py-2 text-sm"
+              />
+            </label>
+
+            <button
+              type="button"
+              onClick={() => setStep(2)}
+              className="min-h-12 w-full rounded-full bg-accent px-5 py-3 text-sm font-semibold text-white sm:w-auto"
+            >
+              Continue to shipping
+            </button>
+          </div>
+        ) : null}
+
+        {step === 2 ? (
+          <div className="mt-6 space-y-4">
+            <label className="block text-sm font-medium text-charcoal">
+              Email
+              <input
+                type="email"
+                autoComplete="email"
+                value={email}
+                onChange={(e) => setEmail(e.target.value)}
+                className="mt-2 w-full rounded-xl border border-border bg-background-elevated px-3 py-3 text-base"
+              />
+            </label>
+            <label className="block text-sm font-medium text-charcoal">
+              Full name
+              <input
+                value={shipName}
+                onChange={(e) => setShipName(e.target.value)}
+                autoComplete="name"
+                className="mt-2 w-full rounded-xl border border-border bg-background-elevated px-3 py-3 text-base"
+              />
+            </label>
+            <label className="block text-sm font-medium text-charcoal">
+              Address line 1
+              <input
+                value={line1}
+                onChange={(e) => setLine1(e.target.value)}
+                autoComplete="address-line1"
+                className="mt-2 w-full rounded-xl border border-border bg-background-elevated px-3 py-3 text-base"
+              />
+            </label>
+            <label className="block text-sm font-medium text-charcoal">
+              Address line 2
+              <input
+                value={line2}
+                onChange={(e) => setLine2(e.target.value)}
+                autoComplete="address-line2"
+                className="mt-2 w-full rounded-xl border border-border bg-background-elevated px-3 py-3 text-base"
+              />
+            </label>
+            <div className="grid gap-4 sm:grid-cols-2">
+              <label className="block text-sm font-medium text-charcoal">
+                City
+                <input
+                  value={city}
+                  onChange={(e) => setCity(e.target.value)}
+                  autoComplete="address-level2"
+                  className="mt-2 w-full rounded-xl border border-border bg-background-elevated px-3 py-3 text-base"
+                />
+              </label>
+              <label className="block text-sm font-medium text-charcoal">
+                State
+                <input
+                  value={state}
+                  onChange={(e) => setState(e.target.value)}
+                  autoComplete="address-level1"
+                  className="mt-2 w-full rounded-xl border border-border bg-background-elevated px-3 py-3 text-base"
+                />
+              </label>
             </div>
-          ) : null}
-        </div>
+            <div className="grid gap-4 sm:grid-cols-2">
+              <label className="block text-sm font-medium text-charcoal">
+                Postal code
+                <input
+                  value={postal}
+                  onChange={(e) => setPostal(e.target.value)}
+                  autoComplete="postal-code"
+                  className="mt-2 w-full rounded-xl border border-border bg-background-elevated px-3 py-3 text-base"
+                />
+              </label>
+              <label className="block text-sm font-medium text-charcoal">
+                Country
+                <select
+                  value={country}
+                  onChange={(e) => setCountry(e.target.value)}
+                  className="mt-2 w-full rounded-xl border border-border bg-background-elevated px-3 py-3 text-base"
+                >
+                  <option value="US">United States</option>
+                  <option value="CA">Canada</option>
+                </select>
+              </label>
+            </div>
+            <div className="flex flex-wrap gap-3">
+              <button
+                type="button"
+                onClick={() => setStep(1)}
+                className="min-h-12 rounded-full border border-border px-5 py-3 text-sm font-semibold"
+              >
+                Back
+              </button>
+              <button
+                type="button"
+                onClick={() => setStep(3)}
+                className="min-h-12 rounded-full bg-accent px-5 py-3 text-sm font-semibold text-white"
+              >
+                Review & pay
+              </button>
+            </div>
+          </div>
+        ) : null}
 
-        <label className="mt-6 block text-sm font-medium text-charcoal">
-          Order notes
-          <textarea
-            value={notes}
-            onChange={(e) => setNotes(e.target.value)}
-            maxLength={FALLBACK_CONSTRAINTS.max_notes_length}
-            rows={3}
-            className="mt-2 w-full rounded-xl border border-border bg-background-elevated px-3 py-2.5 text-sm"
-            placeholder="Anything we should know for manufacturing?"
-          />
-        </label>
+        {step === 3 ? (
+          <div className="mt-6 space-y-4">
+            <div className="rounded-2xl border border-border bg-background-elevated p-4 text-sm">
+              <p className="font-semibold text-charcoal">Order summary</p>
+              <ul className="mt-2 space-y-1 text-muted">
+                <li>Qty {quantity}</li>
+                <li>
+                  NFC{" "}
+                  {nfcEnabled
+                    ? `yes → ${nfcUrl.trim() || "(missing URL)"}`
+                    : "no"}
+                </li>
+                <li>
+                  Ship to {shipName}, {line1}
+                  {line2 ? `, ${line2}` : ""}, {city} {state} {postal}, {country}
+                </li>
+                <li>{email}</li>
+              </ul>
+            </div>
+            {!stripeConfigured && !needsCustomQuote ? (
+              <p className="rounded-xl border border-amber-200 bg-amber-50 px-3 py-2 text-sm text-amber-900">
+                Stripe test keys are not set on this environment. Checkout is
+                disabled until Shock adds them — you can still walk the flow and
+                submit 100+ quote requests.
+              </p>
+            ) : null}
+            <div className="flex flex-wrap gap-3">
+              <button
+                type="button"
+                onClick={() => setStep(2)}
+                className="min-h-12 rounded-full border border-border px-5 py-3 text-sm font-semibold"
+              >
+                Back
+              </button>
+              <button
+                type="button"
+                disabled={pending}
+                onClick={goPay}
+                className="min-h-12 rounded-full bg-accent px-5 py-3 text-sm font-semibold text-white disabled:opacity-50"
+              >
+                {pending
+                  ? "Working…"
+                  : needsCustomQuote
+                    ? "Request custom quote"
+                    : "Continue to Stripe Checkout"}
+              </button>
+            </div>
+          </div>
+        ) : null}
 
-        <label className="mt-6 block text-sm font-medium text-charcoal">
-          Discount code (optional)
-          <input
-            value={discountCode}
-            onChange={(e) => setDiscountCode(e.target.value)}
-            className="mt-2 w-full max-w-xs rounded-xl border border-border bg-background-elevated px-3 py-2 text-sm"
-            placeholder="Admin-configured code"
-          />
-        </label>
+        {error ? (
+          <p className="mt-4 text-sm text-red-700" role="alert">
+            {error}
+          </p>
+        ) : null}
+        {issues.length ? (
+          <ul className="mt-2 space-y-1 text-xs text-red-700">
+            {issues.map((i) => (
+              <li key={i.code + i.message}>{i.message}</li>
+            ))}
+          </ul>
+        ) : null}
+
+        <p className="mt-8 text-xs text-muted">
+          <Link href="/studio" className="font-semibold text-accent">
+            ← Back to Studio
+          </Link>
+          {" · "}
+          <Link href="/designs" className="font-semibold text-accent">
+            My Designs
+          </Link>
+        </p>
       </section>
 
-      <aside className="animate-fade-up-delay space-y-6 lg:sticky lg:top-24 lg:self-start">
-        <KeychainPreview
-          controlled
-          colors={palette.map((p) => ({ hex: p.hex }))}
-          widthMm={widthMm}
-          heightMm={heightMm}
-          thicknessMm={thicknessMm}
-          holeDiameterMm={PRINT_DEFAULTS.holeDiameterMm}
-          borderMm={PRINT_DEFAULTS.borderMm}
-          holePlacement={effectiveHolePlacement}
-          shape={shape}
-          cornerRoundness={cornerRoundness}
-          artworkUrl={artworkUrl}
-          nameText={text || undefined}
-        />
-
-        <div className="rounded-3xl border border-border bg-background-elevated p-6 shadow-[0_20px_50px_-40px_rgba(28,25,23,0.45)]">
-          <h2 className="font-display text-xl font-semibold text-charcoal">
-            Price
-          </h2>
-          <p className="mt-1 text-xs text-soft-gray">
-            Live quote from DB tiers · shipping separate · {brand.name}
+      <aside className="space-y-4 lg:sticky lg:top-24 lg:self-start">
+        <DesignPreview2d imageUrl={previewUrl} title="Order design" />
+        <div className="rounded-2xl border border-border bg-background-elevated p-4">
+          <p className="text-xs font-semibold uppercase tracking-wider text-soft-gray">
+            Live price
           </p>
-
-          {pending && !quote ? (
-            <p className="mt-6 text-sm text-muted">Calculating…</p>
+          {needsCustomQuote ? (
+            <p className="mt-2 text-sm text-charcoal">
+              100+ units — request a custom quote (no checkout).
+              {nfcEnabled
+                ? ` NFC would still be ${formatUsd(NFC_SURCHARGE_CENTS)} each if quoted.`
+                : ""}
+            </p>
           ) : quote ? (
-            <dl className="mt-6 space-y-2 text-sm">
-              <div className="flex justify-between gap-4">
-                <dt className="text-muted">Tier</dt>
-                <dd className="font-medium text-charcoal">
-                  {quote.quote.tierName}
-                </dd>
+            <dl className="mt-3 space-y-1 text-sm text-charcoal">
+              <div className="flex justify-between gap-3">
+                <dt>
+                  {quote.quantity} × {formatUsd(quote.unitPriceCents)} ({quote.tierName})
+                </dt>
+                <dd>{formatUsd(quote.unitPriceCents * quote.quantity)}</dd>
               </div>
-              <div className="flex justify-between gap-4">
-                <dt className="text-muted">Unit</dt>
-                <dd className="text-charcoal">{quote.display.unit}</dd>
-              </div>
-              {quote.quote.nfcSurchargeCents > 0 ? (
-                <div className="flex justify-between gap-4">
-                  <dt className="text-muted">NFC / unit</dt>
-                  <dd className="text-charcoal">{quote.display.nfc}</dd>
+              {nfcEnabled ? (
+                <div className="flex justify-between gap-3">
+                  <dt>
+                    NFC {quote.quantity} × {formatUsd(NFC_SURCHARGE_CENTS)}
+                  </dt>
+                  <dd>
+                    {formatUsd(NFC_SURCHARGE_CENTS * quote.quantity)}
+                  </dd>
                 </div>
               ) : null}
-              {quote.quote.complexitySurchargeCents > 0 ? (
-                <div className="flex justify-between gap-4">
-                  <dt className="text-muted">Complexity / unit</dt>
-                  <dd className="text-charcoal">{quote.display.complexity}</dd>
-                </div>
-              ) : null}
-              {quote.quote.discountCents > 0 ? (
-                <div className="flex justify-between gap-4">
-                  <dt className="text-muted">Discount</dt>
-                  <dd className="text-charcoal">−{quote.display.discount}</dd>
-                </div>
-              ) : null}
-              <div className="flex justify-between gap-4 border-t border-border pt-3 text-base">
-                <dt className="font-semibold text-charcoal">Total</dt>
-                <dd className="font-display text-2xl font-semibold text-accent">
-                  {quote.display.total}
-                </dd>
+              <div className="flex justify-between gap-3 border-t border-border pt-2 font-semibold">
+                <dt>Total</dt>
+                <dd>{formatUsd(quote.totalCents)}</dd>
               </div>
-              <p className="text-xs text-soft-gray">
-                ≈{" "}
-                {formatUsd(
-                  Math.round(quote.quote.totalCents / quote.quote.quantity),
-                )}{" "}
-                each before shipping
-              </p>
             </dl>
           ) : (
-            <p className="mt-6 text-sm text-muted">
-              Adjust options to see a quote.
+            <p className="mt-2 text-sm text-red-700">
+              {!liveQuote.ok ? liveQuote.error : "Unable to quote"}
             </p>
           )}
-
-          {issues.length ? (
-            <ul className="mt-4 space-y-1 text-xs text-red-700" role="alert">
-              {issues.map((i) => (
-                <li key={i.code + i.message}>{i.message}</li>
-              ))}
-            </ul>
-          ) : null}
-
-          <label className="mt-8 block text-sm font-medium text-charcoal">
-            Email for receipt
-            <input
-              type="email"
-              value={email}
-              onChange={(e) => setEmail(e.target.value)}
-              required
-              className="mt-2 w-full rounded-xl border border-border px-3 py-2.5 text-sm"
-              placeholder="you@example.com"
-            />
-          </label>
-          {!signedIn ? (
-            <p className="mt-2 text-xs text-muted">
-              Guest checkout is supported.{" "}
-              <Link href="/signup?next=/configure" className="text-accent">
-                Create an account
-              </Link>{" "}
-              to save order history.
-            </p>
-          ) : (
-            <p className="mt-2 text-xs text-muted">Signed in as {userEmail}</p>
-          )}
-
-          <button
-            type="button"
-            disabled={checkoutBusy || !!issues.length || !quote}
-            onClick={() => void onCheckout()}
-            className="mt-6 w-full rounded-full bg-accent px-5 py-3 text-sm font-semibold text-white transition hover:bg-accent-hover disabled:opacity-50"
-          >
-            {checkoutBusy ? "Redirecting…" : "Continue to Stripe Checkout"}
-          </button>
-
-          {!stripeConfigured ? (
-            <p className="mt-3 text-xs text-amber-800">
-              Stripe test keys are not set on this environment. Checkout is
-              disabled until the owner adds them.
-            </p>
-          ) : (
-            <p className="mt-3 text-xs text-soft-gray">
-              Hosted Stripe Checkout · card data never touches our servers ·
-              receipt emailed by Stripe
-            </p>
-          )}
-
-          {error ? (
-            <p className="mt-4 text-sm text-red-700" role="alert">
-              {error}
-            </p>
-          ) : null}
+          <p className="mt-3 text-xs text-muted">
+            Shipping calculated at checkout / fulfillment. Prices exclude tax.
+          </p>
         </div>
       </aside>
     </div>

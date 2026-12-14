@@ -1,13 +1,16 @@
 # Keychain Store
 
-Custom AI × 3D-printed keychain ecommerce platform.
+Custom AI × **2D design + ordering** for personalized keychains (MakerWorld manufacturing handoff).
+
+> **2D pivot (2026-12):** Customer UI is flat design + checkout. 3D Contour/Shape/3MF geometry is archived under `archive/` / `web/src/archive/` (reversible). See [docs/2d-pivot.md](docs/2d-pivot.md).
 
 ## Monorepo
 
 | Path | Purpose |
 |------|---------|
 | `web/` | Next.js 16 (strict TS) + Tailwind storefront → Cloudflare Workers via OpenNext |
-| `manufacturing/` | Python: image-prep, geometry engine, Phase 5 `keychain_worker` job consumer |
+| `manufacturing/` | Archived Python geometry/3MF worker (not called from live checkout) |
+| `archive/` | ARCHIVE notes + pointers for restoring 3D |
 | `supabase/` | SQL migrations, RLS notes |
 | `docs/` | Architecture + cost breakdown + phase reports |
 
@@ -23,18 +26,9 @@ cd web && npm install
 npm run dev
 ```
 
-Open `/studio` for the Design Studio, `/configure` for product options + pricing, then Stripe Checkout when test keys are set. Owner production tools live at `/admin` (server-verified `profiles.role = owner`).
+Open `/studio` for Design Studio (AI or plain logo), `/designs` for My Designs, `/configure` for quantity/NFC/shipping/pay. Owner Orders live at `/admin/orders` (server-verified `profiles.role = owner`).
 
-Manufacturing worker (separate process — never inside HTTP):
-
-```bash
-cd manufacturing
-python -m venv .venv && source .venv/bin/activate
-pip install -e ".[dev,worker]"
-./scripts/run-worker-local.sh doctor
-# With Supabase service role configured:
-# ./scripts/run-worker.sh
-```
+The Python manufacturing worker is archived for the 2D pivot (not invoked from checkout fulfillment). See `archive/ARCHIVE.md`.
 
 Checks:
 

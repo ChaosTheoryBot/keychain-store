@@ -1,23 +1,23 @@
 const faqs = [
   {
-    q: "Do I need 3D printing experience?",
-    a: "No. Upload your company logo or describe what you want; we handle restyling, simplification, geometry, and manufacturing.",
+    q: "Do I need design or 3D experience?",
+    a: "No. Create a flat 2D design with AI or upload a plain logo. We manufacture the keychain from that image.",
   },
   {
-    q: "How many colors can I use?",
-    a: "Up to four filament colors per keychain by default (Bambu AMS), mapped to real inventory.",
+    q: "What does it cost?",
+    a: "1–4: $14.99 each · 5–9: $12.99 · 10–24: $9.99 · 25–49: $7.99 · 50–99: $6.49 · 100+: custom quote. NFC is +$3 per keychain.",
   },
   {
     q: "Will my photo look photorealistic in plastic?",
-    a: "No. We convert photos into manufacturable illustration styles (cartoon, minimal, silhouette, and more).",
+    a: "No. We use clean, print-friendly flat artwork. Professional style chips keep AI output manufacturable.",
   },
   {
-    q: "When do you start printing?",
-    a: "After payment is verified and the owner approves the production files. Printing is never unattended or automatic.",
+    q: "When do you start making my keychain?",
+    a: "After payment is verified. Each design is converted manually for production — never unattended.",
   },
   {
     q: "What about shipping?",
-    a: "Orders ship after QC. Tracking will be available from your account once a label is created. Shipping is priced separately at checkout.",
+    a: "Orders ship after QC. Tracking appears on your order once a label is created. Shipping is priced separately.",
   },
 ] as const;
 

@@ -10,8 +10,8 @@ export function FinalCta() {
             Ready when you are
           </h2>
           <p className="mx-auto mt-4 max-w-xl text-white/70">
-            Start a design, approve a manufacturable preview, and we&apos;ll
-            handle the rest — from geometry to shipping.
+            Create a flat 2D design, confirm it, and order — we manufacture and
+            ship your keychain.
           </p>
           <Link
             href="/signup"

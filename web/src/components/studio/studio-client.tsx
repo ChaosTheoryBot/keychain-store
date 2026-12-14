@@ -1,25 +1,13 @@
 "use client";
 
 import { useCallback, useEffect, useState } from "react";
-import dynamic from "next/dynamic";
 import {
   DEFAULT_STUDIO_STYLE,
   STUDIO_STYLES,
   type StudioStyle,
-  studioConfig,
 } from "@/config/studio";
-import {
-  DEFAULT_CORNER_ROUNDNESS,
-  HOLE_PLACEMENT_OPTIONS,
-  SHAPE_OPTIONS,
-} from "@/config/product";
 import { AMS_MAX_FILAMENT_COLORS } from "@/config/print-defaults";
-import { brand } from "@/config/brand";
-import {
-  ColorSwatchEditor,
-  type FilamentOption,
-  type SwatchColor,
-} from "@/components/studio/color-swatch-editor";
+import { DesignPreview2d } from "@/components/studio/design-preview-2d";
 import { GenerationProgress } from "@/components/studio/generation-progress";
 import { QualityGatePanel } from "@/components/studio/quality-gate-panel";
 import {
@@ -31,19 +19,6 @@ import {
   type StageProgress,
 } from "@/lib/studio/generation-stages";
 
-const KeychainPreview = dynamic(
-  () =>
-    import("@/components/preview/keychain-preview").then(
-      (m) => m.KeychainPreview,
-    ),
-  {
-    ssr: false,
-    loading: () => (
-      <div className="aspect-square animate-pulse rounded-2xl bg-warm-wash" />
-    ),
-  },
-);
-
 type HistoryItem = {
   id: string;
   title: string | null;
@@ -52,10 +27,8 @@ type HistoryItem = {
   previewUrl: string | null;
   configuration?: {
     style?: string;
-    colors?: { hex: string; filamentName?: string | null }[];
-    warnings?: { code: string; message: string }[];
+    mode?: string;
     latestAssetId?: string;
-    conversion?: Record<string, unknown>;
   };
   approved_asset_id?: string | null;
 };
@@ -82,44 +55,40 @@ type Props = {
   userEmail: string | null;
 };
 
+type CreateMode = "ai" | "plain_logo";
+
 const PROMPT_PLACEHOLDER =
-  "Upload your company logo or describe what you want…";
+  "Describe your company logo or the design you want…";
 
 export function StudioClient({ signedIn, userEmail }: Props) {
-  // Empty by default — never prefill an example as the real value.
+  const [mode, setMode] = useState<CreateMode>("ai");
   const [prompt, setPrompt] = useState("");
   const [promptFocused, setPromptFocused] = useState(false);
   const [style, setStyle] = useState<StudioStyle>(DEFAULT_STUDIO_STYLE);
   const [maxColors, setMaxColors] = useState<number>(AMS_MAX_FILAMENT_COLORS);
   const [amsCeiling, setAmsCeiling] = useState<number>(AMS_MAX_FILAMENT_COLORS);
-  const [allowExtraFilaments, setAllowExtraFilaments] = useState(false);
   const [file, setFile] = useState<File | null>(null);
   const [uploadQuality, setUploadQuality] = useState<QualityAssessment | null>(
     null,
   );
+  const [localPreviewUrl, setLocalPreviewUrl] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   const [progress, setProgress] = useState<StageProgress | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [result, setResult] = useState<GenResult | null>(null);
   const [history, setHistory] = useState<HistoryItem[]>([]);
-  const [approved, setApproved] = useState(false);
-  const [swatches, setSwatches] = useState<SwatchColor[]>([]);
-  const [filaments, setFilaments] = useState<FilamentOption[]>([]);
-  const [nameText, setNameText] = useState("");
-  const [shape, setShape] = useState<"contour" | "shape">("contour");
-  const [cornerRoundness, setCornerRoundness] = useState(
-    DEFAULT_CORNER_ROUNDNESS,
-  );
-  const [holePlacement, setHolePlacement] = useState<
-    "top" | "left" | "right" | "bottom"
-  >("top");
+  const [confirmed, setConfirmed] = useState(false);
 
   async function assessFile(next: File | null) {
     setUploadQuality(null);
+    if (localPreviewUrl) {
+      URL.revokeObjectURL(localPreviewUrl);
+      setLocalPreviewUrl(null);
+    }
     if (!next) return;
+    setLocalPreviewUrl(URL.createObjectURL(next));
     try {
       const buf = await next.arrayBuffer();
-      // Decode via createImageBitmap for client quality gate
       const bmp = await createImageBitmap(new Blob([buf], { type: next.type }));
       const canvas = document.createElement("canvas");
       canvas.width = bmp.width;
@@ -159,61 +128,41 @@ export function StudioClient({ signedIn, userEmail }: Props) {
         const settingsRes = await fetch("/api/studio/settings");
         if (settingsRes.ok) {
           const settings = await settingsRes.json();
-          const ceiling = Number(settings.maxFilamentColors) || AMS_MAX_FILAMENT_COLORS;
-          setAllowExtraFilaments(Boolean(settings.allowExtraFilamentColors));
+          const ceiling =
+            Number(settings.maxFilamentColors) || AMS_MAX_FILAMENT_COLORS;
           setAmsCeiling(ceiling);
           setMaxColors((prev) => Math.min(prev, ceiling));
         }
       } catch {
         /* ignore */
       }
-      try {
-        const res = await fetch("/api/studio/filaments");
-        if (!res.ok) return;
-        const data = await res.json();
-        const raw = (data.filaments ?? []) as Array<
-          FilamentOption & {
-            colorName?: string;
-            colorHex?: string;
-            color_name?: string;
-            color_hex?: string;
-          }
-        >;
-        const list: FilamentOption[] = raw.map((f) => ({
-          id: f.id,
-          color_name: f.color_name ?? f.colorName ?? "Color",
-          color_hex: f.color_hex ?? f.colorHex ?? "#F5F5F0",
-        }));
-        if (list.length) setFilaments(list);
-      } catch {
-        /* inventory optional in local/dev */
-      }
     })();
-  }, []);
+    void loadHistory();
+  }, [loadHistory]);
 
   useEffect(() => {
-    if (!result?.colors?.length) return;
-    setSwatches(
-      result.colors.slice(0, amsCeiling).map((c) => ({
-        hex: c.hex,
-        filamentId: c.filamentId,
-        filamentName: c.filamentName,
-      })),
-    );
-  }, [result, amsCeiling]);
+    return () => {
+      if (localPreviewUrl) URL.revokeObjectURL(localPreviewUrl);
+    };
+  }, [localPreviewUrl]);
 
   async function onGenerate(regenerate = false) {
     setError(null);
-    setApproved(false);
+    setConfirmed(false);
     if (!signedIn) {
       setError("Sign in required. Anonymous generation is disabled.");
       return;
     }
-    const trimmedPrompt = prompt.trim();
-    if (trimmedPrompt.length < 3) {
-      setError(
-        "Add a short prompt (at least 3 characters). The example hint is not submitted.",
-      );
+    if (mode === "ai") {
+      const trimmedPrompt = prompt.trim();
+      if (trimmedPrompt.length < 3) {
+        setError(
+          "Add a short prompt (at least 3 characters). The example hint is not submitted.",
+        );
+        return;
+      }
+    } else if (!file) {
+      setError("Upload a logo image for the plain-logo path (no AI).");
       return;
     }
     if (file && uploadQuality?.outcome === "reject") {
@@ -226,8 +175,14 @@ export function StudioClient({ signedIn, userEmail }: Props) {
     const ticker = createStageTicker(setProgress);
     try {
       const form = new FormData();
-      form.set("prompt", trimmedPrompt);
-      form.set("style", style);
+      if (mode === "ai") {
+        form.set("prompt", prompt.trim());
+        form.set("style", style);
+      } else {
+        form.set("prompt", "Plain logo upload — no AI restyle");
+        form.set("style", "Clean logo");
+        form.set("plainLogo", "1");
+      }
       form.set("maxColors", String(Math.min(amsCeiling, maxColors)));
       if (regenerate && result?.designId) {
         form.set("designId", result.designId);
@@ -254,12 +209,11 @@ export function StudioClient({ signedIn, userEmail }: Props) {
     } finally {
       ticker.stop(true);
       setBusy(false);
-      // Keep final 100% briefly then clear
       setTimeout(() => setProgress(null), 1200);
     }
   }
 
-  async function onApprove() {
+  async function onConfirm() {
     if (!result) return;
     setError(null);
     setBusy(true);
@@ -277,33 +231,36 @@ export function StudioClient({ signedIn, userEmail }: Props) {
         body: JSON.stringify({
           designId: result.designId,
           assetId,
-          palette: swatches.slice(0, amsCeiling),
-          text: nameText.trim() || undefined,
-          shape,
-          cornerRoundness,
-          holePlacement,
+          shape: "contour",
+          cornerRoundness: 0.35,
+          holePlacement: "top",
         }),
       });
       const data = await res.json();
       if (!res.ok) {
-        setError(data.error ?? "Approval failed");
+        setError(data.error ?? "Could not save design");
         return;
       }
-      setApproved(true);
+      setConfirmed(true);
       await loadHistory();
+      // Notify owner inbox (best-effort) + open order flow
+      try {
+        await fetch("/api/studio/confirm-order-hook", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ designId: result.designId }),
+        });
+      } catch {
+        /* optional */
+      }
     } catch {
-      setError("Network error while approving.");
+      setError("Network error while saving design.");
     } finally {
       setBusy(false);
     }
   }
 
-  const previewColors =
-    swatches.length > 0
-      ? swatches.map((c) => ({ hex: c.hex }))
-      : result?.colors?.length
-        ? result.colors.map((c) => ({ hex: c.hex }))
-        : [{ hex: "#F5F5F0" }, { hex: brand.accent }];
+  const previewUrl = result?.previewUrl ?? localPreviewUrl;
 
   return (
     <div className="mx-auto grid max-w-6xl gap-10 px-4 py-10 sm:px-6 lg:grid-cols-[1.05fr_0.95fr] lg:py-14">
@@ -312,24 +269,17 @@ export function StudioClient({ signedIn, userEmail }: Props) {
           Design Studio
         </p>
         <h1 className="mt-2 font-display text-3xl font-semibold tracking-tight text-charcoal sm:text-4xl">
-          Design your image
+          Design your 2D image
         </h1>
         <p className="mt-3 max-w-xl text-muted">
-          Upload your company logo or describe what you want. Our AI creates a
-          flat, bold, few-color illustration of{" "}
-          <span className="font-medium text-charcoal">your</span> subject —
-          any brand mark, mascot, pet, or idea. Iterate until you love the
-          image, then we automatically convert it into a printable keychain
-          (max {amsCeiling} filament colors
-          {allowExtraFilaments
-            ? " — extra slots enabled for AMS/manual swaps"
-            : " total including backing"}
-          ).
+          Create a flat, print-friendly design. Shock turns each confirmed image
+          into a keychain with MakerWorld. Choose AI design or a plain logo
+          upload (no AI).
         </p>
 
         {!signedIn ? (
           <div className="mt-6 rounded-2xl border border-border bg-warm-wash p-4 text-sm text-charcoal">
-            Sign in to generate designs.{" "}
+            Sign in to create designs.{" "}
             <a href="/login?next=/studio" className="font-semibold text-accent">
               Sign in
             </a>{" "}
@@ -337,7 +287,7 @@ export function StudioClient({ signedIn, userEmail }: Props) {
             <a href="/signup?next=/studio" className="font-semibold text-accent">
               create an account
             </a>
-            . Anonymous generation is not allowed.
+            .
           </div>
         ) : (
           <p className="mt-4 text-sm text-muted">Signed in as {userEmail}</p>
@@ -345,216 +295,163 @@ export function StudioClient({ signedIn, userEmail }: Props) {
 
         <ol className="mt-6 grid gap-2 text-xs text-muted sm:grid-cols-3">
           <li className="rounded-xl border border-border bg-background-elevated px-3 py-2">
-            <span className="font-semibold text-charcoal">1. Image</span>
+            <span className="font-semibold text-charcoal">1. Create</span>
             <br />
-            Generate & regenerate
+            AI or plain logo
           </li>
           <li className="rounded-xl border border-border bg-background-elevated px-3 py-2">
-            <span className="font-semibold text-charcoal">2. Approve</span>
+            <span className="font-semibold text-charcoal">2. Confirm</span>
             <br />
-            Auto keychain conversion
+            Saves to My Designs
           </li>
           <li className="rounded-xl border border-border bg-background-elevated px-3 py-2">
-            <span className="font-semibold text-charcoal">3. Adjust</span>
+            <span className="font-semibold text-charcoal">3. Order</span>
             <br />
-            Contour/Shape · loop · colors
+            Qty · NFC · ship · pay
           </li>
         </ol>
 
         <fieldset className="mt-8">
-          <legend className="text-sm font-medium text-charcoal">Shape</legend>
-          <p className="mt-1 text-xs text-soft-gray">
-            Contour die-cuts around your artwork. Shape uses a rounded plate
-            with a live corner slider. Preview updates immediately — no upload
-            required.
-          </p>
-          <div className="mt-2 flex flex-wrap gap-2">
-            {SHAPE_OPTIONS.map((s) => (
-              <button
-                key={s.id}
-                type="button"
-                onClick={() => setShape(s.id)}
-                className={`rounded-full px-3 py-1.5 text-xs font-semibold transition ${
-                  shape === s.id
-                    ? "bg-accent text-white"
-                    : "border border-border bg-background-elevated text-charcoal"
-                }`}
-              >
-                {s.label}
-              </button>
-            ))}
-          </div>
-        </fieldset>
-
-        {shape === "shape" ? (
-          <label className="mt-4 block text-sm font-medium text-charcoal">
-            Corner roundness ({Math.round(cornerRoundness * 100)}%)
-            <input
-              type="range"
-              min={0}
-              max={100}
-              value={Math.round(cornerRoundness * 100)}
-              onChange={(e) => setCornerRoundness(Number(e.target.value) / 100)}
-              className="mt-2 w-full accent-[var(--accent)]"
-            />
-            <span className="text-xs text-soft-gray">
-              0 = square · 100 = pill (or circle when the plate is square).
-            </span>
-          </label>
-        ) : null}
-
-        <fieldset className="mt-4">
           <legend className="text-sm font-medium text-charcoal">
-            Loop side
+            How do you want to create?
           </legend>
           <div className="mt-2 flex flex-wrap gap-2">
-            {HOLE_PLACEMENT_OPTIONS.map((h) => (
+            {(
+              [
+                { id: "ai", label: "AI design" },
+                { id: "plain_logo", label: "Plain logo only" },
+              ] as const
+            ).map((m) => (
               <button
-                key={h.id}
+                key={m.id}
                 type="button"
-                onClick={() => setHolePlacement(h.id)}
-                className={`rounded-full px-3 py-1.5 text-xs font-semibold transition ${
-                  holePlacement === h.id
+                onClick={() => {
+                  setMode(m.id);
+                  setError(null);
+                  setConfirmed(false);
+                }}
+                className={`min-h-11 rounded-full px-4 py-2.5 text-sm font-semibold transition ${
+                  mode === m.id
                     ? "bg-accent text-white"
                     : "border border-border bg-background-elevated text-charcoal"
                 }`}
               >
-                {h.label}
+                {m.label}
               </button>
             ))}
           </div>
+          <p className="mt-2 text-xs text-soft-gray">
+            {mode === "ai"
+              ? "Uses the GPT image API with professional style chips and a print-friendly prompt wrapper."
+              : "No AI — your uploaded logo becomes the flat 2D design (quality gate still applies)."}
+          </p>
         </fieldset>
 
-        <label className="mt-8 block text-sm font-medium text-charcoal">
-          Prompt
-          <textarea
-            value={prompt}
-            onChange={(e) => setPrompt(e.target.value)}
-            onFocus={() => setPromptFocused(true)}
-            onBlur={() => setPromptFocused(false)}
-            rows={3}
-            className="mt-2 w-full rounded-xl border border-border bg-background-elevated px-3 py-2.5 text-sm outline-none ring-accent focus:ring-2"
-            placeholder={promptFocused ? "" : PROMPT_PLACEHOLDER}
-          />
-          <span className="mt-1 block text-xs text-soft-gray">
-            With a logo upload, we restyle that mark faithfully. Prompts are
-            wrapped for flat, bold, ≤{amsCeiling}-color,
-            clean-silhouette art that converts well. The hint above is not a
-            real prompt — type your own before generating.
-            {allowExtraFilaments ? (
-              <> Extra filament colours are enabled for this shop.</>
-            ) : null}
-          </span>
-        </label>
-
-        <div className="mt-5">
-          <p className="text-sm font-medium text-charcoal">Style</p>
-          <p className="mt-1 text-xs text-soft-gray">
-            Professional print presets for keychain production. Every option
-            stays flat, solid-color, and die-cut friendly. Want a cartoonier
-            look? Say so in your prompt — we honor that within print rules.
-          </p>
-          <div className="mt-2 flex flex-wrap gap-2">
-            {STUDIO_STYLES.map((s) => (
-              <button
-                key={s}
-                type="button"
-                onClick={() => setStyle(s)}
-                className={`rounded-full px-3 py-1.5 text-xs font-semibold transition ${
-                  style === s
-                    ? "bg-accent text-white"
-                    : "border border-border bg-background-elevated text-charcoal"
-                }`}
-              >
-                {s}
-              </button>
-            ))}
-          </div>
-        </div>
-
-        <label className="mt-5 block text-sm font-medium text-charcoal">
-          Upload company logo or artwork (optional)
+        <label className="mt-6 block text-sm font-medium text-charcoal">
+          {mode === "plain_logo" ? "Logo upload" : "Logo upload (optional)"}
           <input
             type="file"
-            accept="image/png,image/jpeg,image/webp"
-            className="mt-2 block w-full text-sm text-muted file:mr-3 file:rounded-full file:border-0 file:bg-accent-muted file:px-4 file:py-2 file:text-sm file:font-semibold file:text-accent"
+            accept="image/png,image/jpeg,image/webp,image/*"
+            capture="environment"
+            className="mt-2 block w-full text-sm file:mr-3 file:rounded-full file:border-0 file:bg-accent file:px-4 file:py-2 file:text-sm file:font-semibold file:text-white"
             onChange={(e) => {
               const next = e.target.files?.[0] ?? null;
               setFile(next);
               void assessFile(next);
+              setConfirmed(false);
             }}
           />
           <span className="mt-1 block text-xs text-soft-gray">
-            We score every upload for print readiness (accept / warn / reject).
-            AI restyles your mark into flat printable art — same subject. PNG,
-            JPEG, or WebP · max {studioConfig.uploads.maxBytes / (1024 * 1024)}{" "}
-            MB
-          </span>
-        </label>
-        <QualityGatePanel assessment={uploadQuality} />
-
-        <label className="mt-5 block text-sm font-medium text-charcoal">
-          Color budget ({maxColors}/{amsCeiling} filament slots)
-          <input
-            type="range"
-            min={1}
-            max={amsCeiling}
-            value={maxColors}
-            onChange={(e) =>
-              setMaxColors(Math.min(amsCeiling, Number(e.target.value)))
-            }
-            className="mt-2 w-full accent-[var(--accent)]"
-          />
-          <span className="text-xs text-soft-gray">
-            Limit {amsCeiling} total — base/backing, artwork, and text share
-            these slots
-            {allowExtraFilaments
-              ? " (extra filaments enabled for AMS/manual swaps)."
-              : "."}
+            Phone-friendly: pick from camera or photos. PNG/JPEG/WebP preferred.
           </span>
         </label>
 
-        {busy || progress ? (
-          <GenerationProgress progress={progress} className="mt-6" />
+        {uploadQuality ? <QualityGatePanel assessment={uploadQuality} /> : null}
+
+        {mode === "ai" ? (
+          <>
+            <label className="mt-6 block text-sm font-medium text-charcoal">
+              Prompt
+              <textarea
+                value={prompt}
+                onChange={(e) => setPrompt(e.target.value)}
+                onFocus={() => setPromptFocused(true)}
+                onBlur={() => setPromptFocused(false)}
+                rows={3}
+                className="mt-2 w-full rounded-xl border border-border bg-background-elevated px-3 py-2.5 text-sm outline-none ring-accent focus:ring-2"
+                placeholder={promptFocused ? "" : PROMPT_PLACEHOLDER}
+              />
+            </label>
+
+            <fieldset className="mt-6">
+              <legend className="text-sm font-medium text-charcoal">Style</legend>
+              <div className="mt-2 flex flex-wrap gap-2">
+                {STUDIO_STYLES.map((s) => (
+                  <button
+                    key={s}
+                    type="button"
+                    onClick={() => setStyle(s)}
+                    className={`min-h-11 rounded-full px-3 py-2 text-xs font-semibold transition ${
+                      style === s
+                        ? "bg-accent text-white"
+                        : "border border-border bg-background-elevated text-charcoal"
+                    }`}
+                  >
+                    {s}
+                  </button>
+                ))}
+              </div>
+            </fieldset>
+          </>
         ) : null}
 
-        <div className="mt-6 flex flex-wrap gap-3">
+        {progress ? <GenerationProgress progress={progress} /> : null}
+
+        <div className="mt-8 flex flex-wrap gap-3">
           <button
             type="button"
-            disabled={
-              busy ||
-              !signedIn ||
-              (Boolean(file) && uploadQuality?.outcome === "reject")
-            }
+            disabled={busy || !signedIn}
             onClick={() => void onGenerate(false)}
-            className="rounded-full bg-accent px-5 py-2.5 text-sm font-semibold text-white transition hover:bg-accent-hover disabled:opacity-50"
+            className="min-h-12 rounded-full bg-accent px-5 py-3 text-sm font-semibold text-white transition hover:bg-accent-hover disabled:opacity-50"
           >
-            {busy ? "Working…" : "Generate image"}
+            {busy
+              ? "Working…"
+              : mode === "plain_logo"
+                ? "Create from logo"
+                : "Generate image"}
           </button>
-          <button
-            type="button"
-            disabled={busy || !signedIn || !result}
-            onClick={() => void onGenerate(true)}
-            className="rounded-full border border-border bg-background-elevated px-5 py-2.5 text-sm font-semibold text-charcoal disabled:opacity-50"
-          >
-            Regenerate
-          </button>
-          <button
-            type="button"
-            disabled={busy || !result || approved}
-            onClick={() => void onApprove()}
-            className="rounded-full border border-accent px-5 py-2.5 text-sm font-semibold text-accent disabled:opacity-50"
-          >
-            {approved ? "Approved — converting" : "Approve image"}
-          </button>
-          {approved && result ? (
-            <a
-              href={`/configure?design=${encodeURIComponent(result.designId)}&shape=${encodeURIComponent(shape)}&roundness=${encodeURIComponent(String(cornerRoundness))}&loop=${encodeURIComponent(holePlacement)}`}
-              className="rounded-full bg-accent px-5 py-2.5 text-sm font-semibold text-white transition hover:bg-accent-hover"
+          {mode === "ai" ? (
+            <button
+              type="button"
+              disabled={busy || !signedIn || !result}
+              onClick={() => void onGenerate(true)}
+              className="min-h-12 rounded-full border border-border bg-background-elevated px-5 py-3 text-sm font-semibold text-charcoal disabled:opacity-50"
             >
-              Adjust & checkout
+              Regenerate
+            </button>
+          ) : null}
+          <button
+            type="button"
+            disabled={busy || !result || confirmed}
+            onClick={() => void onConfirm()}
+            className="min-h-12 rounded-full border border-accent px-5 py-3 text-sm font-semibold text-accent disabled:opacity-50"
+          >
+            {confirmed ? "Saved to My Designs" : "Confirm design"}
+          </button>
+          {confirmed && result ? (
+            <a
+              href={`/configure?design=${encodeURIComponent(result.designId)}`}
+              className="inline-flex min-h-12 items-center rounded-full bg-accent px-5 py-3 text-sm font-semibold text-white transition hover:bg-accent-hover"
+            >
+              Continue to order
             </a>
           ) : null}
+          <a
+            href="/designs"
+            className="inline-flex min-h-12 items-center rounded-full border border-border px-5 py-3 text-sm font-semibold text-charcoal"
+          >
+            My Designs
+          </a>
         </div>
 
         {error ? (
@@ -564,56 +461,21 @@ export function StudioClient({ signedIn, userEmail }: Props) {
         ) : null}
 
         {result ? (
-          <div className="mt-6 space-y-4 rounded-2xl border border-border bg-background-elevated p-4">
+          <div className="mt-6 space-y-3 rounded-2xl border border-border bg-background-elevated p-4">
             <p className="text-xs font-semibold uppercase tracking-wider text-soft-gray">
-              Latest image · provider{" "}
-              <span className="text-charcoal">{result.provider}</span>
-              {result.provider === "dev_only_mock" ? " (DEV_ONLY)" : ""}
+              Latest image ·{" "}
+              <span className="text-charcoal">
+                {mode === "plain_logo" ? "plain logo" : result.provider}
+              </span>
             </p>
             {result.previewUrl ? (
               // eslint-disable-next-line @next/next/no-img-element
               <img
                 src={result.previewUrl}
-                alt="Generated keychain illustration"
-                className="max-h-64 w-full rounded-xl object-contain bg-warm-wash"
+                alt="Generated design"
+                className="max-h-64 w-full rounded-xl bg-warm-wash object-contain"
               />
             ) : null}
-
-            <label className="block text-sm font-medium text-charcoal">
-              Optional name on keychain
-              <input
-                value={nameText}
-                onChange={(e) => setNameText(e.target.value.slice(0, 16))}
-                maxLength={16}
-                placeholder="e.g. MAX"
-                className="mt-2 w-full rounded-xl border border-border px-3 py-2 text-sm"
-              />
-            </label>
-
-            {filaments.length > 0 ? (
-              <ColorSwatchEditor
-                colors={swatches}
-                filaments={filaments}
-                onChange={setSwatches}
-                maxColors={amsCeiling}
-              />
-            ) : (
-              <div className="flex flex-wrap gap-2">
-                {result.colors.slice(0, amsCeiling).map((c) => (
-                  <span
-                    key={c.hex + (c.filamentId ?? "")}
-                    className="inline-flex items-center gap-1.5 rounded-full border border-border px-2 py-1 text-xs"
-                  >
-                    <span
-                      className="h-3 w-3 rounded-full border border-black/10"
-                      style={{ background: c.hex }}
-                    />
-                    {c.filamentName ?? c.hex}
-                  </span>
-                ))}
-              </div>
-            )}
-
             {result.warnings.length ? (
               <ul className="space-y-1 text-xs text-amber-800">
                 {result.warnings.map((w) => (
@@ -621,7 +483,7 @@ export function StudioClient({ signedIn, userEmail }: Props) {
                 ))}
               </ul>
             ) : (
-              <p className="text-xs text-muted">No manufacturability warnings.</p>
+              <p className="text-xs text-muted">Ready for MakerWorld handoff.</p>
             )}
           </div>
         ) : null}
@@ -629,7 +491,7 @@ export function StudioClient({ signedIn, userEmail }: Props) {
         <div className="mt-10">
           <div className="flex items-center justify-between gap-3">
             <h2 className="font-display text-lg font-semibold text-charcoal">
-              Design history
+              Recent designs
             </h2>
             <button
               type="button"
@@ -642,11 +504,15 @@ export function StudioClient({ signedIn, userEmail }: Props) {
           </div>
           {history.length === 0 ? (
             <p className="mt-2 text-sm text-muted">
-              Your generations will appear here after you create one.
+              Confirmed designs also appear under{" "}
+              <a href="/designs" className="font-semibold text-accent">
+                My Designs
+              </a>
+              .
             </p>
           ) : (
             <ul className="mt-3 space-y-2">
-              {history.map((item) => (
+              {history.slice(0, 8).map((item) => (
                 <li
                   key={item.id}
                   className="flex gap-3 rounded-xl border border-border bg-background-elevated p-3"
@@ -656,7 +522,7 @@ export function StudioClient({ signedIn, userEmail }: Props) {
                     <img
                       src={item.previewUrl}
                       alt=""
-                      className="h-14 w-14 rounded-lg object-cover bg-warm-wash"
+                      className="h-14 w-14 rounded-lg bg-warm-wash object-cover"
                     />
                   ) : (
                     <div className="h-14 w-14 rounded-lg bg-warm-wash" />
@@ -665,12 +531,13 @@ export function StudioClient({ signedIn, userEmail }: Props) {
                     <p className="truncate text-sm font-medium text-charcoal">
                       {item.title ?? item.prompt ?? "Untitled"}
                     </p>
-                    <p className="text-xs text-muted">
-                      {item.status}
-                      {item.configuration?.style
-                        ? ` · ${item.configuration.style}`
-                        : ""}
-                    </p>
+                    <p className="text-xs text-muted">{item.status}</p>
+                    <a
+                      href={`/configure?design=${encodeURIComponent(item.id)}`}
+                      className="text-xs font-semibold text-accent"
+                    >
+                      Order this design
+                    </a>
                   </div>
                 </li>
               ))}
@@ -680,24 +547,10 @@ export function StudioClient({ signedIn, userEmail }: Props) {
       </section>
 
       <section className="lg:sticky lg:top-24 lg:self-start">
-        <KeychainPreview
-          colors={previewColors}
-          artworkUrl={result?.previewUrl ?? null}
-          nameText={nameText || undefined}
-          shape={shape}
-          cornerRoundness={cornerRoundness}
-          holePlacement={holePlacement}
-          controlled
-        />
+        <DesignPreview2d imageUrl={previewUrl} />
         <p className="mt-2 text-xs text-muted">
-          Live preview: Contour/Shape, loop side, and swatch colors update
-          immediately (interim texture remap — final mesh/3MF uses manufacturing
-          conversion). Max {amsCeiling} filament colors. Same Shape controls are
-          also on{" "}
-          <a href="/configure" className="font-semibold text-accent">
-            Configure
-          </a>{" "}
-          at checkout.
+          Flat 2D preview only — Contour/Shape/3D geometry is archived. Shock
+          manufactures from this image in MakerWorld.
         </p>
       </section>
     </div>

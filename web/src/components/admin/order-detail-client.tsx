@@ -293,27 +293,18 @@ export function OrderDetailClient({ detail }: Props) {
       <section>
         <h3 className="font-display text-lg font-semibold">Downloads</h3>
         <p className="mt-1 text-sm text-muted">
-          Private storage via time-limited signed URLs.
+          2D pivot: download the customer design image for MakerWorld. Legacy
+          STL/3MF links remain if files exist (archived pipeline).
         </p>
         <div className="mt-3 flex flex-wrap gap-2">
-          {filesByKind("stl").map((f) => (
+          {filesByKind("artwork").map((f) => (
             <ActionButton
               key={String(f.id)}
               onClick={() =>
                 downloadFile(String(f.storage_bucket), String(f.storage_path))
               }
             >
-              Download STL
-            </ActionButton>
-          ))}
-          {filesByKind("3mf").map((f) => (
-            <ActionButton
-              key={String(f.id)}
-              onClick={() =>
-                downloadFile(String(f.storage_bucket), String(f.storage_path))
-              }
-            >
-              Download 3MF
+              Download design image
             </ActionButton>
           ))}
           {filesByKind("preview").map((f) => (
@@ -324,6 +315,26 @@ export function OrderDetailClient({ detail }: Props) {
               }
             >
               Preview
+            </ActionButton>
+          ))}
+          {filesByKind("stl").map((f) => (
+            <ActionButton
+              key={String(f.id)}
+              onClick={() =>
+                downloadFile(String(f.storage_bucket), String(f.storage_path))
+              }
+            >
+              Download STL (archived)
+            </ActionButton>
+          ))}
+          {filesByKind("3mf").map((f) => (
+            <ActionButton
+              key={String(f.id)}
+              onClick={() =>
+                downloadFile(String(f.storage_bucket), String(f.storage_path))
+              }
+            >
+              Download 3MF (archived)
             </ActionButton>
           ))}
           {detail.files.length === 0 ? (

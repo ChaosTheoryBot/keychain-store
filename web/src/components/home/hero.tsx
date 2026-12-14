@@ -16,9 +16,8 @@ export function Hero() {
             {brand.tagline}
           </p>
           <p className="animate-fade-up-delay-2 mt-5 max-w-xl text-lg leading-relaxed text-muted">
-            Upload your company logo or describe what you want — any brand mark,
-            mascot, pet, or idea — and we turn it into a personalized 3D-printed
-            keychain.
+            Design a flat 2D image (AI or plain logo upload), order online, and
+            we hand-make your personalized keychain from that artwork.
           </p>
           <div className="animate-fade-up-delay-2 mt-8 flex flex-wrap gap-3">
             <Link
@@ -47,7 +46,7 @@ export function Hero() {
             <div className="absolute left-1/2 top-[10%] h-4 w-4 -translate-x-1/2 rounded-full bg-background" />
           </div>
           <div className="absolute bottom-6 left-6 right-6 rounded-2xl border border-white/70 bg-white/70 px-4 py-3 text-center text-xs text-muted backdrop-blur">
-            Conceptual preview · Final models are generated from your approved artwork
+            Conceptual preview · You order a flat 2D design; we manufacture it
           </div>
         </div>
       </div>
