@@ -10,6 +10,8 @@ import {
 import { DesignPreview2d } from "@/components/studio/design-preview-2d";
 import { useCart } from "@/components/cart/cart-provider";
 import { quoteCart } from "@/lib/cart/quote-lines";
+import { QuantityChooser } from "@/components/ui/quantity-chooser";
+import { PricingSummary } from "@/components/ui/pricing-summary";
 
 type Props = {
   signedIn: boolean;
@@ -301,26 +303,23 @@ export function CartClient({
                       />
                     </div>
                     <div className="min-w-0 flex-1 space-y-3">
-                      <p className="truncate font-mono text-[11px] text-soft-gray">
-                        {line.designId.slice(0, 8)}… ·{" "}
+                      <p className="text-sm text-muted">
                         {line.shape === "shape" ? "Shape" : "Contour"} · loop{" "}
                         {line.holePlacement}
                       </p>
-                      <label className="block text-sm font-medium text-charcoal">
-                        Quantity
-                        <input
-                          type="number"
-                          min={1}
-                          max={500}
-                          value={line.quantity}
-                          onChange={(e) =>
-                            updateLine(line.id, {
-                              quantity: Math.max(1, Number(e.target.value) || 1),
-                            })
-                          }
-                          className="mt-1 w-28 rounded-xl border border-border bg-background px-3 py-2 text-base"
-                        />
-                      </label>
+                      <div>
+                        <p className="text-sm font-medium text-charcoal">
+                          Quantity
+                        </p>
+                        <div className="mt-2">
+                          <QuantityChooser
+                            value={line.quantity}
+                            onChange={(quantity) =>
+                              updateLine(line.id, { quantity })
+                            }
+                          />
+                        </div>
+                      </div>
                       <label className="flex items-start gap-2 text-sm text-charcoal">
                         <input
                           type="checkbox"
@@ -336,7 +335,7 @@ export function CartClient({
                       </label>
                       {line.nfcEnabled ? (
                         <label className="block text-sm font-medium text-charcoal">
-                          NFC URL
+                          NFC link
                           <input
                             type="url"
                             value={line.nfcUrl}
@@ -347,22 +346,21 @@ export function CartClient({
                           />
                         </label>
                       ) : null}
-                      <div className="flex flex-wrap items-center justify-between gap-2 text-sm">
-                        <p className="text-muted">
-                          {q?.ok && q.needsQuote
-                            ? "100+ — custom quote"
-                            : q?.ok
-                              ? formatUsd(q.lineTotalCents)
-                              : "—"}
-                        </p>
-                        <button
-                          type="button"
-                          onClick={() => removeLine(line.id)}
-                          className="text-xs font-semibold text-red-700"
-                        >
-                          Remove
-                        </button>
-                      </div>
+                      {q ? (
+                        <PricingSummary
+                          quantity={line.quantity}
+                          nfcEnabled={line.nfcEnabled}
+                          quote={q}
+                          compact
+                        />
+                      ) : null}
+                      <button
+                        type="button"
+                        onClick={() => removeLine(line.id)}
+                        className="text-xs font-semibold text-red-700"
+                      >
+                        Remove
+                      </button>
                     </div>
                   </div>
                 </article>

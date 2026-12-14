@@ -31,9 +31,9 @@ export function BrandLogo({
     <Image
       src={src}
       alt={brand.logo.alt}
-      width={variant === "full" ? 480 : 220}
-      height={variant === "full" ? 240 : 110}
-      className={`w-auto ${variant === "header" ? "h-10 sm:h-11" : "h-16 sm:h-20"} ${className}`}
+      width={variant === "full" ? 480 : 320}
+      height={variant === "full" ? 240 : 140}
+      className={`w-auto ${variant === "header" ? "h-12 sm:h-14" : "h-16 sm:h-20"} ${className}`}
       priority={priority}
     />
   );
