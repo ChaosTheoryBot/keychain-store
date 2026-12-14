@@ -12,7 +12,6 @@ const nextConfig: NextConfig = {
     serverActions: {
       allowedOrigins: [
         "custom-keyworks.apps.grok.bot",
-        "*.apps.grok.bot",
       ],
     },
     // Private Cursor Apps gate returns HTML (not CSS) for unauthenticated

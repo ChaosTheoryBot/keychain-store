@@ -60,7 +60,7 @@ export function CartClient({
       }
       try {
         const u = new URL(raw);
-        if (u.protocol !== "https:" && u.protocol !== "http:") {
+        if (u.protocol !== "https:") {
           out.push({
             code: "nfc_url_protocol",
             message: "NFC URLs must start with https://",
@@ -137,6 +137,7 @@ export function CartClient({
               body: JSON.stringify({
                 email: email.trim().toLowerCase(),
                 shipping,
+                website: "", // honeypot
                 lines: quoteLines.map((l) => ({
                   designId: l.designId,
                   quantity: l.quantity,

@@ -2,11 +2,18 @@ import { NextResponse } from "next/server";
 import { z } from "zod";
 import { DEFAULT_PRODUCT_ID } from "@/config/product";
 import { CUSTOM_QUOTE_MIN_QTY, NFC_SURCHARGE_CENTS } from "@/config/pricing-2d";
+import { validateNfcUrl } from "@/lib/checkout/configuration";
+import {
+  evaluateCheckoutRateLimit,
+  recordCheckoutAttempt,
+} from "@/lib/checkout/rate-limit";
 import { getPublicSupabaseEnv } from "@/lib/env";
 import { createServiceRoleClient } from "@/lib/supabase/admin";
 import { createClient, getSessionUser } from "@/lib/supabase/server";
 
 export const dynamic = "force-dynamic";
+
+const NFC_URL_MAX = 2048;
 
 const shippingSchema = z.object({
   name: z.string().min(1).max(120),
@@ -22,13 +29,16 @@ const lineSchema = z.object({
   designId: z.string().uuid().nullable().optional(),
   quantity: z.number().int().min(CUSTOM_QUOTE_MIN_QTY).max(500),
   nfcEnabled: z.boolean(),
-  nfcUrl: z.string().url().nullable().optional(),
+  nfcUrl: z.string().max(NFC_URL_MAX).nullable().optional(),
   notes: z.string().max(500).optional(),
+  shape: z.string().max(32).optional(),
+  cornerRoundness: z.number().min(0).max(1).optional(),
+  holePlacement: z.string().max(32).optional(),
 });
 
 const bodySchema = z
   .object({
-    email: z.string().email(),
+    email: z.string().email().max(254),
     shipping: shippingSchema,
     notes: z.string().max(500).optional(),
     lines: z.array(lineSchema).min(1).max(20).optional(),
@@ -36,7 +46,9 @@ const bodySchema = z
     designId: z.string().uuid().nullable().optional(),
     quantity: z.number().int().min(CUSTOM_QUOTE_MIN_QTY).max(500).optional(),
     nfcEnabled: z.boolean().optional(),
-    nfcUrl: z.string().url().nullable().optional(),
+    nfcUrl: z.string().max(NFC_URL_MAX).nullable().optional(),
+    // Honeypot — bots fill this; humans leave it empty.
+    website: z.string().max(200).optional(),
   })
   .refine(
     (b) =>
@@ -44,6 +56,15 @@ const bodySchema = z
       (b.quantity != null && b.nfcEnabled != null),
     { message: "lines or quantity required" },
   );
+
+function clientIp(request: Request): string | null {
+  const forwarded = request.headers.get("x-forwarded-for");
+  if (forwarded) {
+    const first = forwarded.split(",")[0]?.trim();
+    if (first) return first;
+  }
+  return request.headers.get("cf-connecting-ip") ?? request.headers.get("x-real-ip");
+}
 
 /**
  * 100+ quantity (per line) → custom quote request (no Stripe).
@@ -61,6 +82,40 @@ export async function POST(request: Request) {
     );
   }
 
+  // Silent honeypot: pretend success without writing.
+  if (parsed.website?.trim()) {
+    return NextResponse.json({
+      ok: true,
+      orderId: "00000000-0000-0000-0000-000000000000",
+      publicToken: "ok",
+    });
+  }
+
+  const email = parsed.email.trim().toLowerCase();
+  const ip = clientIp(request);
+  const rateKeys = [
+    `quote:email:${email}`,
+    ...(ip ? [`quote:ip:${ip}`] : []),
+  ];
+  const rateOpts = { windowMs: 60_000, maxAttempts: 5 };
+  for (const key of rateKeys) {
+    const decision = evaluateCheckoutRateLimit(key, Date.now(), rateOpts);
+    if (!decision.allowed) {
+      return NextResponse.json(
+        {
+          error: "Too many quote requests. Please wait and try again.",
+          code: "rate_limited",
+        },
+        {
+          status: 429,
+          headers: {
+            "Retry-After": String(Math.ceil(decision.retryAfterMs / 1000)),
+          },
+        },
+      );
+    }
+  }
+
   const lines =
     parsed.lines && parsed.lines.length > 0
       ? parsed.lines
@@ -75,17 +130,22 @@ export async function POST(request: Request) {
         ];
 
   for (const line of lines) {
-    if (line.nfcEnabled && !line.nfcUrl?.trim()) {
+    if (!line.nfcEnabled) continue;
+    const urlIssue = validateNfcUrl(line.nfcUrl);
+    if (urlIssue) {
       return NextResponse.json(
-        { error: "NFC requires a destination URL on each line that uses it", code: "nfc_url_required" },
+        { error: urlIssue.message, code: urlIssue.code },
         { status: 400 },
       );
     }
   }
 
+  for (const key of rateKeys) {
+    recordCheckoutAttempt(key, Date.now(), { windowMs: rateOpts.windowMs });
+  }
+
   const { configured } = getPublicSupabaseEnv();
   const user = configured ? await getSessionUser() : null;
-  const email = parsed.email.trim().toLowerCase();
 
   if (!configured) {
     return NextResponse.json({
@@ -123,7 +183,8 @@ export async function POST(request: Request) {
     parsed.notes?.trim() || null,
   ]
     .filter(Boolean)
-    .join(" · ");
+    .join(" · ")
+    .slice(0, 4000);
 
   const { data: order, error: orderErr } = await service
     .from("orders")
@@ -150,6 +211,8 @@ export async function POST(request: Request) {
   }
 
   for (const line of lines) {
+    const safeNfcUrl =
+      line.nfcEnabled && line.nfcUrl ? line.nfcUrl.trim() : null;
     const { data: item, error: itemErr } = await service
       .from("order_items")
       .insert({
@@ -165,10 +228,13 @@ export async function POST(request: Request) {
           text: "",
           nfc: {
             enabled: line.nfcEnabled,
-            targetUrl: line.nfcEnabled ? line.nfcUrl : null,
+            targetUrl: safeNfcUrl,
           },
           notes: line.notes ?? null,
           shipping: parsed.shipping,
+          shape: line.shape,
+          cornerRoundness: line.cornerRoundness,
+          holePlacement: line.holePlacement,
         },
       })
       .select("id")
@@ -182,11 +248,11 @@ export async function POST(request: Request) {
       );
     }
 
-    if (line.nfcEnabled) {
+    if (line.nfcEnabled && safeNfcUrl) {
       await service.from("nfc_configs").insert({
         order_item_id: item.id,
         enabled: true,
-        target_url: line.nfcUrl,
+        target_url: safeNfcUrl,
         mount_type: "surface",
       });
     }
@@ -208,7 +274,7 @@ export async function POST(request: Request) {
     await supabase.from("customer_messages").insert({
       user_id: user?.id ?? null,
       email,
-      subject: `Custom quote request · ${lines.length} line(s)`,
+      subject: `Custom quote request · ${lines.length} line(s)`.slice(0, 200),
       body: notes,
       status: "open",
     });

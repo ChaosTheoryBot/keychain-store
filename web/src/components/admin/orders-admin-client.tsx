@@ -40,6 +40,25 @@ const STATUS_OPTIONS = [
   "cancelled",
 ] as const;
 
+/** Only https:// NFC destinations render as links (blocks javascript: etc.). */
+export function SafeNfcUrl({ url }: { url: string }) {
+  const trimmed = url.trim();
+  const safe = /^https:\/\//i.test(trimmed);
+  if (safe) {
+    return (
+      <a
+        href={trimmed}
+        className="break-all text-accent underline"
+        target="_blank"
+        rel="noopener noreferrer"
+      >
+        {trimmed}
+      </a>
+    );
+  }
+  return <span className="break-all text-muted">{trimmed}</span>;
+}
+
 function addrLine(a: Record<string, unknown>) {
   const name = String(a.name ?? "");
   const line1 = String(a.line1 ?? a.address1 ?? "");
@@ -193,14 +212,7 @@ export function OrdersAdminClient({ orders }: { orders: AdminOrderRow[] }) {
                           <p className="text-soft-gray">{line.shapeLabel}</p>
                         ) : null}
                         {line.nfcUrl ? (
-                          <a
-                            href={line.nfcUrl}
-                            className="break-all text-accent underline"
-                            target="_blank"
-                            rel="noreferrer"
-                          >
-                            {line.nfcUrl}
-                          </a>
+                          <SafeNfcUrl url={line.nfcUrl} />
                         ) : (
                           <p className="text-muted">No NFC</p>
                         )}
