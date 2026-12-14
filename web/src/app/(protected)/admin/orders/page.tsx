@@ -123,7 +123,7 @@ export default async function AdminOrdersPage() {
             Cart lines show as items under one order. One shipping label per
             order.
             {newCount > 0 ? (
-              <span className="ml-2 inline-flex items-center rounded-full bg-accent px-2 py-0.5 text-xs font-semibold text-white">
+              <span className="ml-2 inline-flex items-center rounded-full bg-accent px-2 py-0.5 text-xs font-semibold text-accent-foreground">
                 {newCount} new
               </span>
             ) : null}

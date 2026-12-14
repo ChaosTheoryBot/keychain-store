@@ -239,10 +239,10 @@ export function DesignPreview2d({
       <div
         className="flex aspect-square items-center justify-center p-4 sm:p-6"
         style={{
-          // Checkerboard so PNG transparency (outside plate + loop hole) is visible.
-          backgroundColor: "#e8e6e1",
+          // High-contrast checkerboard so PNG transparency stays obvious on dark UI.
+          backgroundColor: "#c8c5be",
           backgroundImage:
-            "linear-gradient(45deg, #d4d1ca 25%, transparent 25%), linear-gradient(-45deg, #d4d1ca 25%, transparent 25%), linear-gradient(45deg, transparent 75%, #d4d1ca 75%), linear-gradient(-45deg, transparent 75%, #d4d1ca 75%)",
+            "linear-gradient(45deg, #9e9a91 25%, transparent 25%), linear-gradient(-45deg, #9e9a91 25%, transparent 25%), linear-gradient(45deg, transparent 75%, #9e9a91 75%), linear-gradient(-45deg, transparent 75%, #9e9a91 75%)",
           backgroundSize: "16px 16px",
           backgroundPosition: "0 0, 0 8px, 8px -8px, -8px 0",
         }}

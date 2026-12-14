@@ -183,7 +183,7 @@ export function PricingAdmin({
             type="button"
             disabled={pending || !tier.name}
             onClick={saveTier}
-            className="rounded-md bg-accent px-4 py-2 text-sm font-medium text-white hover:bg-accent-hover disabled:opacity-50 sm:col-span-3"
+            className="rounded-md bg-accent px-4 py-2 text-sm font-medium text-accent-foreground hover:bg-accent-hover disabled:opacity-50 sm:col-span-3"
           >
             {tier.id ? "Update tier" : "Add tier"}
           </button>
@@ -275,7 +275,7 @@ export function PricingAdmin({
             type="button"
             disabled={pending || !discount.name}
             onClick={saveDiscount}
-            className="rounded-md bg-accent px-4 py-2 text-sm font-medium text-white hover:bg-accent-hover disabled:opacity-50 sm:col-span-2"
+            className="rounded-md bg-accent px-4 py-2 text-sm font-medium text-accent-foreground hover:bg-accent-hover disabled:opacity-50 sm:col-span-2"
           >
             {discount.id ? "Update discount" : "Add discount"}
           </button>

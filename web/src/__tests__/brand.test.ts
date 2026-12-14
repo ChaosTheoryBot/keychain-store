@@ -6,14 +6,23 @@ describe("brand config", () => {
     expect(brand.name).toBe("Custom Keyworks");
     expect(brand.domain).toBe("customkeyworks.com");
     expect(brand.supportEmail).toBe("hello@customkeyworks.com");
-    expect(brand.colors.primaryTeal).toBe("#087F78");
-    expect(brand.colors.softMint).toBe("#C9F7EE");
-    expect(brand.colors.warmWhite).toBe("#FAF9F6");
-    expect(brand.colors.charcoal).toBe("#242424");
-    expect(brand.colors.lightBorder).toBe("#E5E4E0");
-    expect(brand.accent).toBe("#087F78");
-    expect(brand.logo.header).toContain("custom-keyworks-logo");
-    expect(brand.logo.headerOnDark).toContain("logo-white");
+    expect(brand.colors.primarySky).toBe("#38BDF8");
+    expect(brand.colors.softSky).toBe("#7DD3FC");
+    expect(brand.colors.background).toBe("#0C1017");
+    expect(brand.accent).toBe("#38BDF8");
+    expect(brand.accentHover).toBe("#0EA5E9");
+    expect(brand.accentForeground).toBe("#0B1220");
+    expect(brand.logo.header).toBe("/brand/custom-keyworks-logo-header.png");
+    expect(brand.logo.full).toBe("/brand/custom-keyworks-logo.png");
+    expect(brand.logo.headerOnDark).toBe(brand.logo.header);
+    expect(brand.logo.fullOnDark).toBe(brand.logo.full);
+  });
+
+  it("does not keep legacy teal accent hex values", () => {
+    const serialized = JSON.stringify(brand).toLowerCase();
+    expect(serialized).not.toContain("087f78");
+    expect(serialized).not.toContain("066861");
+    expect(serialized).not.toContain("c9f7ee");
   });
 
   it("limits advertised filament colors to AMS capacity", () => {

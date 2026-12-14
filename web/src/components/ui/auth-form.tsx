@@ -212,7 +212,7 @@ export function AuthForm({
         <button
           type="submit"
           disabled={pending}
-          className="w-full rounded-full bg-accent px-4 py-3 text-sm font-semibold text-white transition hover:bg-accent-hover disabled:opacity-60"
+          className="w-full rounded-full bg-accent px-4 py-3 text-sm font-semibold text-accent-foreground transition hover:bg-accent-hover disabled:opacity-60"
         >
           {pending ? "Please wait…" : submitLabel}
         </button>
