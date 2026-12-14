@@ -15,13 +15,13 @@ export function SiteHeader({ user }: Props) {
         <nav className="flex items-center gap-0.5 text-sm sm:gap-1">
           <Link
             href="/studio"
-            className="hidden rounded-md px-2.5 py-2 text-muted transition hover:text-charcoal sm:inline"
+            className="rounded-md px-2 py-2 text-muted transition hover:text-charcoal sm:px-2.5"
           >
             Studio
           </Link>
           <Link
             href="/designs"
-            className="hidden rounded-md px-2.5 py-2 text-muted transition hover:text-charcoal md:inline"
+            className="hidden rounded-md px-2.5 py-2 text-muted transition hover:text-charcoal sm:inline"
           >
             Designs
           </Link>
