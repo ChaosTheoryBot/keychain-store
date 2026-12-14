@@ -18,6 +18,9 @@ const lineSchema = z.object({
   nfcEnabled: z.boolean(),
   nfcUrl: z.string().max(2048).nullable().optional(),
   notes: z.string().max(500).optional(),
+  shape: z.enum(["contour", "shape"]).optional(),
+  cornerRoundness: z.number().min(0).max(1).optional(),
+  holePlacement: z.enum(["top", "left", "right", "bottom"]).optional(),
 });
 
 const bodySchema = z

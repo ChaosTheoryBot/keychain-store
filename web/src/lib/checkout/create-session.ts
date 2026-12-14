@@ -27,6 +27,9 @@ export type CheckoutLineInput = {
   nfcEnabled: boolean;
   nfcUrl?: string | null;
   notes?: string;
+  shape?: "contour" | "shape" | string | null;
+  cornerRoundness?: number | null;
+  holePlacement?: "top" | "left" | "right" | "bottom" | string | null;
 };
 
 export type CreateCheckoutInput = {
@@ -63,13 +66,27 @@ function lineToConfiguration(
   line: CheckoutLineInput,
   shippingAddress: Record<string, unknown> | null,
 ): unknown {
+  const shape = line.shape === "shape" ? "shape" : "contour";
+  const holePlacement =
+    line.holePlacement === "left" ||
+    line.holePlacement === "right" ||
+    line.holePlacement === "bottom"
+      ? line.holePlacement
+      : "top";
+  const cornerRoundness = Math.min(
+    1,
+    Math.max(
+      0,
+      typeof line.cornerRoundness === "number" ? line.cornerRoundness : 0.35,
+    ),
+  );
   return {
     productId: DEFAULT_PRODUCT_ID,
     designId: line.designId ?? undefined,
     quantity: line.quantity,
-    shape: "contour",
-    holePlacement: "top",
-    cornerRoundness: 0.35,
+    shape,
+    holePlacement,
+    cornerRoundness,
     size: {
       widthMm: PRINT_DEFAULTS.widthMm,
       heightMm: PRINT_DEFAULTS.heightMm,

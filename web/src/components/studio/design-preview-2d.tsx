@@ -1,47 +1,248 @@
 "use client";
 
+import { useEffect, useRef, useState } from "react";
+import { PRINT_DEFAULTS } from "@/config/print-defaults";
+import {
+  buildShapePlate,
+  normalizeLoopSide,
+  normalizeShapeMode,
+  type LoopSide,
+  type Point2,
+  type ShapeMode,
+} from "@/lib/preview/plate-geometry";
+import {
+  extractSilhouetteFromImageUrl,
+  type SilhouettePath,
+} from "@/lib/preview/silhouette";
+import { sizePlateFromArtAspect } from "@/lib/preview/plate-geometry";
+
 type Props = {
   imageUrl?: string | null;
   title?: string;
   className?: string;
+  shape?: ShapeMode | string;
+  cornerRoundness?: number;
+  holePlacement?: LoopSide | string;
 };
 
+function drawPath(
+  ctx: CanvasRenderingContext2D,
+  pts: Point2[],
+  scale: number,
+  cx: number,
+  cy: number,
+) {
+  if (pts.length < 2) return;
+  ctx.beginPath();
+  for (let i = 0; i < pts.length; i++) {
+    const p = pts[i]!;
+    const x = cx + p.x * scale;
+    const y = cy - p.y * scale; // Y up → canvas Y down
+    if (i === 0) ctx.moveTo(x, y);
+    else ctx.lineTo(x, y);
+  }
+  ctx.closePath();
+}
+
 /**
- * Flat 2D design preview for MakerWorld image-to-keychain handoff.
- * (3D Contour/Shape preview is archived under web/src/archive/.)
+ * 2D keychain preview: Contour or Shape plate with integrated loop hole.
+ * Matches the baked MakerWorld export silhouette (no 3D).
  */
 export function DesignPreview2d({
   imageUrl,
   title = "Design preview",
   className,
+  shape: shapeProp = "contour",
+  cornerRoundness = 0.35,
+  holePlacement = "top",
 }: Props) {
+  const canvasRef = useRef<HTMLCanvasElement>(null);
+  const [status, setStatus] = useState<"idle" | "drawing" | "ready" | "error">(
+    "idle",
+  );
+
+  useEffect(() => {
+    const canvas = canvasRef.current;
+    if (!canvas || !imageUrl) {
+      setStatus("idle");
+      return;
+    }
+
+    let cancelled = false;
+    setStatus("drawing");
+
+    void (async () => {
+      try {
+        const shape = normalizeShapeMode(shapeProp);
+        const loop = normalizeLoopSide(holePlacement);
+        const img = await loadImage(imageUrl);
+        if (cancelled) return;
+
+        const artW = img.naturalWidth || img.width;
+        const artH = img.naturalHeight || img.height;
+        const sized = sizePlateFromArtAspect(artW, artH);
+
+        let plate: {
+          exterior: Point2[];
+          hole: { x: number; y: number; radiusMm: number };
+          widthMm: number;
+          heightMm: number;
+          artSafeHalfW: number;
+          artSafeHalfH: number;
+        };
+
+        if (shape === "shape") {
+          const built = buildShapePlate({
+            widthMm: sized.widthMm,
+            heightMm: sized.heightMm,
+            roundness: cornerRoundness,
+            loopSide: loop,
+            holeDiameterMm: PRINT_DEFAULTS.holeDiameterMm,
+            wallMm: PRINT_DEFAULTS.holeWallMm,
+            artHalfW: sized.widthMm / 2 - PRINT_DEFAULTS.borderMm,
+            artHalfH: sized.heightMm / 2 - PRINT_DEFAULTS.borderMm,
+          });
+          plate = built;
+        } else {
+          const sil: SilhouettePath | null = await extractSilhouetteFromImageUrl(
+            imageUrl,
+            sized.widthMm,
+            sized.heightMm,
+            PRINT_DEFAULTS.holeDiameterMm,
+            PRINT_DEFAULTS.borderMm,
+            loop,
+            PRINT_DEFAULTS.holeWallMm,
+          );
+          if (!sil) {
+            const built = buildShapePlate({
+              widthMm: sized.widthMm,
+              heightMm: sized.heightMm,
+              roundness: 0.35,
+              loopSide: loop,
+            });
+            plate = built;
+          } else {
+            plate = {
+              exterior: sil.exterior,
+              hole: sil.hole,
+              widthMm: sil.widthMm,
+              heightMm: sil.heightMm,
+              artSafeHalfW: sil.widthMm / 2 - PRINT_DEFAULTS.borderMm,
+              artSafeHalfH: sil.heightMm / 2 - PRINT_DEFAULTS.borderMm,
+            };
+          }
+        }
+
+        if (cancelled) return;
+
+        const pad = 4;
+        const css = 360;
+        const scale = css / Math.max(plate.widthMm + pad * 2, plate.heightMm + pad * 2);
+        const w = Math.round((plate.widthMm + pad * 2) * scale);
+        const h = Math.round((plate.heightMm + pad * 2) * scale);
+        canvas.width = w;
+        canvas.height = h;
+        const ctx = canvas.getContext("2d");
+        if (!ctx) return;
+        ctx.clearRect(0, 0, w, h);
+        const cx = w / 2;
+        const cy = h / 2;
+
+        // Plate body
+        drawPath(ctx, plate.exterior, scale, cx, cy);
+        ctx.fillStyle = "#F5F5F0";
+        ctx.fill();
+
+        // Artwork clipped to plate
+        ctx.save();
+        drawPath(ctx, plate.exterior, scale, cx, cy);
+        ctx.clip();
+        const artWmm = plate.artSafeHalfW * 2;
+        const artHmm = plate.artSafeHalfH * 2;
+        const ax = cx - plate.artSafeHalfW * scale;
+        const ay = cy - plate.artSafeHalfH * scale;
+        ctx.drawImage(img, ax, ay, artWmm * scale, artHmm * scale);
+        ctx.restore();
+
+        // Punch loop hole
+        ctx.save();
+        ctx.globalCompositeOperation = "destination-out";
+        ctx.beginPath();
+        ctx.arc(
+          cx + plate.hole.x * scale,
+          cy - plate.hole.y * scale,
+          plate.hole.radiusMm * scale,
+          0,
+          Math.PI * 2,
+        );
+        ctx.fill();
+        ctx.restore();
+
+        // Outline for clarity
+        drawPath(ctx, plate.exterior, scale, cx, cy);
+        ctx.strokeStyle = "rgba(30,30,30,0.35)";
+        ctx.lineWidth = 1.5;
+        ctx.stroke();
+        ctx.beginPath();
+        ctx.arc(
+          cx + plate.hole.x * scale,
+          cy - plate.hole.y * scale,
+          plate.hole.radiusMm * scale,
+          0,
+          Math.PI * 2,
+        );
+        ctx.strokeStyle = "rgba(30,30,30,0.45)";
+        ctx.stroke();
+
+        setStatus("ready");
+      } catch {
+        if (!cancelled) setStatus("error");
+      }
+    })();
+
+    return () => {
+      cancelled = true;
+    };
+  }, [imageUrl, shapeProp, cornerRoundness, holePlacement]);
+
   return (
     <div
       className={`overflow-hidden rounded-2xl border border-border bg-warm-wash ${className ?? ""}`}
     >
       <div className="flex aspect-square items-center justify-center p-4 sm:p-6">
         {imageUrl ? (
-          // eslint-disable-next-line @next/next/no-img-element
-          <img
-            src={imageUrl}
-            alt={title}
+          <canvas
+            ref={canvasRef}
             className="max-h-full max-w-full object-contain drop-shadow-sm"
+            aria-label={title}
           />
         ) : (
           <div className="max-w-[16rem] text-center">
             <p className="font-display text-lg font-semibold text-charcoal">
-              Your 2D design
+              Your keychain shape
             </p>
             <p className="mt-2 text-sm text-muted">
-              Generate with AI or upload a plain logo. The flat image is what
-              Shock converts in MakerWorld.
+              Contour or Shape plate with a hanging loop — MakerWorld reads this
+              silhouette.
             </p>
           </div>
         )}
       </div>
       <p className="border-t border-border bg-background-elevated px-3 py-2 text-center text-[11px] font-semibold uppercase tracking-wider text-soft-gray">
-        Flat 2D · MakerWorld-ready
+        {status === "drawing"
+          ? "Drawing plate + loop…"
+          : "2D plate · loop · MakerWorld-ready"}
       </p>
     </div>
   );
+}
+
+function loadImage(url: string): Promise<HTMLImageElement> {
+  return new Promise((resolve, reject) => {
+    const img = new Image();
+    img.crossOrigin = "anonymous";
+    img.onload = () => resolve(img);
+    img.onerror = () => reject(new Error("image_load_failed"));
+    img.src = url;
+  });
 }

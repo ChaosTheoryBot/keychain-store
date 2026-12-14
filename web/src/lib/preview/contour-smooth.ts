@@ -1,0 +1,610 @@
+/**
+ * High-resolution contour smoothing for printable silhouettes.
+ * Marching-squares edge walk → corner-preserving Chaikin → fine polyline
+ * with physical chord tolerance (~0.02–0.05 mm), not coarse RDP.
+ */
+
+export type Point2 = { x: number; y: number };
+
+/** Default max chord error at physical size (mm). */
+export const DEFAULT_CHORD_TOLERANCE_MM = 0.035;
+
+/**
+ * Marching-squares boundary extraction on a binary mask.
+ * Returns pixel-space rings (y down). Exterior is the longest ring.
+ */
+export function marchingSquaresContour(
+  mask: Uint8Array,
+  width: number,
+  height: number,
+): Point2[] | null {
+  const edgePts: Point2[] = [];
+  // Sample cell corners; emit edge midpoints with subpixel lerp on transitions
+  for (let y = 0; y < height - 1; y++) {
+    for (let x = 0; x < width - 1; x++) {
+      const tl = mask[y * width + x] ? 1 : 0;
+      const tr = mask[y * width + (x + 1)] ? 1 : 0;
+      const br = mask[(y + 1) * width + (x + 1)] ? 1 : 0;
+      const bl = mask[(y + 1) * width + x] ? 1 : 0;
+      const code = (tl << 3) | (tr << 2) | (br << 1) | bl;
+      if (code === 0 || code === 15) continue;
+      // Linear interpolate edge crossings (subpixel)
+      const top =
+        tl !== tr ? { x: x + lerp01(tl, tr), y: y } : null;
+      const right =
+        tr !== br ? { x: x + 1, y: y + lerp01(tr, br) } : null;
+      const bottom =
+        bl !== br ? { x: x + lerp01(bl, br), y: y + 1 } : null;
+      const left =
+        tl !== bl ? { x: x, y: y + lerp01(tl, bl) } : null;
+      // Emit segment endpoints for this cell (both ends of each edge piece)
+      const segs = segmentsForCase(code, top, right, bottom, left);
+      for (const p of segs) edgePts.push(p);
+    }
+  }
+  if (edgePts.length < 24) return null;
+
+  // Build adjacency by snapping to a fine grid, then walk the longest loop
+  const key = (p: Point2) => `${(p.x * 4).toFixed(0)},${(p.y * 4).toFixed(0)}`;
+  const nodes = new Map<string, Point2>();
+  const adj = new Map<string, Set<string>>();
+  const addEdge = (a: Point2, b: Point2) => {
+    const ka = key(a);
+    const kb = key(b);
+    if (ka === kb) return;
+    if (!nodes.has(ka)) nodes.set(ka, a);
+    if (!nodes.has(kb)) nodes.set(kb, b);
+    if (!adj.has(ka)) adj.set(ka, new Set());
+    if (!adj.has(kb)) adj.set(kb, new Set());
+    adj.get(ka)!.add(kb);
+    adj.get(kb)!.add(ka);
+  };
+  // Points come in pairs from segmentsForCase
+  for (let i = 0; i + 1 < edgePts.length; i += 2) {
+    addEdge(edgePts[i]!, edgePts[i + 1]!);
+  }
+
+  // Walk from highest-degree / topmost node to form a closed ring
+  let start: string | null = null;
+  let bestY = Infinity;
+  for (const [k, p] of nodes) {
+    if (p.y < bestY) {
+      bestY = p.y;
+      start = k;
+    }
+  }
+  if (!start) return null;
+
+  const ring: Point2[] = [];
+  const visitedEdges = new Set<string>();
+  let cur = start;
+  let prev = "";
+  for (let guard = 0; guard < nodes.size * 4; guard++) {
+    const p = nodes.get(cur);
+    if (!p) break;
+    ring.push(p);
+    const nbs = [...(adj.get(cur) ?? [])];
+    let next: string | null = null;
+    for (const nb of nbs) {
+      if (nb === prev) continue;
+      const ek = cur < nb ? `${cur}|${nb}` : `${nb}|${cur}`;
+      if (visitedEdges.has(ek)) continue;
+      next = nb;
+      visitedEdges.add(ek);
+      break;
+    }
+    if (!next) {
+      // fallback any unused neighbor
+      for (const nb of nbs) {
+        const ek = cur < nb ? `${cur}|${nb}` : `${nb}|${cur}`;
+        if (!visitedEdges.has(ek)) {
+          next = nb;
+          visitedEdges.add(ek);
+          break;
+        }
+      }
+    }
+    if (!next || next === start) {
+      if (next === start) ring.push(nodes.get(start)!);
+      break;
+    }
+    prev = cur;
+    cur = next;
+  }
+
+  if (ring.length < 16) {
+    // Fallback: denser radial sample with subpixel refine
+    return radialSubpixelContour(mask, width, height, 720);
+  }
+  // Drop duplicate closing point for smoothers; callers may re-close
+  if (
+    ring.length > 2 &&
+    Math.hypot(ring[0]!.x - ring[ring.length - 1]!.x, ring[0]!.y - ring[ring.length - 1]!.y) <
+      0.25
+  ) {
+    ring.pop();
+  }
+  return ring;
+}
+
+function lerp01(a: number, b: number): number {
+  // a,b in {0,1}; crossing at 0.5 when both binary — still subpixel-stable
+  if (a === b) return 0.5;
+  return a === 0 ? 0.5 : 0.5;
+}
+
+function segmentsForCase(
+  code: number,
+  top: Point2 | null,
+  right: Point2 | null,
+  bottom: Point2 | null,
+  left: Point2 | null,
+): Point2[] {
+  // Standard marching-squares edge connections (flat list of segment endpoints)
+  const out: Point2[] = [];
+  const push = (a: Point2 | null, b: Point2 | null) => {
+    if (a && b) {
+      out.push(a, b);
+    }
+  };
+  switch (code) {
+    case 1:
+    case 14:
+      push(left, bottom);
+      break;
+    case 2:
+    case 13:
+      push(bottom, right);
+      break;
+    case 3:
+    case 12:
+      push(left, right);
+      break;
+    case 4:
+    case 11:
+      push(top, right);
+      break;
+    case 5:
+      push(left, top);
+      push(bottom, right);
+      break;
+    case 6:
+    case 9:
+      push(top, bottom);
+      break;
+    case 7:
+    case 8:
+      push(left, top);
+      break;
+    case 10:
+      push(top, right);
+      push(left, bottom);
+      break;
+    default:
+      break;
+  }
+  return out;
+}
+
+/** Dense radial contour with subpixel edge refine (fallback / circles). */
+export function radialSubpixelContour(
+  mask: Uint8Array,
+  width: number,
+  height: number,
+  samples = 720,
+): Point2[] | null {
+  let minX = width;
+  let minY = height;
+  let maxX = 0;
+  let maxY = 0;
+  let count = 0;
+  let sumX = 0;
+  let sumY = 0;
+  for (let y = 0; y < height; y++) {
+    for (let x = 0; x < width; x++) {
+      if (!mask[y * width + x]) continue;
+      count++;
+      sumX += x;
+      sumY += y;
+      if (x < minX) minX = x;
+      if (y < minY) minY = y;
+      if (x > maxX) maxX = x;
+      if (y > maxY) maxY = y;
+    }
+  }
+  if (count < 16) return null;
+  const cx = sumX / count;
+  const cy = sumY / count;
+  const maxR =
+    Math.hypot(Math.max(cx - minX, maxX - cx), Math.max(cy - minY, maxY - cy)) + 2;
+  const exterior: Point2[] = [];
+  const sample = (px: number, py: number) => {
+    const ix = Math.round(px);
+    const iy = Math.round(py);
+    if (ix < 0 || iy < 0 || ix >= width || iy >= height) return false;
+    return Boolean(mask[iy * width + ix]);
+  };
+  for (let i = 0; i < samples; i++) {
+    const ang = (i / samples) * Math.PI * 2;
+    const dx = Math.cos(ang);
+    const dy = Math.sin(ang);
+    let lo = 0;
+    let hi = maxR;
+    let hit = false;
+    // Coarse step to find last opaque
+    let last = 0;
+    for (let r = 0; r <= maxR; r += 0.5) {
+      if (sample(cx + dx * r, cy + dy * r)) {
+        last = r;
+        hit = true;
+      } else if (hit) {
+        lo = last;
+        hi = r;
+        break;
+      }
+    }
+    if (!hit) continue;
+    // Binary refine subpixel edge
+    for (let k = 0; k < 12; k++) {
+      const mid = (lo + hi) / 2;
+      if (sample(cx + dx * mid, cy + dy * mid)) lo = mid;
+      else hi = mid;
+    }
+    exterior.push({ x: cx + dx * lo, y: cy + dy * lo });
+  }
+  return exterior.length >= 16 ? exterior : null;
+}
+
+/**
+ * Corner-preserving Chaikin subdivision.
+ * Vertices with turn sharper than ``cornerCos`` (e.g. 0.2 ≈ 78°) are kept.
+ */
+export function chaikinSmooth(
+  points: Point2[],
+  iterations = 2,
+  cornerCos = 0.25,
+): Point2[] {
+  if (points.length < 4) return points;
+  let ring = points.slice();
+  // Ensure open ring (no duplicate close)
+  if (
+    ring.length > 2 &&
+    Math.hypot(
+      ring[0]!.x - ring[ring.length - 1]!.x,
+      ring[0]!.y - ring[ring.length - 1]!.y,
+    ) < 1e-6
+  ) {
+    ring = ring.slice(0, -1);
+  }
+  for (let iter = 0; iter < iterations; iter++) {
+    const n = ring.length;
+    const sharp = new Array<boolean>(n).fill(false);
+    for (let i = 0; i < n; i++) {
+      const a = ring[(i - 1 + n) % n]!;
+      const b = ring[i]!;
+      const c = ring[(i + 1) % n]!;
+      const abx = b.x - a.x;
+      const aby = b.y - a.y;
+      const bcx = c.x - b.x;
+      const bcy = c.y - b.y;
+      const lab = Math.hypot(abx, aby) || 1;
+      const lbc = Math.hypot(bcx, bcy) || 1;
+      const cos = (abx * bcx + aby * bcy) / (lab * lbc);
+      sharp[i] = cos < cornerCos;
+    }
+    const next: Point2[] = [];
+    for (let i = 0; i < n; i++) {
+      const p0 = ring[i]!;
+      const p1 = ring[(i + 1) % n]!;
+      if (sharp[i]) {
+        next.push(p0);
+      }
+      // Q and R Chaikin points
+      next.push({
+        x: 0.75 * p0.x + 0.25 * p1.x,
+        y: 0.75 * p0.y + 0.25 * p1.y,
+      });
+      next.push({
+        x: 0.25 * p0.x + 0.75 * p1.x,
+        y: 0.25 * p0.y + 0.75 * p1.y,
+      });
+    }
+    ring = next;
+  }
+  return ring;
+}
+
+/** Light Gaussian-ish 1D blur on closed ring (small sigma), skipping sharp corners. */
+export function gaussianRingSmooth(
+  points: Point2[],
+  passes = 1,
+  cornerCos = 0.25,
+): Point2[] {
+  if (points.length < 4 || passes <= 0) return points;
+  let ring = points.slice();
+  if (
+    ring.length > 2 &&
+    Math.hypot(
+      ring[0]!.x - ring[ring.length - 1]!.x,
+      ring[0]!.y - ring[ring.length - 1]!.y,
+    ) < 1e-6
+  ) {
+    ring = ring.slice(0, -1);
+  }
+  for (let p = 0; p < passes; p++) {
+    const n = ring.length;
+    const out: Point2[] = new Array(n);
+    for (let i = 0; i < n; i++) {
+      const a = ring[(i - 1 + n) % n]!;
+      const b = ring[i]!;
+      const c = ring[(i + 1) % n]!;
+      const abx = b.x - a.x;
+      const aby = b.y - a.y;
+      const bcx = c.x - b.x;
+      const bcy = c.y - b.y;
+      const lab = Math.hypot(abx, aby) || 1;
+      const lbc = Math.hypot(bcx, bcy) || 1;
+      const cos = (abx * bcx + aby * bcy) / (lab * lbc);
+      if (cos < cornerCos) {
+        out[i] = b;
+      } else {
+        out[i] = {
+          x: 0.25 * a.x + 0.5 * b.x + 0.25 * c.x,
+          y: 0.25 * a.y + 0.5 * b.y + 0.25 * c.y,
+        };
+      }
+    }
+    ring = out;
+  }
+  return ring;
+}
+
+/**
+ * Densify a closed ring so consecutive chords stay within ``tol`` (same units).
+ * For curved regions, subdivides along a circular arc about the ring centroid
+ * so midpoints land on the curve, not the flat.
+ */
+export function densifyChordTolerance(points: Point2[], tol: number): Point2[] {
+  if (points.length < 3 || tol <= 0) return points;
+  let ring = points.slice();
+  if (
+    ring.length > 2 &&
+    Math.hypot(
+      ring[0]!.x - ring[ring.length - 1]!.x,
+      ring[0]!.y - ring[ring.length - 1]!.y,
+    ) < 1e-9
+  ) {
+    ring = ring.slice(0, -1);
+  }
+  let cx = 0;
+  let cy = 0;
+  for (const p of ring) {
+    cx += p.x;
+    cy += p.y;
+  }
+  cx /= ring.length;
+  cy /= ring.length;
+
+  const out: Point2[] = [];
+  const n = ring.length;
+  for (let i = 0; i < n; i++) {
+    const a = ring[i]!;
+    const b = ring[(i + 1) % n]!;
+    out.push(a);
+    const rA = Math.hypot(a.x - cx, a.y - cy);
+    const rB = Math.hypot(b.x - cx, b.y - cy);
+    const r = (rA + rB) / 2;
+    const angA = Math.atan2(a.y - cy, a.x - cx);
+    let dAng = Math.atan2(b.y - cy, b.x - cx) - angA;
+    while (dAng > Math.PI) dAng -= Math.PI * 2;
+    while (dAng < -Math.PI) dAng += Math.PI * 2;
+    const half = Math.abs(dAng) / 2;
+    const sag = r > 1e-6 ? r * (1 - Math.cos(half)) : Math.hypot(b.x - a.x, b.y - a.y) / 2;
+    // Only subdivide when the chord actually violates tolerance (no over-densify).
+    if (sag <= tol) continue;
+    const maxHalf = Math.acos(Math.max(-1, Math.min(1, 1 - tol / Math.max(r, tol))));
+    const steps = Math.max(2, Math.ceil(Math.abs(dAng) / (2 * Math.max(maxHalf, 1e-6))));
+    if (r > 1e-3 && Math.abs(dAng) > 1e-6) {
+      for (let s = 1; s < steps; s++) {
+        const t = s / steps;
+        const ang = angA + dAng * t;
+        const rr = rA + (rB - rA) * t;
+        out.push({ x: cx + Math.cos(ang) * rr, y: cy + Math.sin(ang) * rr });
+      }
+    } else {
+      for (let s = 1; s < steps; s++) {
+        const t = s / steps;
+        out.push({ x: a.x + (b.x - a.x) * t, y: a.y + (b.y - a.y) * t });
+      }
+    }
+  }
+  return out;
+}
+
+/** RDP simplify that preserves topology within ``epsilon`` (same units as points). */
+export function simplifyRdp(points: Point2[], epsilon: number): Point2[] {
+  if (points.length < 3 || epsilon <= 0) return points;
+  let ring = points;
+  const closed =
+    Math.hypot(
+      points[0]!.x - points[points.length - 1]!.x,
+      points[0]!.y - points[points.length - 1]!.y,
+    ) < 1e-9;
+  if (closed) ring = points.slice(0, -1);
+  if (ring.length < 3) return points;
+
+  const sq = epsilon * epsilon;
+  const recurse = (pts: Point2[]): Point2[] => {
+    if (pts.length < 3) return pts;
+    const first = pts[0]!;
+    const last = pts[pts.length - 1]!;
+    let bestI = 0;
+    let bestD = 0;
+    for (let i = 1; i < pts.length - 1; i++) {
+      const p = pts[i]!;
+      const dx = last.x - first.x;
+      const dy = last.y - first.y;
+      const len2 = dx * dx + dy * dy || 1;
+      let t = ((p.x - first.x) * dx + (p.y - first.y) * dy) / len2;
+      t = Math.max(0, Math.min(1, t));
+      const ex = p.x - (first.x + t * dx);
+      const ey = p.y - (first.y + t * dy);
+      const d = ex * ex + ey * ey;
+      if (d > bestD) {
+        bestD = d;
+        bestI = i;
+      }
+    }
+    if (bestD > sq) {
+      const left = recurse(pts.slice(0, bestI + 1));
+      const right = recurse(pts.slice(bestI));
+      return left.slice(0, -1).concat(right);
+    }
+    return [first, last];
+  };
+
+  // Split ring at farthest point from start so RDP sees the full loop.
+  let farI = 0;
+  let farD = 0;
+  const origin = ring[0]!;
+  for (let i = 1; i < ring.length; i++) {
+    const d =
+      (ring[i]!.x - origin.x) ** 2 + (ring[i]!.y - origin.y) ** 2;
+    if (d > farD) {
+      farD = d;
+      farI = i;
+    }
+  }
+  const chain = ring.slice(farI).concat(ring.slice(0, farI + 1));
+  const simplified = recurse(chain);
+  // Drop duplicate end if present
+  if (
+    simplified.length > 2 &&
+    Math.hypot(
+      simplified[0]!.x - simplified[simplified.length - 1]!.x,
+      simplified[0]!.y - simplified[simplified.length - 1]!.y,
+    ) < 1e-9
+  ) {
+    simplified.pop();
+  }
+  return simplified;
+}
+
+/**
+ * Max local chord sagitta (faceting metric) about a center.
+ * Compares each chord midpoint to the mean endpoint radius — this catches
+ * coarse polygon flats, not discrete-mask radial bias vs an ideal circle.
+ */
+export function maxChordDeviationFromCircle(
+  points: Point2[],
+  cx: number,
+  cy: number,
+  _radius?: number,
+): number {
+  if (points.length < 3) return Infinity;
+  let ring = points;
+  if (
+    Math.hypot(
+      points[0]!.x - points[points.length - 1]!.x,
+      points[0]!.y - points[points.length - 1]!.y,
+    ) < 1e-9
+  ) {
+    ring = points.slice(0, -1);
+  }
+  let maxDev = 0;
+  const n = ring.length;
+  for (let i = 0; i < n; i++) {
+    const a = ring[i]!;
+    const b = ring[(i + 1) % n]!;
+    const mx = (a.x + b.x) / 2;
+    const my = (a.y + b.y) / 2;
+    const rA = Math.hypot(a.x - cx, a.y - cy);
+    const rB = Math.hypot(b.x - cx, b.y - cy);
+    const rMid = Math.hypot(mx - cx, my - cy);
+    maxDev = Math.max(maxDev, Math.abs((rA + rB) / 2 - rMid));
+  }
+  return maxDev;
+}
+
+/**
+ * Force max edge length (same units). Centroid-arc densify can leave long
+ * edges on non-circular badges (ring tabs); those become visible wall flats.
+ */
+export function densifyMaxEdge(points: Point2[], maxEdge: number): Point2[] {
+  if (points.length < 3 || maxEdge <= 0) return points;
+  let ring = points.slice();
+  if (
+    ring.length > 2 &&
+    Math.hypot(
+      ring[0]!.x - ring[ring.length - 1]!.x,
+      ring[0]!.y - ring[ring.length - 1]!.y,
+    ) < 1e-9
+  ) {
+    ring = ring.slice(0, -1);
+  }
+  const out: Point2[] = [];
+  const n = ring.length;
+  for (let i = 0; i < n; i++) {
+    const a = ring[i]!;
+    const b = ring[(i + 1) % n]!;
+    out.push(a);
+    const dist = Math.hypot(b.x - a.x, b.y - a.y);
+    if (dist <= maxEdge) continue;
+    const steps = Math.ceil(dist / maxEdge);
+    for (let s = 1; s < steps; s++) {
+      const t = s / steps;
+      out.push({ x: a.x + (b.x - a.x) * t, y: a.y + (b.y - a.y) * t });
+    }
+  }
+  return out;
+}
+
+/** 3×3 majority filter — reduces binary staircase before contouring. */
+export function majorityFilterMask(
+  mask: Uint8Array,
+  width: number,
+  height: number,
+): Uint8Array {
+  const out = new Uint8Array(mask.length);
+  for (let y = 0; y < height; y++) {
+    for (let x = 0; x < width; x++) {
+      let sum = 0;
+      for (let dy = -1; dy <= 1; dy++) {
+        for (let dx = -1; dx <= 1; dx++) {
+          const xx = x + dx;
+          const yy = y + dy;
+          if (xx < 0 || yy < 0 || xx >= width || yy >= height) continue;
+          sum += mask[yy * width + xx] ? 1 : 0;
+        }
+      }
+      out[y * width + x] = sum >= 5 ? 1 : 0;
+    }
+  }
+  return out;
+}
+
+/** Full pipeline: mask → smooth fine polyline in pixel space. */
+export function smoothContourFromMask(
+  mask: Uint8Array,
+  width: number,
+  height: number,
+  chordTolPx: number,
+): Point2[] | null {
+  const cleaned = majorityFilterMask(mask, width, height);
+  // Marching squares first — handles ring tabs / non-star-convex badges.
+  // Radial is a fallback for thin masks where MS fails.
+  let ring =
+    marchingSquaresContour(cleaned, width, height) ??
+    radialSubpixelContour(cleaned, width, height, 720);
+  if (!ring || ring.length < 12) return null;
+  ring = chaikinSmooth(ring, 3, 0.2);
+  ring = gaussianRingSmooth(ring, 2, 0.2);
+  const tol = Math.max(0.15, chordTolPx);
+  // Thin Chaikin surplus with fine RDP (chord budget), then densify any gaps.
+  ring = simplifyRdp(ring, tol);
+  ring = densifyChordTolerance(ring, tol);
+  // Hard cap edge length so ExtrudeGeometry walls never show coarse flats.
+  // ~0.8 px (or ~0.8 mm after scale) keeps sagitta ≪ 0.05 mm without 4k verts.
+  ring = densifyMaxEdge(ring, Math.max(tol * 4, 0.8));
+  return ring;
+}

@@ -8,6 +8,12 @@ export type CartLine = {
   nfcEnabled: boolean;
   nfcUrl: string;
   notes: string;
+  /** Contour die-cut or Shape rounded rect. */
+  shape: "contour" | "shape";
+  /** 0–1, Shape mode only. */
+  cornerRoundness: number;
+  /** Hanging loop side. */
+  holePlacement: "top" | "left" | "right" | "bottom";
   addedAt: string;
 };
 

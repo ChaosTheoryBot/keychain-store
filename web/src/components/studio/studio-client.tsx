@@ -7,9 +7,15 @@ import {
   type StudioStyle,
 } from "@/config/studio";
 import { AMS_MAX_FILAMENT_COLORS } from "@/config/print-defaults";
+import {
+  DEFAULT_CORNER_ROUNDNESS,
+  HOLE_PLACEMENT_OPTIONS,
+  SHAPE_OPTIONS,
+} from "@/config/product";
 import { DesignPreview2d } from "@/components/studio/design-preview-2d";
 import { GenerationProgress } from "@/components/studio/generation-progress";
 import { QualityGatePanel } from "@/components/studio/quality-gate-panel";
+import type { LoopSide, ShapeMode } from "@/lib/preview/plate-geometry";
 import {
   assessArtworkQuality,
   type QualityAssessment,
@@ -78,6 +84,9 @@ export function StudioClient({ signedIn, userEmail }: Props) {
   const [result, setResult] = useState<GenResult | null>(null);
   const [history, setHistory] = useState<HistoryItem[]>([]);
   const [confirmed, setConfirmed] = useState(false);
+  const [shape, setShape] = useState<ShapeMode>("contour");
+  const [cornerRoundness, setCornerRoundness] = useState(DEFAULT_CORNER_ROUNDNESS);
+  const [holePlacement, setHolePlacement] = useState<LoopSide>("top");
 
   async function assessFile(next: File | null) {
     setUploadQuality(null);
@@ -231,15 +240,21 @@ export function StudioClient({ signedIn, userEmail }: Props) {
         body: JSON.stringify({
           designId: result.designId,
           assetId,
-          shape: "contour",
-          cornerRoundness: 0.35,
-          holePlacement: "top",
+          shape,
+          cornerRoundness,
+          holePlacement,
         }),
       });
       const data = await res.json();
       if (!res.ok) {
         setError(data.error ?? "Could not save design");
         return;
+      }
+      // Prefer baked plate preview from approve when returned.
+      if (data.previewUrl && typeof data.previewUrl === "string") {
+        setResult((prev) =>
+          prev ? { ...prev, previewUrl: data.previewUrl as string } : prev,
+        );
       }
       setConfirmed(true);
       await loadHistory();
@@ -405,6 +420,78 @@ export function StudioClient({ signedIn, userEmail }: Props) {
           </>
         ) : null}
 
+        <fieldset className="mt-6">
+          <legend className="text-sm font-medium text-charcoal">
+            Keychain shape
+          </legend>
+          <p className="mt-1 text-xs text-soft-gray">
+            Contour follows your artwork; Shape is a rounded rectangle sized to
+            the logo. Loop side sets the hanging ring tab.
+          </p>
+          <div className="mt-2 flex flex-wrap gap-2">
+            {SHAPE_OPTIONS.map((opt) => (
+              <button
+                key={opt.id}
+                type="button"
+                onClick={() => {
+                  setShape(opt.id);
+                  setConfirmed(false);
+                }}
+                className={`min-h-11 rounded-full px-3 py-2 text-xs font-semibold transition ${
+                  shape === opt.id
+                    ? "bg-accent text-white"
+                    : "border border-border bg-background-elevated text-charcoal"
+                }`}
+              >
+                {opt.label}
+              </button>
+            ))}
+          </div>
+        </fieldset>
+
+        {shape === "shape" ? (
+          <label className="mt-4 block text-sm font-medium text-charcoal">
+            Corner roundness
+            <input
+              type="range"
+              min={0}
+              max={100}
+              value={Math.round(cornerRoundness * 100)}
+              onChange={(e) => {
+                setCornerRoundness(Number(e.target.value) / 100);
+                setConfirmed(false);
+              }}
+              className="mt-2 w-full accent-[var(--accent)]"
+            />
+            <span className="mt-1 block text-xs text-soft-gray">
+              {Math.round(cornerRoundness * 100)}% — square → pill
+            </span>
+          </label>
+        ) : null}
+
+        <fieldset className="mt-4">
+          <legend className="text-sm font-medium text-charcoal">Loop side</legend>
+          <div className="mt-2 flex flex-wrap gap-2">
+            {HOLE_PLACEMENT_OPTIONS.map((opt) => (
+              <button
+                key={opt.id}
+                type="button"
+                onClick={() => {
+                  setHolePlacement(opt.id);
+                  setConfirmed(false);
+                }}
+                className={`min-h-11 rounded-full px-3 py-2 text-xs font-semibold transition ${
+                  holePlacement === opt.id
+                    ? "bg-accent text-white"
+                    : "border border-border bg-background-elevated text-charcoal"
+                }`}
+              >
+                {opt.label}
+              </button>
+            ))}
+          </div>
+        </fieldset>
+
         {progress ? <GenerationProgress progress={progress} /> : null}
 
         <div className="mt-8 flex flex-wrap gap-3">
@@ -440,7 +527,7 @@ export function StudioClient({ signedIn, userEmail }: Props) {
           </button>
           {confirmed && result ? (
             <a
-              href={`/configure?design=${encodeURIComponent(result.designId)}`}
+              href={`/configure?design=${encodeURIComponent(result.designId)}&shape=${encodeURIComponent(shape)}&roundness=${encodeURIComponent(String(cornerRoundness))}&loop=${encodeURIComponent(holePlacement)}`}
               className="inline-flex min-h-12 items-center rounded-full bg-accent px-5 py-3 text-sm font-semibold text-white transition hover:bg-accent-hover"
             >
               Continue to order
@@ -533,7 +620,7 @@ export function StudioClient({ signedIn, userEmail }: Props) {
                     </p>
                     <p className="text-xs text-muted">{item.status}</p>
                     <a
-                      href={`/configure?design=${encodeURIComponent(item.id)}`}
+                      href={`/configure?design=${encodeURIComponent(item.id)}&shape=${encodeURIComponent(shape)}&roundness=${encodeURIComponent(String(cornerRoundness))}&loop=${encodeURIComponent(holePlacement)}`}
                       className="text-xs font-semibold text-accent"
                     >
                       Order this design
@@ -547,10 +634,15 @@ export function StudioClient({ signedIn, userEmail }: Props) {
       </section>
 
       <section className="lg:sticky lg:top-24 lg:self-start">
-        <DesignPreview2d imageUrl={previewUrl} />
+        <DesignPreview2d
+          imageUrl={previewUrl}
+          shape={shape}
+          cornerRoundness={cornerRoundness}
+          holePlacement={holePlacement}
+        />
         <p className="mt-2 text-xs text-muted">
-          Flat 2D preview only — Contour/Shape/3D geometry is archived. Shock
-          manufactures from this image in MakerWorld.
+          Preview includes plate + hanging loop. Confirm bakes this silhouette
+          into the saved design for MakerWorld.
         </p>
       </section>
     </div>

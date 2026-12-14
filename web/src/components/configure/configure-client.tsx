@@ -38,7 +38,22 @@ export function ConfigureClient({
     quantity?: number;
     nfc?: { enabled?: boolean; targetUrl?: string | null };
     notes?: string;
+    shape?: string;
+    cornerRoundness?: number;
+    holePlacement?: string;
   };
+  const shape =
+    reorder.shape === "shape" ? ("shape" as const) : ("contour" as const);
+  const cornerRoundness =
+    typeof reorder.cornerRoundness === "number"
+      ? Math.min(1, Math.max(0, reorder.cornerRoundness))
+      : 0.35;
+  const holePlacement =
+    reorder.holePlacement === "left" ||
+    reorder.holePlacement === "right" ||
+    reorder.holePlacement === "bottom"
+      ? reorder.holePlacement
+      : ("top" as const);
 
   const [quantity, setQuantity] = useState(
     Math.max(1, reorder.quantity ?? 1),
@@ -128,6 +143,9 @@ export function ConfigureClient({
       nfcEnabled,
       nfcUrl: nfcEnabled ? nfcUrl.trim() : "",
       notes: notes.trim(),
+      shape,
+      cornerRoundness,
+      holePlacement,
     });
     setAdded(true);
     router.push("/cart");
@@ -257,7 +275,19 @@ export function ConfigureClient({
       </section>
 
       <aside className="space-y-4 lg:sticky lg:top-24 lg:self-start">
-        <DesignPreview2d imageUrl={previewUrl} title="Line design" />
+        <DesignPreview2d
+          imageUrl={previewUrl}
+          title="Line design"
+          shape={shape}
+          cornerRoundness={cornerRoundness}
+          holePlacement={holePlacement}
+        />
+        <p className="text-xs text-muted">
+          {shape === "contour" ? "Contour" : "Shape"} · loop {holePlacement}
+          {shape === "shape"
+            ? ` · roundness ${Math.round(cornerRoundness * 100)}%`
+            : ""}
+        </p>
         <div className="rounded-2xl border border-border bg-background-elevated p-4">
           <p className="text-xs font-semibold uppercase tracking-wider text-soft-gray">
             Line price
