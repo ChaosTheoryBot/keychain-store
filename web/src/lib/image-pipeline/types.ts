@@ -18,7 +18,12 @@ export type PipelineWarning =
   | { code: "too_many_colors"; message: string; detail: { count: number; max: number } }
   | { code: "fine_detail"; message: string; detail: { edgeRatio: number } }
   | { code: "unmapped_color"; message: string; detail: { hex: string } }
-  | { code: "low_contrast"; message: string };
+  | { code: "low_contrast"; message: string }
+  | {
+      code: "gaps_closed" | "narrow_gaps" | "features_thickened" | "strokes_below_tolerance";
+      message: string;
+      detail?: { toleranceMm?: number; pixelsChanged?: number };
+    };
 
 export type ManufacturableArtwork = {
   width: number;

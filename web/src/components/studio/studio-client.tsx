@@ -111,7 +111,7 @@ export function StudioClient({ signedIn, userEmail }: Props) {
         rgba: new Uint8Array(img.data.buffer),
         width: img.width,
         height: img.height,
-        targetWidthMm: 40,
+        targetWidthMm: 60,
       });
       setUploadQuality(assessment);
     } catch {
@@ -426,7 +426,8 @@ export function StudioClient({ signedIn, userEmail }: Props) {
           </legend>
           <p className="mt-1 text-xs text-soft-gray">
             Contour follows your artwork; Shape is a rounded rectangle sized to
-            the logo. Loop side sets the hanging ring tab.
+            the logo. Every mode — including plain logo — includes a hanging
+            loop (pick the side below). Min printable detail is 0.4 mm.
           </p>
           <div className="mt-2 flex flex-wrap gap-2">
             {SHAPE_OPTIONS.map((opt) => (
@@ -641,8 +642,9 @@ export function StudioClient({ signedIn, userEmail }: Props) {
           holePlacement={holePlacement}
         />
         <p className="mt-2 text-xs text-muted">
-          Preview includes plate + hanging loop. Confirm bakes this silhouette
-          into the saved design for MakerWorld.
+          Preview always includes the hanging loop (Contour or Shape). Confirm
+          bakes this silhouette for MakerWorld; details under 0.4 mm are
+          thickened or warned.
         </p>
       </section>
     </div>

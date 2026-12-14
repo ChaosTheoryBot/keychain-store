@@ -24,7 +24,10 @@ export const PRINT_DEFAULTS = {
   borderMm: 3,
   /** Owner decision: 5 mm keyring hole. */
   holeDiameterMm: 5,
-  /** Minimum solid material around the ring hole (owner: ≥3 mm). */
+  /**
+   * Minimum solid material around the ring hole (owner: ≥3 mm).
+   * Always clamped ≥ manufacturing nozzle tolerance (0.4 mm).
+   */
   holeWallMm: 3,
   /** Same as AMS_MAX_FILAMENT_COLORS — total slots, not artwork-only. */
   maxColors: AMS_MAX_FILAMENT_COLORS,

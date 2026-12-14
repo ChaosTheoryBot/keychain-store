@@ -2,7 +2,10 @@
  * Logo-agnostic upload quality gate.
  * Outcomes: accept | accept_with_warning | reject.
  * Checks use measurable image stats only — never brand/logo names.
+ * Min feature / gap defaults to 0.4 mm (nozzle width) at print size.
  */
+
+import { MANUFACTURING_TOLERANCE_MM } from "@/config/manufacturing-tolerance";
 
 export type QualityOutcome = "accept" | "accept_with_warning" | "reject";
 
@@ -40,7 +43,7 @@ export type QualityGateInput = {
   height: number;
   /** Target print width in mm (default 40) */
   targetWidthMm?: number;
-  /** Printable min stroke (default 0.8 mm) */
+  /** Printable min stroke / feature (default 0.4 mm nozzle) */
   minStrokeMm?: number;
 };
 
@@ -246,13 +249,42 @@ function estimateMinStrokeMm(
   return (2 * minHalf) / pxPerMm;
 }
 
+/** Smallest transparent run sandwiched between opaque pixels (horizontal). */
+function estimateMinGapMm(
+  rgba: Uint8Array,
+  width: number,
+  height: number,
+  targetWidthMm: number,
+): number {
+  const pxPerMm = width / Math.max(targetWidthMm, 1);
+  let minGap = Infinity;
+  const step = Math.max(1, Math.floor(height / 64));
+  for (let y = 0; y < height; y += step) {
+    let x = 0;
+    while (x < width) {
+      while (x < width && (rgba[(y * width + x) * 4 + 3] ?? 0) < 128) x++;
+      if (x >= width) break;
+      while (x < width && (rgba[(y * width + x) * 4 + 3] ?? 0) >= 128) x++;
+      if (x >= width) break;
+      let gap = 0;
+      while (x < width && (rgba[(y * width + x) * 4 + 3] ?? 0) < 128) {
+        gap++;
+        x++;
+      }
+      if (x < width && gap > 0 && gap < minGap) minGap = gap;
+    }
+  }
+  if (!Number.isFinite(minGap)) return targetWidthMm;
+  return minGap / pxPerMm;
+}
+
 /**
  * Assess artwork for keychain conversion quality.
  */
 export function assessArtworkQuality(input: QualityGateInput): QualityAssessment {
   const { rgba, width, height } = input;
   const targetWidthMm = input.targetWidthMm ?? 40;
-  const minStrokeMm = input.minStrokeMm ?? 0.8;
+  const minStrokeMm = input.minStrokeMm ?? MANUFACTURING_TOLERANCE_MM;
   const reasons: QualityReason[] = [];
 
   const shortSide = Math.min(width, height);
@@ -406,15 +438,35 @@ export function assessArtworkQuality(input: QualityGateInput): QualityAssessment
     reasons.push({
       code: "strokes_too_thin",
       severity: "reject",
-      message: `Some lines look thinner than ~${minStrokeMm} mm at print size and may not survive 3D printing. Use bolder strokes or a larger keychain size.`,
-      detail: { estimatedMinStrokeMm: Math.round(strokeMm * 100) / 100 },
+      message: `Some lines look thinner than the ${minStrokeMm} mm nozzle minimum at print size and will not survive printing. Use bolder strokes or a larger keychain.`,
+      detail: {
+        estimatedMinStrokeMm: Math.round(strokeMm * 100) / 100,
+        manufacturingToleranceMm: MANUFACTURING_TOLERANCE_MM,
+      },
     });
   } else if (strokeMm < minStrokeMm && opaque > 100) {
     reasons.push({
       code: "strokes_thin",
       severity: "warning",
-      message: `Fine strokes (~${strokeMm.toFixed(2)} mm) may print weakly. Prefer bolder logo lines.`,
-      detail: { estimatedMinStrokeMm: Math.round(strokeMm * 100) / 100 },
+      message: `Fine strokes (~${strokeMm.toFixed(2)} mm) are under the ${minStrokeMm} mm nozzle minimum — we'll thicken them on convert, but bolder art prints cleaner.`,
+      detail: {
+        estimatedMinStrokeMm: Math.round(strokeMm * 100) / 100,
+        manufacturingToleranceMm: MANUFACTURING_TOLERANCE_MM,
+      },
+    });
+  }
+
+  // Narrow gap heuristic: very thin transparent corridors between opaque runs.
+  const gapMm = estimateMinGapMm(rgba, width, height, targetWidthMm);
+  if (gapMm < minStrokeMm && gapMm > 0 && opaque > 100) {
+    reasons.push({
+      code: "gaps_narrow",
+      severity: "warning",
+      message: `Some gaps look narrower than ~${minStrokeMm} mm and may fuse when printed. We'll merge the tightest gaps on convert.`,
+      detail: {
+        estimatedMinGapMm: Math.round(gapMm * 100) / 100,
+        manufacturingToleranceMm: MANUFACTURING_TOLERANCE_MM,
+      },
     });
   }
 
