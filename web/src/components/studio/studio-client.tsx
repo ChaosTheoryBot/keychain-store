@@ -302,9 +302,8 @@ export function StudioClient({ signedIn, userEmail }: Props) {
           Design your 2D image
         </h1>
         <p className="mt-3 max-w-xl text-muted">
-          Create a flat, print-friendly design. We&apos;ll turn each confirmed
-          image into a keychain with MakerWorld. Choose AI design or a plain
-          logo upload (no AI).
+          AI design or plain logo upload. Max 4 colors. We&apos;ll print each
+          confirmed image as a keychain.
         </p>
 
         {!signedIn ? (
@@ -322,24 +321,6 @@ export function StudioClient({ signedIn, userEmail }: Props) {
         ) : (
           <p className="mt-4 text-sm text-muted">Signed in as {userEmail}</p>
         )}
-
-        <ol className="mt-6 grid gap-2 text-xs text-muted sm:grid-cols-3">
-          <li className="rounded-xl border border-border bg-background-elevated px-3 py-2">
-            <span className="font-semibold text-charcoal">1. Create</span>
-            <br />
-            AI or plain logo
-          </li>
-          <li className="rounded-xl border border-border bg-background-elevated px-3 py-2">
-            <span className="font-semibold text-charcoal">2. Confirm</span>
-            <br />
-            Saves to My Designs
-          </li>
-          <li className="rounded-xl border border-border bg-background-elevated px-3 py-2">
-            <span className="font-semibold text-charcoal">3. Order</span>
-            <br />
-            Qty · NFC · ship · pay
-          </li>
-        </ol>
 
         <fieldset className="mt-8">
           <legend className="text-sm font-medium text-charcoal">
@@ -372,8 +353,8 @@ export function StudioClient({ signedIn, userEmail }: Props) {
           </div>
           <p className="mt-2 text-xs text-soft-gray">
             {mode === "ai"
-              ? "Uses the GPT image API with professional style chips and a print-friendly prompt wrapper."
-              : "No AI — your uploaded logo becomes the flat 2D design (quality gate still applies)."}
+              ? "Describe what you want, or upload a logo to restyle."
+              : "Your logo becomes the design — no AI restyle."}
           </p>
         </fieldset>
 
@@ -445,9 +426,8 @@ export function StudioClient({ signedIn, userEmail }: Props) {
             Keychain shape
           </legend>
           <p className="mt-1 text-xs text-soft-gray">
-            Contour follows your artwork; Shape is a rounded rectangle sized to
-            the logo. Every mode — including plain logo — includes a hanging
-            loop (pick the side below). Min printable detail is 0.4 mm.
+            Contour follows the artwork outline. Shape uses a rounded plate with
+            a loop on the side you pick.
           </p>
           <div className="mt-2 flex flex-wrap gap-2">
             {SHAPE_OPTIONS.map((opt) => (
