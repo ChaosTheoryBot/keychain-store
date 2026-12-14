@@ -159,7 +159,7 @@ describe("customer journey (mocked Stripe + OpenAI)", () => {
     const configuration = configurationInputSchema.parse({
       productId: DEFAULT_PRODUCT_ID,
       designId: null,
-      text: "Buddy",
+      text: "",
       font: "Outfit",
       palette: [
         { hex: "#F5F5F0", filamentId: null, filamentName: "White" },

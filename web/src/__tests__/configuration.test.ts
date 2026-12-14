@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import {
   configurationInputSchema,
+  stripPersonalizationFields,
   validateConfiguration,
   validateNfcUrl,
   type ConfigurationInput,
@@ -126,5 +127,42 @@ describe("configuration validation", () => {
     );
     expect(result.ok).toBe(true);
     expect(result.complexity).toBe(false);
+  });
+
+  it("rejects name / text personalization", () => {
+    const stripped = stripPersonalizationFields({
+      ...base(),
+      text: "Alex",
+      names: ["Alex", "Sam"],
+    });
+    expect(stripped.ok).toBe(false);
+    if (!stripped.ok) {
+      expect(
+        stripped.issues.some((i) => i.code === "personalization_not_supported"),
+      ).toBe(true);
+    }
+
+    const validated = validateConfiguration(
+      base({ text: "Alex" }),
+      FALLBACK_CONSTRAINTS,
+    );
+    expect(validated.ok).toBe(false);
+    expect(
+      validated.issues.some((i) => i.code === "personalization_not_supported"),
+    ).toBe(true);
+  });
+
+  it("defaults font and palette when omitted (2D cart lines)", () => {
+    const parsed = configurationInputSchema.parse({
+      productId: DEFAULT_PRODUCT_ID,
+      size: { widthMm: 40, heightMm: 40, thicknessMm: 4 },
+      shape: "contour",
+      holePlacement: "top",
+      quantity: 2,
+      nfc: { enabled: false, targetUrl: null, mountType: "none" },
+    });
+    expect(parsed.font).toBe("Outfit");
+    expect(parsed.palette.length).toBeGreaterThanOrEqual(1);
+    expect(parsed.text).toBe("");
   });
 });

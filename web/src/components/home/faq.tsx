@@ -5,7 +5,11 @@ const faqs = [
   },
   {
     q: "What does it cost?",
-    a: "1–4: $14.99 each · 5–9: $12.99 · 10–24: $9.99 · 25–49: $7.99 · 50–99: $6.49 · 100+: custom quote. NFC is +$3 per keychain.",
+    a: "Tiers apply per cart line by that line’s quantity: 1–4 $14.99 · 5–9 $12.99 · 10–24 $9.99 · 25–49 $7.99 · 50–99 $6.49 · 100+ custom quote. NFC is +$3 per keychain on lines that use it.",
+  },
+  {
+    q: "Can each keychain have a different name?",
+    a: "No. Every keychain in a cart line is identical (one design, quantity, and NFC link). Add another line for a different design.",
   },
   {
     q: "Will my photo look photorealistic in plastic?",

@@ -26,12 +26,63 @@ export type ProductConstraints = {
   allowed_hole_placements?: Record<string, readonly string[]>;
 };
 
+const DEFAULT_PALETTE = [{ hex: "#F5F5F0", filamentName: "White" }] as const;
+
+export type ConfigValidationIssue = {
+  code: string;
+  message: string;
+  field?: string;
+};
+
+/**
+ * Strip / reject per-keychain personalization. Every unit in a line is identical —
+ * no custom names, name lists, or lettering fields.
+ */
+export function stripPersonalizationFields(
+  raw: unknown,
+): { ok: true; value: unknown } | { ok: false; issues: ConfigValidationIssue[] } {
+  if (!raw || typeof raw !== "object") return { ok: true, value: raw };
+  const o = { ...(raw as Record<string, unknown>) };
+  const issues: ConfigValidationIssue[] = [];
+
+  if ("namePersonalization" in o && o.namePersonalization != null) {
+    issues.push({
+      code: "personalization_not_supported",
+      message: "Custom names are not available — every keychain in a line is identical.",
+      field: "namePersonalization",
+    });
+  }
+  if (Array.isArray(o.names) && o.names.length > 0) {
+    issues.push({
+      code: "personalization_not_supported",
+      message: "Custom names are not available — every keychain in a line is identical.",
+      field: "names",
+    });
+  }
+  if (typeof o.text === "string" && o.text.trim().length > 0) {
+    issues.push({
+      code: "personalization_not_supported",
+      message: "Name / text personalization is not available on orders.",
+      field: "text",
+    });
+  }
+
+  // Always clear lettering so snapshots stay empty.
+  o.text = "";
+  delete o.namePersonalization;
+  delete o.names;
+
+  if (issues.length) return { ok: false, issues };
+  return { ok: true, value: o };
+}
+
 export const configurationInputSchema = z.object({
   productId: uuidLike,
   productConfigurationId: uuidLike.optional().nullable(),
   designId: uuidLike.optional().nullable(),
-  text: z.string().max(200).optional().default(""),
-  font: z.string().min(1),
+  /** Always empty — personalization removed; kept for snapshot compatibility. */
+  text: z.string().max(0).optional().default(""),
+  font: z.string().min(1).optional().default("Outfit"),
   palette: z
     .array(
       z.object({
@@ -41,7 +92,9 @@ export const configurationInputSchema = z.object({
       }),
     )
     .min(1)
-    .max(4), // AMS hard limit: total filaments incl. base/border/text
+    .max(4)
+    .optional()
+    .default([...DEFAULT_PALETTE]),
   size: z.object({
     widthMm: z.number().positive(),
     heightMm: z.number().positive(),
@@ -68,12 +121,6 @@ export const configurationInputSchema = z.object({
 });
 
 export type ConfigurationInput = z.infer<typeof configurationInputSchema>;
-
-export type ConfigValidationIssue = {
-  code: string;
-  message: string;
-  field?: string;
-};
 
 const URL_PATTERN = /^https:\/\/[^\s/$.?#].[^\s]*$/i;
 
@@ -304,11 +351,12 @@ export function validateConfiguration(
     });
   }
 
-  const text = input.text ?? "";
-  if (text.length > c.max_text_length) {
+  // Personalization removed: lettering must stay empty (identical units per line).
+  const text = "";
+  if ((input.text ?? "").trim().length > 0) {
     issues.push({
-      code: "text_too_long",
-      message: `Text must be ${c.max_text_length} characters or fewer.`,
+      code: "personalization_not_supported",
+      message: "Name / text personalization is not available on orders.",
       field: "text",
     });
   }

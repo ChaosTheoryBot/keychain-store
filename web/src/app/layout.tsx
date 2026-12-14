@@ -1,5 +1,6 @@
 import type { Metadata } from "next";
 import { DM_Sans, Outfit } from "next/font/google";
+import { CartProvider } from "@/components/cart/cart-provider";
 import { SiteFooter } from "@/components/layout/site-footer";
 import { SiteHeader } from "@/components/layout/site-header";
 import { brand } from "@/config/brand";
@@ -26,7 +27,7 @@ export const metadata: Metadata = {
     template: `%s · ${brand.name}`,
   },
   description:
-    "Upload your company logo or describe what you want — personalized 3D-printed keychains from any brand mark or subject.",
+    "Upload your company logo or describe what you want — flat 2D designs printed as custom keychains.",
 };
 
 export default async function RootLayout({
@@ -43,9 +44,11 @@ export default async function RootLayout({
       className={`${dmSans.variable} ${outfit.variable} h-full antialiased`}
     >
       <body className="flex min-h-full flex-col font-sans">
-        <SiteHeader user={user} />
-        <main className="flex-1">{children}</main>
-        <SiteFooter />
+        <CartProvider>
+          <SiteHeader user={user} />
+          <main className="flex-1">{children}</main>
+          <SiteFooter />
+        </CartProvider>
       </body>
     </html>
   );

@@ -1,7 +1,11 @@
 import type { SupabaseClient } from "@supabase/supabase-js";
 import type Stripe from "stripe";
+import { PRINT_DEFAULTS } from "@/config/print-defaults";
+import { DEFAULT_PRODUCT_ID } from "@/config/product";
+import { CUSTOM_QUOTE_MIN_QTY } from "@/config/pricing-2d";
 import {
   configurationInputSchema,
+  stripPersonalizationFields,
   validateConfiguration,
   type ConfigurationInput,
   type ProductConstraints,
@@ -17,12 +21,24 @@ import { getStripe } from "@/lib/stripe/client";
 import { assertStripeSafeForEnvironment, getStripeEnv } from "@/lib/stripe/config";
 import type { SessionUser } from "@/lib/auth/guards";
 
+export type CheckoutLineInput = {
+  designId?: string | null;
+  quantity: number;
+  nfcEnabled: boolean;
+  nfcUrl?: string | null;
+  notes?: string;
+};
+
 export type CreateCheckoutInput = {
-  configuration: unknown;
   email: string;
   createAccount?: boolean;
-  /** Required for guest checkout when no authenticated session. */
   guestToken?: string | null;
+  shippingAddress?: Record<string, unknown> | null;
+  notes?: string | null;
+  /** Multi-line cart. Prefer this over single `configuration`. */
+  lines?: CheckoutLineInput[];
+  /** Legacy single-line payload — still accepted. */
+  configuration?: unknown;
 };
 
 export type CreateCheckoutResult =
@@ -41,6 +57,48 @@ function siteOrigin(): string {
     /\/$/,
     "",
   );
+}
+
+function lineToConfiguration(
+  line: CheckoutLineInput,
+  shippingAddress: Record<string, unknown> | null,
+): unknown {
+  return {
+    productId: DEFAULT_PRODUCT_ID,
+    designId: line.designId ?? undefined,
+    quantity: line.quantity,
+    shape: "contour",
+    holePlacement: "top",
+    cornerRoundness: 0.35,
+    size: {
+      widthMm: PRINT_DEFAULTS.widthMm,
+      heightMm: PRINT_DEFAULTS.heightMm,
+      thicknessMm: PRINT_DEFAULTS.thicknessMm,
+    },
+    nfc: {
+      enabled: Boolean(line.nfcEnabled),
+      targetUrl: line.nfcEnabled ? (line.nfcUrl?.trim() ?? null) : null,
+      mountType: "surface",
+    },
+    notes: line.notes?.trim() || undefined,
+    shippingAddress: shippingAddress ?? undefined,
+    pivot: "2d_makerworld",
+    text: "",
+  };
+}
+
+function normalizeLines(input: CreateCheckoutInput): unknown[] {
+  if (Array.isArray(input.lines) && input.lines.length > 0) {
+    const shipping =
+      input.shippingAddress && typeof input.shippingAddress === "object"
+        ? input.shippingAddress
+        : null;
+    return input.lines.map((line) => lineToConfiguration(line, shipping));
+  }
+  if (input.configuration != null) {
+    return [input.configuration];
+  }
+  return [];
 }
 
 export async function createCheckoutSession(
@@ -81,7 +139,6 @@ export async function createCheckoutSession(
     };
   }
 
-  // Require signed-in session or a valid short-lived guest token.
   if (!opts.user?.id) {
     const guest = verifyGuestCheckoutToken(opts.input.guestToken, { email });
     if (!guest.ok) {
@@ -94,139 +151,221 @@ export async function createCheckoutSession(
     }
   }
 
-  const rawConfig =
-    opts.input.configuration && typeof opts.input.configuration === "object"
-      ? (opts.input.configuration as Record<string, unknown>)
-      : {};
+  const rawLines = normalizeLines(opts.input);
+  if (rawLines.length === 0) {
+    return {
+      ok: false,
+      error: "Cart is empty.",
+      code: "empty_cart",
+      status: 400,
+    };
+  }
+
   const shippingFromClient =
-    rawConfig.shippingAddress &&
-    typeof rawConfig.shippingAddress === "object"
-      ? (rawConfig.shippingAddress as Record<string, unknown>)
-      : {};
+    opts.input.shippingAddress &&
+    typeof opts.input.shippingAddress === "object"
+      ? opts.input.shippingAddress
+      : (() => {
+          const first = rawLines[0];
+          if (first && typeof first === "object") {
+            const sa = (first as Record<string, unknown>).shippingAddress;
+            if (sa && typeof sa === "object") return sa as Record<string, unknown>;
+          }
+          return {};
+        })();
 
-  let config: ConfigurationInput;
-  try {
-    // Never trust client price/product money fields — strip then re-quote from DB.
-    config = configurationInputSchema.parse(
-      ignoreClientPriceFields(opts.input.configuration),
+  type PreparedLine = {
+    config: ConfigurationInput;
+    validated: ReturnType<typeof validateConfiguration>;
+    quote: Extract<ReturnType<typeof quotePrice>, { ok: true }>["quote"];
+    productId: string;
+    productName: string;
+    productConfigurationId: string | null;
+  };
+
+  const prepared: PreparedLine[] = [];
+  let productCache: {
+    id: string;
+    name: string;
+    constraints: ProductConstraints | null;
+    productConfigurationId: string | null;
+  } | null = null;
+
+  for (const raw of rawLines) {
+    const stripped = stripPersonalizationFields(
+      ignoreClientPriceFields(raw),
     );
-  } catch {
-    return {
-      ok: false,
-      error: "Invalid product configuration.",
-      code: "invalid_configuration",
-      status: 400,
-    };
-  }
-
-  const { data: product } = await supabase
-    .from("products")
-    .select("id, slug, name, is_active, base_price_cents")
-    .eq("id", config.productId)
-    .maybeSingle();
-
-  if (!product?.is_active) {
-    return {
-      ok: false,
-      error: "Product not found or inactive.",
-      code: "product_not_found",
-      status: 404,
-    };
-  }
-
-  let constraints: ProductConstraints | null = null;
-  let productConfigurationId = config.productConfigurationId ?? null;
-
-  if (productConfigurationId) {
-    const { data: pc } = await supabase
-      .from("product_configurations")
-      .select("id, constraints, is_active")
-      .eq("id", productConfigurationId)
-      .eq("product_id", product.id)
-      .maybeSingle();
-    if (!pc?.is_active) {
+    if (!stripped.ok) {
       return {
         ok: false,
-        error: "Product configuration not found.",
-        code: "config_not_found",
-        status: 404,
+        error: "Personalization is not available.",
+        code: "personalization_not_supported",
+        issues: stripped.issues,
+        status: 400,
       };
     }
-    constraints = (pc.constraints ?? null) as ProductConstraints | null;
-  } else {
-    const { data: pc } = await supabase
-      .from("product_configurations")
-      .select("id, constraints")
-      .eq("product_id", product.id)
-      .eq("is_default", true)
-      .eq("is_active", true)
-      .maybeSingle();
-    productConfigurationId = pc?.id ?? null;
-    constraints = (pc?.constraints ?? null) as ProductConstraints | null;
-  }
 
-  const validated = validateConfiguration(config, constraints);
-  if (!validated.ok) {
-    return {
-      ok: false,
-      error: "Unsupported configuration combination.",
-      code: "unsupported_combination",
-      issues: validated.issues,
-      status: 400,
-    };
-  }
+    let config: ConfigurationInput;
+    try {
+      config = configurationInputSchema.parse(stripped.value);
+    } catch {
+      return {
+        ok: false,
+        error: "Invalid product configuration.",
+        code: "invalid_configuration",
+        status: 400,
+      };
+    }
 
-  // Design attachment: guests cannot use another user's design.
-  if (config.designId) {
-    const { data: design } = await supabase
-      .from("designs")
-      .select("id, user_id, status")
-      .eq("id", config.designId)
-      .maybeSingle();
-    const attach = canAttachDesignToCheckout({
-      designId: config.designId,
-      user: opts.user,
-      designOwnerId: (design?.user_id as string | null | undefined) ?? null,
+    if (config.quantity >= CUSTOM_QUOTE_MIN_QTY) {
+      return {
+        ok: false,
+        error:
+          "A cart line has 100+ keychains — request a custom quote for that line (no Stripe checkout).",
+        code: "custom_quote_required",
+        status: 400,
+      };
+    }
+
+    if (!productCache || productCache.id !== config.productId) {
+      const { data: product } = await supabase
+        .from("products")
+        .select("id, slug, name, is_active, base_price_cents")
+        .eq("id", config.productId)
+        .maybeSingle();
+
+      if (!product?.is_active) {
+        return {
+          ok: false,
+          error: "Product not found or inactive.",
+          code: "product_not_found",
+          status: 404,
+        };
+      }
+
+      let constraints: ProductConstraints | null = null;
+      let productConfigurationId = config.productConfigurationId ?? null;
+
+      if (productConfigurationId) {
+        const { data: pc } = await supabase
+          .from("product_configurations")
+          .select("id, constraints, is_active")
+          .eq("id", productConfigurationId)
+          .eq("product_id", product.id)
+          .maybeSingle();
+        if (!pc?.is_active) {
+          return {
+            ok: false,
+            error: "Product configuration not found.",
+            code: "config_not_found",
+            status: 404,
+          };
+        }
+        constraints = (pc.constraints ?? null) as ProductConstraints | null;
+      } else {
+        const { data: pc } = await supabase
+          .from("product_configurations")
+          .select("id, constraints")
+          .eq("product_id", product.id)
+          .eq("is_default", true)
+          .eq("is_active", true)
+          .maybeSingle();
+        productConfigurationId = pc?.id ?? null;
+        constraints = (pc?.constraints ?? null) as ProductConstraints | null;
+      }
+
+      productCache = {
+        id: product.id as string,
+        name: product.name as string,
+        constraints,
+        productConfigurationId,
+      };
+    }
+
+    const validated = validateConfiguration(
+      config,
+      productCache.constraints,
+    );
+    if (!validated.ok) {
+      return {
+        ok: false,
+        error: "Unsupported configuration combination.",
+        code: "unsupported_combination",
+        issues: validated.issues,
+        status: 400,
+      };
+    }
+
+    if (config.designId) {
+      const { data: design } = await supabase
+        .from("designs")
+        .select("id, user_id, status")
+        .eq("id", config.designId)
+        .maybeSingle();
+      const attach = canAttachDesignToCheckout({
+        designId: config.designId,
+        user: opts.user,
+        designOwnerId: (design?.user_id as string | null | undefined) ?? null,
+      });
+      if (!attach.ok) {
+        return {
+          ok: false,
+          error: attach.error,
+          code: attach.code,
+          status: attach.status,
+        };
+      }
+    }
+
+    const tiers = await loadPricingTiers(supabase, productCache.id);
+    const discounts = await loadPricingDiscounts(supabase, productCache.id);
+    const quoted = quotePrice(
+      tiers,
+      {
+        productId: productCache.id,
+        quantity: config.quantity,
+        nfcEnabled: config.nfc.enabled,
+        complexity: validated.complexity,
+        discountCode: config.discountCode,
+      },
+      discounts,
+    );
+
+    if (!quoted.ok) {
+      return {
+        ok: false,
+        error: quoted.error,
+        code: quoted.code,
+        status: 400,
+      };
+    }
+
+    prepared.push({
+      config,
+      validated,
+      quote: quoted.quote,
+      productId: productCache.id,
+      productName: productCache.name,
+      productConfigurationId: productCache.productConfigurationId,
     });
-    if (!attach.ok) {
-      return {
-        ok: false,
-        error: attach.error,
-        code: attach.code,
-        status: attach.status,
-      };
-    }
   }
 
-  const tiers = await loadPricingTiers(supabase, product.id);
-  const discounts = await loadPricingDiscounts(supabase, product.id);
-  const quoted = quotePrice(
-    tiers,
-    {
-      productId: product.id,
-      quantity: config.quantity,
-      nfcEnabled: config.nfc.enabled,
-      complexity: validated.complexity,
-      discountCode: config.discountCode,
-    },
-    discounts,
+  const shippingCents = 0;
+  const subtotalCents = prepared.reduce(
+    (sum, p) => sum + p.quote.lineSubtotalCents - p.quote.discountCents,
+    0,
   );
-
-  if (!quoted.ok) {
-    return {
-      ok: false,
-      error: quoted.error,
-      code: quoted.code,
-      status: 400,
-    };
-  }
-
-  const quote = quoted.quote;
-  const shippingCents = 0; // Shipping separate; collected later / Phase 5 rates.
-  const totalCents = quote.totalCents + shippingCents;
+  const totalCents = subtotalCents + shippingCents;
 
   const userId = opts.user?.id ?? null;
   const writer = opts.serviceClient;
+  const orderNotes =
+    opts.input.notes?.trim() ||
+    prepared
+      .map((p) => p.config.notes)
+      .filter(Boolean)
+      .join(" · ") ||
+    null;
 
   const { data: order, error: orderErr } = await writer
     .from("orders")
@@ -235,12 +374,12 @@ export async function createCheckoutSession(
       email,
       status: "pending_payment",
       currency: "usd",
-      subtotal_cents: quote.lineSubtotalCents,
+      subtotal_cents: subtotalCents,
       shipping_cents: shippingCents,
       tax_cents: 0,
       total_cents: totalCents,
       shipping_address: shippingFromClient,
-      notes: config.notes || null,
+      notes: orderNotes,
     })
     .select("id, public_token")
     .single();
@@ -254,57 +393,79 @@ export async function createCheckoutSession(
     };
   }
 
-  const unitPriceWithSurcharges =
-    quote.unitPriceCents +
-    quote.nfcSurchargeCents +
-    quote.complexitySurchargeCents;
+  for (const line of prepared) {
+    const unitPriceWithSurcharges =
+      line.quote.unitPriceCents +
+      line.quote.nfcSurchargeCents +
+      line.quote.complexitySurchargeCents;
 
-  const { data: orderItem, error: itemErr } = await writer
-    .from("order_items")
-    .insert({
-      order_id: order.id,
-      design_id: config.designId ?? null,
-      product_id: product.id,
-      product_configuration_id: productConfigurationId,
-      quantity: config.quantity,
-      unit_price_cents: unitPriceWithSurcharges,
-      configuration_snapshot: {
-        ...validated.snapshot,
-        pricing: quote,
-      },
-    })
-    .select("id")
-    .single();
+    const { data: orderItem, error: itemErr } = await writer
+      .from("order_items")
+      .insert({
+        order_id: order.id,
+        design_id: line.config.designId ?? null,
+        product_id: line.productId,
+        product_configuration_id: line.productConfigurationId,
+        quantity: line.config.quantity,
+        unit_price_cents: unitPriceWithSurcharges,
+        configuration_snapshot: {
+          ...line.validated.snapshot,
+          pricing: line.quote,
+          pivot: "2d_makerworld",
+        },
+      })
+      .select("id")
+      .single();
 
-  if (itemErr || !orderItem) {
-    await writer.from("orders").delete().eq("id", order.id);
-    return {
-      ok: false,
-      error: itemErr?.message ?? "Failed to create order item",
-      code: "order_item_failed",
-      status: 500,
-    };
-  }
+    if (itemErr || !orderItem) {
+      await writer.from("orders").delete().eq("id", order.id);
+      return {
+        ok: false,
+        error: itemErr?.message ?? "Failed to create order item",
+        code: "order_item_failed",
+        status: 500,
+      };
+    }
 
-  if (config.nfc.enabled) {
-    await writer.from("nfc_configs").insert({
-      order_item_id: orderItem.id,
-      enabled: true,
-      target_url: config.nfc.targetUrl?.trim() ?? null,
-      mount_type: config.nfc.mountType === "none" ? "surface" : config.nfc.mountType,
-    });
+    if (line.config.nfc.enabled) {
+      await writer.from("nfc_configs").insert({
+        order_item_id: orderItem.id,
+        enabled: true,
+        target_url: line.config.nfc.targetUrl?.trim() ?? null,
+        mount_type:
+          line.config.nfc.mountType === "none"
+            ? "surface"
+            : line.config.nfc.mountType,
+      });
+    }
   }
 
   const origin = siteOrigin();
   const successUrl = `${origin}/checkout/success?order_id=${order.id}&token=${order.public_token}&session_id={CHECKOUT_SESSION_ID}`;
-  const cancelUrl = `${origin}/configure?canceled=1&order_id=${order.id}`;
+  const cancelUrl = `${origin}/cart?canceled=1&order_id=${order.id}`;
 
-  const lineName = `${product.name}${config.nfc.enabled ? " + NFC" : ""}`;
-  const descriptionParts = [
-    `Qty ${config.quantity}`,
-    config.shape,
-    `${config.size.widthMm}×${config.size.heightMm}×${config.size.thicknessMm}mm`,
-  ];
+  const stripeLineItems: Stripe.Checkout.SessionCreateParams.LineItem[] =
+    prepared.map((line) => {
+      const lineTotal =
+        line.quote.lineSubtotalCents - line.quote.discountCents;
+      const nfcBit = line.config.nfc.enabled ? " + NFC" : "";
+      return {
+        quantity: 1,
+        price_data: {
+          currency: "usd",
+          unit_amount: lineTotal,
+          product_data: {
+            name: `${line.productName}${nfcBit}`,
+            description: `Qty ${line.config.quantity} · ${line.quote.tierName}`,
+            metadata: {
+              order_id: order.id,
+              product_id: line.productId,
+              design_id: line.config.designId ?? "",
+            },
+          },
+        },
+      };
+    });
 
   let session: Stripe.Checkout.Session;
   try {
@@ -318,27 +479,11 @@ export async function createCheckoutSession(
         allowed_countries: ["US", "CA"],
       },
       phone_number_collection: { enabled: true },
-      line_items: [
-        {
-          quantity: 1,
-          price_data: {
-            currency: "usd",
-            unit_amount: totalCents,
-            product_data: {
-              name: lineName,
-              description: descriptionParts.join(" · "),
-              metadata: {
-                order_id: order.id,
-                product_id: product.id,
-              },
-            },
-          },
-        },
-      ],
+      line_items: stripeLineItems,
       metadata: {
         order_id: order.id,
         public_token: order.public_token,
-        product_id: product.id,
+        line_count: String(prepared.length),
       },
       payment_intent_data: {
         metadata: {
@@ -381,6 +526,7 @@ export async function createCheckoutSession(
       sessionId: session.id,
       mode: getStripeEnv().mode,
       totalCents,
+      lineCount: prepared.length,
     },
   });
 

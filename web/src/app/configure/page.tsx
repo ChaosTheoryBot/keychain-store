@@ -97,7 +97,11 @@ export default async function ConfigurePage({
     <>
       {sp.canceled ? (
         <div className="border-b border-border bg-warm-wash px-4 py-3 text-center text-sm text-charcoal">
-          Checkout canceled — your configuration is still here. No charge was made.
+          Checkout canceled — return to{" "}
+          <a href="/cart" className="font-semibold text-accent">
+            your cart
+          </a>
+          . No charge was made.
         </div>
       ) : null}
       <ConfigureClient

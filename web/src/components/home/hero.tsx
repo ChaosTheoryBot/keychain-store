@@ -16,8 +16,8 @@ export function Hero() {
             {brand.tagline}
           </p>
           <p className="animate-fade-up-delay-2 mt-5 max-w-xl text-lg leading-relaxed text-muted">
-            Design a flat 2D image (AI or plain logo upload), order online, and
-            we hand-make your personalized keychain from that artwork.
+            Design a flat 2D image (AI or plain logo upload), add lines to your
+            cart, and we hand-make matching keychains from that artwork.
           </p>
           <div className="animate-fade-up-delay-2 mt-8 flex flex-wrap gap-3">
             <Link

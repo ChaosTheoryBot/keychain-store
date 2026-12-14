@@ -1,5 +1,6 @@
 import Link from "next/link";
 import { BrandLogo } from "@/components/brand/brand-logo";
+import { CartNavLink } from "@/components/cart/cart-nav-link";
 import type { SessionUser } from "@/lib/auth/guards";
 
 type Props = {
@@ -24,12 +25,7 @@ export function SiteHeader({ user }: Props) {
           >
             My Designs
           </Link>
-          <Link
-            href="/configure"
-            className="hidden rounded-md px-3 py-2 text-muted transition hover:text-charcoal sm:inline"
-          >
-            Order
-          </Link>
+          <CartNavLink />
           <Link
             href="/#how-it-works"
             className="hidden rounded-md px-3 py-2 text-muted transition hover:text-charcoal md:inline"
