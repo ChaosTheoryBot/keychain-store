@@ -88,7 +88,7 @@ export default async function DesignsPage() {
             My Designs
           </h1>
           <p className="mt-2 max-w-xl text-sm text-muted">
-            Confirmed flat 2D designs ready for ordering. Shock manufactures
+            Confirmed flat 2D designs ready for ordering. We&apos;ll manufacture
             each image with MakerWorld.
           </p>
         </div>

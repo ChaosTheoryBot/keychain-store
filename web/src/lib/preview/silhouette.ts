@@ -31,6 +31,8 @@ export type SilhouettePath = {
   heightMm: number;
   /** Suggested ring-hole center (top of outline) */
   hole: { x: number; y: number; radiusMm: number };
+  /** Body center for artwork (ignores loop AABB shift). */
+  artCenter: Point2;
 };
 
 /** Keep the largest 4-connected opaque component; zero the rest. */
@@ -201,6 +203,7 @@ export function extractSilhouetteFromRgba(
     widthMm: attached.widthMm,
     heightMm: attached.heightMm,
     hole: attached.hole,
+    artCenter: attached.artCenter,
   };
 }
 
@@ -310,6 +313,7 @@ export function demoNeutralSilhouette(
     widthMm: plate.widthMm,
     heightMm: plate.heightMm,
     hole: plate.hole,
+    artCenter: plate.artCenter,
   };
 }
 

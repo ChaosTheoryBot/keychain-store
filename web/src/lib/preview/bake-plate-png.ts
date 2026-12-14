@@ -1,6 +1,7 @@
 /**
  * Rasterize Contour/Shape plate + integrated loop hole into a MakerWorld-ready PNG.
  * Opaque pixels define the keychain silhouette (including ring tab); hole is transparent.
+ * Logo sits inside a visible margin (≥ 0.4 mm at print size).
  */
 
 import { PNG } from "pngjs";
@@ -11,9 +12,11 @@ import {
 import { PRINT_DEFAULTS } from "@/config/print-defaults";
 import {
   buildShapePlate,
+  clampPlateMarginMm,
   holeIsIntegrated,
   normalizeLoopSide,
   normalizeShapeMode,
+  sizeArtMmForPlate,
   sizePlateFromArtAspect,
   type LoopSide,
   type Point2,
@@ -43,6 +46,7 @@ export type BakePlateResult = {
   shape: ShapeMode;
   cornerRoundness: number;
   holePlacement: LoopSide;
+  marginMm: number;
 };
 
 function pointInPoly(pt: Point2, poly: Point2[]): boolean {
@@ -138,7 +142,13 @@ export function bakeKeychainPlatePng(input: BakePlateInput): BakePlateResult {
     Math.max(0, input.cornerRoundness ?? 0.35),
   );
   const bounds = artBounds(input.rgba, input.width, input.height);
-  const sized = sizePlateFromArtAspect(bounds.w, bounds.h);
+  const marginMm = clampPlateMarginMm(PRINT_DEFAULTS.borderMm);
+  const artSized = sizeArtMmForPlate(bounds.w, bounds.h, {
+    maxBodyMm: PRINT_DEFAULTS.widthMm,
+    marginMm,
+    roundness: cornerRoundness,
+    mode: shape,
+  });
   const wallMm = clampLoopWallMm(PRINT_DEFAULTS.holeWallMm);
   const holeDiameterMm = Math.max(
     PRINT_DEFAULTS.holeDiameterMm,
@@ -151,20 +161,20 @@ export function bakeKeychainPlatePng(input: BakePlateInput): BakePlateResult {
   let heightMm: number;
   let artSafeHalfW: number;
   let artSafeHalfH: number;
+  let artCenter: Point2 = { x: 0, y: 0 };
 
   function fromShapePlate(roundness: number) {
-    const plate = buildShapePlate({
-      widthMm: sized.widthMm,
-      heightMm: sized.heightMm,
+    return buildShapePlate({
+      widthMm: artSized.artWidthMm + 2 * marginMm,
+      heightMm: artSized.artHeightMm + 2 * marginMm,
       roundness,
       loopSide: holePlacement,
       holeDiameterMm,
       wallMm,
-      artHalfW: sized.widthMm / 2 - PRINT_DEFAULTS.borderMm,
-      artHalfH: sized.heightMm / 2 - PRINT_DEFAULTS.borderMm,
-      marginMm: PRINT_DEFAULTS.borderMm,
+      artHalfW: artSized.artWidthMm / 2,
+      artHalfH: artSized.artHeightMm / 2,
+      marginMm,
     });
-    return plate;
   }
 
   if (shape === "shape") {
@@ -175,15 +185,16 @@ export function bakeKeychainPlatePng(input: BakePlateInput): BakePlateResult {
     heightMm = plate.heightMm;
     artSafeHalfW = plate.artSafeHalfW;
     artSafeHalfH = plate.artSafeHalfH;
+    artCenter = plate.artCenter;
   } else {
     const sil = extractSilhouetteFromRgba(
       input.rgba,
       input.width,
       input.height,
-      sized.widthMm,
-      sized.heightMm,
+      artSized.artWidthMm,
+      artSized.artHeightMm,
       holeDiameterMm,
-      Math.max(PRINT_DEFAULTS.borderMm, wallMm),
+      marginMm,
       wallMm,
       holePlacement,
     );
@@ -196,13 +207,15 @@ export function bakeKeychainPlatePng(input: BakePlateInput): BakePlateResult {
       heightMm = plate.heightMm;
       artSafeHalfW = plate.artSafeHalfW;
       artSafeHalfH = plate.artSafeHalfH;
+      artCenter = plate.artCenter;
     } else {
       exterior = sil.exterior;
       hole = sil.hole;
       widthMm = sil.widthMm;
       heightMm = sil.heightMm;
-      artSafeHalfW = widthMm / 2 - PRINT_DEFAULTS.borderMm;
-      artSafeHalfH = heightMm / 2 - PRINT_DEFAULTS.borderMm;
+      artSafeHalfW = artSized.artWidthMm / 2;
+      artSafeHalfH = artSized.artHeightMm / 2;
+      artCenter = sil.artCenter;
     }
   }
 
@@ -215,6 +228,7 @@ export function bakeKeychainPlatePng(input: BakePlateInput): BakePlateResult {
     heightMm = plate.heightMm;
     artSafeHalfW = plate.artSafeHalfW;
     artSafeHalfH = plate.artSafeHalfH;
+    artCenter = plate.artCenter;
   }
 
   const pad = 2;
@@ -241,11 +255,14 @@ export function bakeKeychainPlatePng(input: BakePlateInput): BakePlateResult {
       const dy = mm.y - hole.y;
       if (dx * dx + dy * dy <= hole.radiusMm * hole.radiusMm) continue;
 
-      // Map into art safe box (−safe..+safe) → art UV
-      const u = (mm.x + artSafeHalfW) / Math.max(artSafeHalfW * 2, 1e-3);
-      const v = 1 - (mm.y + artSafeHalfH) / Math.max(artSafeHalfH * 2, 1e-3);
+      // Map into art safe box around body center (not loop-shifted AABB)
+      const u =
+        (mm.x - artCenter.x + artSafeHalfW) / Math.max(artSafeHalfW * 2, 1e-3);
+      const v =
+        1 -
+        (mm.y - artCenter.y + artSafeHalfH) / Math.max(artSafeHalfH * 2, 1e-3);
       if (u < 0 || u > 1 || v < 0 || v > 1) {
-        // Plate body fill (light)
+        // Plate body fill (margin band — light)
         png.data[i] = 245;
         png.data[i + 1] = 245;
         png.data[i + 2] = 240;
@@ -283,5 +300,6 @@ export function bakeKeychainPlatePng(input: BakePlateInput): BakePlateResult {
     shape,
     cornerRoundness,
     holePlacement,
+    marginMm,
   };
 }
