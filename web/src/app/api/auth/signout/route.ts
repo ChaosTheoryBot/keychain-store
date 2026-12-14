@@ -18,10 +18,14 @@ async function signOutAndRedirect(request: Request) {
   return NextResponse.redirect(dest, { status: 303 });
 }
 
+/** Sign-out is POST-only so a cross-site GET cannot clear the session. */
 export async function POST(request: Request) {
   return signOutAndRedirect(request);
 }
 
-export async function GET(request: Request) {
-  return signOutAndRedirect(request);
+export async function GET() {
+  return NextResponse.json(
+    { error: "Use POST to sign out", code: "method_not_allowed" },
+    { status: 405, headers: { Allow: "POST" } },
+  );
 }

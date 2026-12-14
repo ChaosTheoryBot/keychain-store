@@ -137,6 +137,7 @@ export function CartClient({
               body: JSON.stringify({
                 email: email.trim().toLowerCase(),
                 shipping,
+                website: "", // honeypot
                 lines: quoteLines.map((l) => ({
                   designId: l.designId,
                   quantity: l.quantity,

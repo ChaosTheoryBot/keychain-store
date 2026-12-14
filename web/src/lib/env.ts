@@ -142,10 +142,13 @@ export function getPublicSupabaseEnv(): {
   };
 }
 
+/** Production fallback when SITE_URL secrets are unset (never trust Origin). */
+export const PRODUCTION_SITE_ORIGIN = "https://custom-keyworks.apps.grok.bot";
+
 /**
  * Public site origin for auth email redirects.
  * Prefer SITE_URL App Secret, then NEXT_PUBLIC_SITE_URL (ignoring loopback in
- * production), then the browser Origin header.
+ * production). In production never trust the request Origin header.
  */
 export function getConfiguredSiteUrl(): string | null {
   const site = firstEnv("SITE_URL", "NEXT_PUBLIC_SITE_URL");
@@ -165,12 +168,13 @@ export function resolveSiteOrigin(originHeader: string | null): string {
       return configured.replace(/\/$/, "");
     }
   }
+  if (process.env.NODE_ENV === "production") {
+    return PRODUCTION_SITE_ORIGIN;
+  }
+  // Dev only: Origin is fine for local auth redirects.
   if (originHeader && /^https?:\/\//i.test(originHeader)) {
     try {
-      const origin = new URL(originHeader).origin;
-      if (!(process.env.NODE_ENV === "production" && isLoopbackOrigin(origin))) {
-        return origin;
-      }
+      return new URL(originHeader).origin;
     } catch {
       return originHeader.replace(/\/$/, "");
     }

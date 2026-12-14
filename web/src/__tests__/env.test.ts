@@ -223,18 +223,35 @@ describe("resolveSiteOrigin", () => {
     );
   });
 
-  it("uses Origin when SITE_URL is unset", () => {
+  it("uses Origin in development when SITE_URL is unset", () => {
+    const prev = process.env.NODE_ENV;
+    process.env.NODE_ENV = "development";
     delete process.env.NEXT_PUBLIC_SITE_URL;
     delete process.env.SITE_URL;
     expect(resolveSiteOrigin("https://live.example")).toBe(
       "https://live.example",
     );
+    process.env.NODE_ENV = prev;
   });
 
-  it("falls back to localhost when nothing is set", () => {
+  it("ignores Origin in production and uses the app host fallback", () => {
+    const prev = process.env.NODE_ENV;
+    process.env.NODE_ENV = "production";
+    delete process.env.NEXT_PUBLIC_SITE_URL;
+    delete process.env.SITE_URL;
+    expect(resolveSiteOrigin("https://evil.example")).toBe(
+      "https://custom-keyworks.apps.grok.bot",
+    );
+    process.env.NODE_ENV = prev;
+  });
+
+  it("falls back to localhost in development when nothing is set", () => {
+    const prev = process.env.NODE_ENV;
+    process.env.NODE_ENV = "development";
     delete process.env.NEXT_PUBLIC_SITE_URL;
     delete process.env.SITE_URL;
     expect(resolveSiteOrigin(null)).toBe("http://localhost:3000");
+    process.env.NODE_ENV = prev;
   });
 });
 
