@@ -30,7 +30,8 @@ export function BrandLogo({
       height={variant === "full" ? 300 : 150}
       className={`w-auto ${
         variant === "header"
-          ? "h-[3.25rem] max-h-[3.25rem] sm:h-[3.75rem] sm:max-h-[3.75rem]"
+          ? // Keep wordmark readable at 375px without overlapping nav.
+            "h-12 max-h-12 max-w-[9.5rem] object-contain object-left sm:h-[3.75rem] sm:max-h-[3.75rem] sm:max-w-none"
           : "h-16 sm:h-20"
       } ${className}`}
       priority={priority}
