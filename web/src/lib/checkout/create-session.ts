@@ -94,6 +94,16 @@ export async function createCheckoutSession(
     }
   }
 
+  const rawConfig =
+    opts.input.configuration && typeof opts.input.configuration === "object"
+      ? (opts.input.configuration as Record<string, unknown>)
+      : {};
+  const shippingFromClient =
+    rawConfig.shippingAddress &&
+    typeof rawConfig.shippingAddress === "object"
+      ? (rawConfig.shippingAddress as Record<string, unknown>)
+      : {};
+
   let config: ConfigurationInput;
   try {
     // Never trust client price/product money fields — strip then re-quote from DB.
@@ -229,7 +239,7 @@ export async function createCheckoutSession(
       shipping_cents: shippingCents,
       tax_cents: 0,
       total_cents: totalCents,
-      shipping_address: {},
+      shipping_address: shippingFromClient,
       notes: config.notes || null,
     })
     .select("id, public_token")

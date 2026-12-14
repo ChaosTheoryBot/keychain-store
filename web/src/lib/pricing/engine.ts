@@ -1,3 +1,9 @@
+import {
+  CUSTOM_QUOTE_MIN_QTY,
+  FALLBACK_2D_TIERS,
+  NFC_SURCHARGE_CENTS,
+  pickFallbackTier,
+} from "@/config/pricing-2d";
 import type {
   PricingDiscountRow,
   PricingTierRow,
@@ -6,8 +12,9 @@ import type {
 } from "./types";
 
 /**
- * Pure pricing engine. Call with tiers loaded from the DB — never hardcode
- * prices in the frontend. Shipping is separate and not included here.
+ * Pure pricing engine. Prefer DB tiers; fall back to Shock 2D tiers.
+ * NFC is a flat $3/keychain. Qty ≥100 requires a custom quote (no checkout).
+ * Shipping is separate and not included here.
  */
 export function selectTier(
   tiers: PricingTierRow[],
@@ -84,7 +91,33 @@ export function quotePrice(
     return { ok: false, error: "Quantity must be a positive integer.", code: "invalid_quantity" };
   }
 
-  const tier = selectTier(tiers, input.productId, input.quantity);
+  if (input.quantity >= CUSTOM_QUOTE_MIN_QTY) {
+    return {
+      ok: false,
+      error:
+        "Orders of 100+ keychains need a custom quote. Submit a request — no checkout.",
+      code: "custom_quote_required",
+    };
+  }
+
+  let tier = selectTier(tiers, input.productId, input.quantity);
+  if (!tier) {
+    const fb = pickFallbackTier(input.quantity);
+    if (fb) {
+      tier = {
+        id: fb.id,
+        product_id: input.productId,
+        name: fb.name,
+        min_qty: fb.min_qty,
+        max_qty: fb.max_qty,
+        unit_price_cents: fb.unit_price_cents,
+        nfc_surcharge_cents: NFC_SURCHARGE_CENTS,
+        complexity_surcharge_cents: 0,
+        sort_order: fb.sort_order,
+        is_active: true,
+      };
+    }
+  }
   if (!tier) {
     return {
       ok: false,
@@ -93,10 +126,9 @@ export function quotePrice(
     };
   }
 
-  const nfcSurchargeCents = input.nfcEnabled ? tier.nfc_surcharge_cents : 0;
-  const complexitySurchargeCents = input.complexity
-    ? tier.complexity_surcharge_cents
-    : 0;
+  // Flat NFC $3/keychain (Shock) — ignore per-tier variance.
+  const nfcSurchargeCents = input.nfcEnabled ? NFC_SURCHARGE_CENTS : 0;
+  const complexitySurchargeCents = 0;
 
   const perUnit =
     tier.unit_price_cents + nfcSurchargeCents + complexitySurchargeCents;
@@ -128,6 +160,9 @@ export function quotePrice(
     },
   };
 }
+
+/** Exported for tests / admin docs. */
+export { FALLBACK_2D_TIERS, CUSTOM_QUOTE_MIN_QTY, NFC_SURCHARGE_CENTS };
 
 export function formatUsd(cents: number): string {
   return new Intl.NumberFormat("en-US", {

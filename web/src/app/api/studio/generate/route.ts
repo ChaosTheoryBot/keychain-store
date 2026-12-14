@@ -49,6 +49,7 @@ export async function POST(request: Request) {
   let sourceBytes: Uint8Array | null = null;
   let sourceMime: string | null = null;
   let sourceFilename: string | null = null;
+  let plainLogo = false;
 
   try {
     if (contentType.includes("multipart/form-data")) {
@@ -56,6 +57,9 @@ export async function POST(request: Request) {
       prompt = String(form.get("prompt") ?? "");
       styleRaw = String(form.get("style") ?? DEFAULT_STUDIO_STYLE);
       designId = (form.get("designId") as string) || null;
+      plainLogo =
+        String(form.get("plainLogo") ?? "") === "1" ||
+        String(form.get("plainLogo") ?? "").toLowerCase() === "true";
       const maxRaw = form.get("maxColors");
       if (maxRaw != null && String(maxRaw).length) {
         maxColors = resolveMaxColors(Number(maxRaw), hardMax);
@@ -95,13 +99,14 @@ export async function POST(request: Request) {
   const result = await runStudioGeneration(supabase, {
     userId: authz.user.id,
     user: authz.user,
-    prompt,
+    prompt: plainLogo ? prompt || "Plain logo upload — no AI restyle" : prompt,
     style,
     designId,
     maxColors,
     sourceBytes,
     sourceMime,
     sourceFilename,
+    plainLogo,
   });
 
   if (!result.ok) {

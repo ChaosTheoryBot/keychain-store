@@ -1,5 +1,6 @@
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { resolveImageGenerator } from "@/lib/ai/provider";
+import type { ImageGenerationResult } from "@/lib/ai/types";
 import type { StudioStyle } from "@/config/studio";
 import { studioConfig } from "@/config/studio";
 import { assessArtworkQuality } from "@/lib/image-pipeline/quality-gate";
@@ -38,6 +39,8 @@ export type GenerateInput = {
   sourceBytes?: Uint8Array | null;
   sourceMime?: string | null;
   sourceFilename?: string | null;
+  /** Skip AI — use the uploaded logo as the flat 2D design. */
+  plainLogo?: boolean;
 };
 
 export type GenerateSuccess = {
@@ -76,7 +79,16 @@ export async function runStudioGeneration(
   input: GenerateInput,
 ): Promise<GenerateSuccess | GenerateFailure> {
   const prompt = input.prompt.trim();
-  if (prompt.length < 3 || prompt.length > 2000) {
+  if (input.plainLogo) {
+    if (!input.sourceBytes?.length) {
+      return {
+        ok: false,
+        status: 400,
+        code: "logo_required",
+        message: "Plain logo mode requires an uploaded image.",
+      };
+    }
+  } else if (prompt.length < 3 || prompt.length > 2000) {
     return {
       ok: false,
       status: 400,
@@ -165,15 +177,27 @@ export async function runStudioGeneration(
     }
   }
 
-  const resolved = resolveImageGenerator();
-  if (!resolved.ok) {
-    return {
-      ok: false,
-      status: 503,
-      code: resolved.reason,
-      message: resolved.message,
-    };
+  const resolved = input.plainLogo ? null : resolveImageGenerator();
+  if (!input.plainLogo) {
+    if (!resolved || !resolved.ok) {
+      return {
+        ok: false,
+        status: 503,
+        code:
+          resolved && !resolved.ok ? resolved.reason : "missing_openai_key",
+        message:
+          resolved && !resolved.ok
+            ? resolved.message
+            : "Image generator unavailable.",
+      };
+    }
   }
+
+  const modelId = input.plainLogo
+    ? "plain_logo"
+    : resolved && resolved.ok
+      ? resolved.generator.id
+      : "unknown";
 
   let designId = input.designId ?? null;
   let generationId: string | null = null;
@@ -186,11 +210,17 @@ export async function runStudioGeneration(
           user_id: input.userId,
           title: prompt.slice(0, 80),
           status: "generating",
-          input_mode: sourceDecoded ? "photo_upload" : "ai_prompt",
+          input_mode: input.plainLogo
+            ? "photo_upload"
+            : sourceDecoded
+              ? "photo_upload"
+              : "ai_prompt",
           prompt,
           configuration: {
             style: input.style,
             maxColors: input.maxColors ?? studioConfig.maxColorsDefault,
+            mode: input.plainLogo ? "plain_logo" : "ai",
+            pivot: "2d_makerworld",
           },
         })
         .select("id")
@@ -252,12 +282,16 @@ export async function runStudioGeneration(
         user_id: input.userId,
         design_id: designId,
         prompt,
-        model: resolved.generator.id,
+        model: modelId,
         status: "processing",
         request_hash: requestHash,
-        token_usage: { style: input.style },
-        cost_cents_estimate:
-          studioConfig.limits.estimatedCostCentsPerGeneration,
+        token_usage: {
+          style: input.style,
+          plainLogo: Boolean(input.plainLogo),
+        },
+        cost_cents_estimate: input.plainLogo
+          ? 0
+          : studioConfig.limits.estimatedCostCentsPerGeneration,
       })
       .select("id")
       .single();
@@ -281,19 +315,42 @@ export async function runStudioGeneration(
 
   try {
     completedStages.push("prompt");
-    const aiResult = await resolved.generator.generate({
-      prompt,
-      style: input.style,
-      maxColors: input.maxColors,
-      requestId: generationId!,
-      sourceImage:
-        input.sourceBytes && sourceDecoded && sourceDecoded.ok
-          ? {
-              bytes: input.sourceBytes,
-              mimeType: sourceDecoded.mimeType,
-            }
-          : undefined,
-    });
+    let aiResult: ImageGenerationResult;
+    if (input.plainLogo) {
+      if (!sourceDecoded || !sourceDecoded.ok || !input.sourceBytes) {
+        throw new Error("Plain logo source missing after validation.");
+      }
+      // Encode validated RGBA as PNG for the shared pipeline.
+      const png = new PNG({
+        width: sourceDecoded.widthPx,
+        height: sourceDecoded.heightPx,
+      });
+      png.data = Buffer.from(sourceDecoded.rgba);
+      aiResult = {
+        bytes: PNG.sync.write(png),
+        mimeType: "image/png",
+        model: "plain_logo",
+        provider: "dev_only_mock",
+        estimatedCostCents: 0,
+      };
+    } else {
+      if (!resolved || !resolved.ok) {
+        throw new Error("Image generator unavailable.");
+      }
+      aiResult = await resolved.generator.generate({
+        prompt,
+        style: input.style,
+        maxColors: input.maxColors,
+        requestId: generationId!,
+        sourceImage:
+          input.sourceBytes && sourceDecoded && sourceDecoded.ok
+            ? {
+                bytes: input.sourceBytes,
+                mimeType: sourceDecoded.mimeType,
+              }
+            : undefined,
+      });
+    }
     completedStages.push("generate");
 
     const inventory = await loadFilaments(supabase);

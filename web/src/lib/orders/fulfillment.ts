@@ -133,31 +133,16 @@ export async function fulfillPaidCheckout(
     return { ok: false, error: updErr.message, code: "order_update_failed" };
   }
 
-  // 4. Queue manufacturing jobs for each line item (consumer is Phase 5).
+  // 4. 2D pivot: do NOT enqueue geometry/3MF manufacturing jobs.
+  // Shock converts each design image manually via MakerWorld image-to-keychain.
+  // Archived 3D enqueue lives under archive/; restore by re-enabling inserts below.
   const { data: items } = await supabase
     .from("order_items")
     .select("id, configuration_snapshot, quantity, design_id, product_id")
     .eq("order_id", order.id);
 
-  let jobsQueued = 0;
-  for (const item of (items ?? []) as OrderItemRow[]) {
-    const { error: jobErr } = await supabase.from("manufacturing_jobs").insert({
-      order_item_id: item.id,
-      status: "queued",
-      payload: {
-        orderId: order.id,
-        orderItemId: item.id,
-        designId: item.design_id,
-        productId: item.product_id,
-        quantity: item.quantity,
-        configuration: item.configuration_snapshot,
-        queuedAt: new Date().toISOString(),
-        source: "stripe_checkout.session.completed",
-      },
-      attempts: 0,
-    });
-    if (!jobErr) jobsQueued += 1;
-  }
+  const jobsQueued = 0;
+  void (items as OrderItemRow[] | null);
 
   // 5. Ledger the webhook event (idempotency).
   await supabase.from("stripe_webhook_events").insert({

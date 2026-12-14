@@ -8,6 +8,8 @@ export const dynamic = "force-dynamic";
 
 const NAV = [
   { href: "/admin", label: "Overview" },
+  { href: "/admin/orders", label: "Orders" },
+  { href: "/admin/orders/labels", label: "Labels" },
   { href: "/admin/filaments", label: "Filaments" },
   { href: "/admin/pricing", label: "Pricing" },
   { href: "/admin/studio", label: "Studio" },
@@ -42,9 +44,9 @@ export default async function AdminLayout({
               Production dashboard
             </h1>
             <p className="mt-2 max-w-2xl text-sm text-muted">
-              Approve production files, track NFC programming/testing, QC, and
-              shipping. Geometry runs on the Python worker — never in HTTP
-              requests. Files are never labeled print-ready without validation.
+              2D pivot: download each customer design image and convert it in
+              MakerWorld. Update order status (new → in production → shipped),
+              print shipping labels, and track NFC destination URLs.
             </p>
           </div>
           <nav className="flex flex-wrap gap-2 text-sm">

@@ -19,10 +19,16 @@ export function SiteHeader({ user }: Props) {
             Studio
           </Link>
           <Link
+            href="/designs"
+            className="hidden rounded-md px-3 py-2 text-muted transition hover:text-charcoal sm:inline"
+          >
+            My Designs
+          </Link>
+          <Link
             href="/configure"
             className="hidden rounded-md px-3 py-2 text-muted transition hover:text-charcoal sm:inline"
           >
-            Configure
+            Order
           </Link>
           <Link
             href="/#how-it-works"
