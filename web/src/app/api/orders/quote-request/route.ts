@@ -8,27 +8,46 @@ import { createClient, getSessionUser } from "@/lib/supabase/server";
 
 export const dynamic = "force-dynamic";
 
-const bodySchema = z.object({
+const shippingSchema = z.object({
+  name: z.string().min(1).max(120),
+  line1: z.string().min(1).max(200),
+  line2: z.string().max(200).nullable().optional(),
+  city: z.string().min(1).max(100),
+  state: z.string().max(50),
+  postal: z.string().min(1).max(20),
+  country: z.string().min(2).max(2),
+});
+
+const lineSchema = z.object({
   designId: z.string().uuid().nullable().optional(),
-  email: z.string().email(),
   quantity: z.number().int().min(CUSTOM_QUOTE_MIN_QTY).max(500),
   nfcEnabled: z.boolean(),
   nfcUrl: z.string().url().nullable().optional(),
   notes: z.string().max(500).optional(),
-  shipping: z.object({
-    name: z.string().min(1).max(120),
-    line1: z.string().min(1).max(200),
-    line2: z.string().max(200).nullable().optional(),
-    city: z.string().min(1).max(100),
-    state: z.string().max(50),
-    postal: z.string().min(1).max(20),
-    country: z.string().min(2).max(2),
-  }),
 });
 
+const bodySchema = z
+  .object({
+    email: z.string().email(),
+    shipping: shippingSchema,
+    notes: z.string().max(500).optional(),
+    lines: z.array(lineSchema).min(1).max(20).optional(),
+    // Legacy single-line fields
+    designId: z.string().uuid().nullable().optional(),
+    quantity: z.number().int().min(CUSTOM_QUOTE_MIN_QTY).max(500).optional(),
+    nfcEnabled: z.boolean().optional(),
+    nfcUrl: z.string().url().nullable().optional(),
+  })
+  .refine(
+    (b) =>
+      (b.lines && b.lines.length > 0) ||
+      (b.quantity != null && b.nfcEnabled != null),
+    { message: "lines or quantity required" },
+  );
+
 /**
- * 100+ quantity → custom quote request (no Stripe). Creates an order row
- * visible on the owner Orders page with status pending_payment + quote flag.
+ * 100+ quantity (per line) → custom quote request (no Stripe).
+ * Creates one order with one order_item per quote line.
  */
 export async function POST(request: Request) {
   const raw = await request.json().catch(() => null);
@@ -42,10 +61,23 @@ export async function POST(request: Request) {
     );
   }
 
-  if (parsed.nfcEnabled) {
-    if (!parsed.nfcUrl?.trim()) {
+  const lines =
+    parsed.lines && parsed.lines.length > 0
+      ? parsed.lines
+      : [
+          {
+            designId: parsed.designId,
+            quantity: parsed.quantity!,
+            nfcEnabled: parsed.nfcEnabled!,
+            nfcUrl: parsed.nfcUrl,
+            notes: parsed.notes,
+          },
+        ];
+
+  for (const line of lines) {
+    if (line.nfcEnabled && !line.nfcUrl?.trim()) {
       return NextResponse.json(
-        { error: "NFC requires a destination URL", code: "nfc_url_required" },
+        { error: "NFC requires a destination URL on each line that uses it", code: "nfc_url_required" },
         { status: 400 },
       );
     }
@@ -56,7 +88,6 @@ export async function POST(request: Request) {
   const email = parsed.email.trim().toLowerCase();
 
   if (!configured) {
-    // Local/dev without Supabase — return a synthetic token for UI testing.
     return NextResponse.json({
       ok: true,
       orderId: "00000000-0000-0000-0000-000000000099",
@@ -75,13 +106,20 @@ export async function POST(request: Request) {
       { status: 503 },
     );
   }
-  const nfcNote = parsed.nfcEnabled
-    ? `NFC +${NFC_SURCHARGE_CENTS}¢/ea → ${parsed.nfcUrl}`
-    : "NFC off";
+
+  const lineNotes = lines
+    .map((line, i) => {
+      const nfcNote = line.nfcEnabled
+        ? `NFC +${NFC_SURCHARGE_CENTS}¢/ea → ${line.nfcUrl}`
+        : "NFC off";
+      return `Line ${i + 1}: qty ${line.quantity}, ${nfcNote}`;
+    })
+    .join(" · ");
+
   const notes = [
     "[QUOTE REQUEST]",
-    `Qty ${parsed.quantity}`,
-    nfcNote,
+    `${lines.length} line(s)`,
+    lineNotes,
     parsed.notes?.trim() || null,
   ]
     .filter(Boolean)
@@ -111,43 +149,47 @@ export async function POST(request: Request) {
     );
   }
 
-  const { data: item, error: itemErr } = await service
-    .from("order_items")
-    .insert({
-      order_id: order.id,
-      design_id: parsed.designId ?? null,
-      product_id: DEFAULT_PRODUCT_ID,
-      quantity: parsed.quantity,
-      unit_price_cents: 0,
-      configuration_snapshot: {
-        pivot: "2d_makerworld",
-        quoteRequest: true,
-        quantity: parsed.quantity,
-        nfc: {
-          enabled: parsed.nfcEnabled,
-          targetUrl: parsed.nfcEnabled ? parsed.nfcUrl : null,
+  for (const line of lines) {
+    const { data: item, error: itemErr } = await service
+      .from("order_items")
+      .insert({
+        order_id: order.id,
+        design_id: line.designId ?? null,
+        product_id: DEFAULT_PRODUCT_ID,
+        quantity: line.quantity,
+        unit_price_cents: 0,
+        configuration_snapshot: {
+          pivot: "2d_makerworld",
+          quoteRequest: true,
+          quantity: line.quantity,
+          text: "",
+          nfc: {
+            enabled: line.nfcEnabled,
+            targetUrl: line.nfcEnabled ? line.nfcUrl : null,
+          },
+          notes: line.notes ?? null,
+          shipping: parsed.shipping,
         },
-        shipping: parsed.shipping,
-      },
-    })
-    .select("id")
-    .single();
+      })
+      .select("id")
+      .single();
 
-  if (itemErr || !item) {
-    await service.from("orders").delete().eq("id", order.id);
-    return NextResponse.json(
-      { error: itemErr?.message ?? "Could not create quote line", code: "order_item_failed" },
-      { status: 500 },
-    );
-  }
+    if (itemErr || !item) {
+      await service.from("orders").delete().eq("id", order.id);
+      return NextResponse.json(
+        { error: itemErr?.message ?? "Could not create quote line", code: "order_item_failed" },
+        { status: 500 },
+      );
+    }
 
-  if (parsed.nfcEnabled) {
-    await service.from("nfc_configs").insert({
-      order_item_id: item.id,
-      enabled: true,
-      target_url: parsed.nfcUrl,
-      mount_type: "surface",
-    });
+    if (line.nfcEnabled) {
+      await service.from("nfc_configs").insert({
+        order_item_id: item.id,
+        enabled: true,
+        target_url: line.nfcUrl,
+        mount_type: "surface",
+      });
+    }
   }
 
   await service.from("audit_logs").insert({
@@ -155,16 +197,18 @@ export async function POST(request: Request) {
     action: "order.quote_requested",
     entity_type: "order",
     entity_id: order.id,
-    metadata: { quantity: parsed.quantity, nfc: parsed.nfcEnabled },
+    metadata: {
+      lineCount: lines.length,
+      quantities: lines.map((l) => l.quantity),
+    },
   });
 
-  // Best-effort owner inbox message
   try {
     const supabase = await createClient();
     await supabase.from("customer_messages").insert({
       user_id: user?.id ?? null,
       email,
-      subject: `Custom quote request · qty ${parsed.quantity}`,
+      subject: `Custom quote request · ${lines.length} line(s)`,
       body: notes,
       status: "open",
     });

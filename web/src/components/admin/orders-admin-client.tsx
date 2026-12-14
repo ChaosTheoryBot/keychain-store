@@ -3,6 +3,15 @@
 import Link from "next/link";
 import { useState, useTransition } from "react";
 
+export type AdminOrderLine = {
+  itemId: string;
+  quantity: number;
+  nfcUrl: string | null;
+  previewUrl: string | null;
+  designId: string | null;
+  isQuote?: boolean;
+};
+
 export type AdminOrderRow = {
   id: string;
   email: string;
@@ -19,6 +28,7 @@ export type AdminOrderRow = {
   isNew: boolean;
   previewUrl: string | null;
   designId: string | null;
+  lines?: AdminOrderLine[];
 };
 
 const STATUS_OPTIONS = [
@@ -98,29 +108,43 @@ export function OrdersAdminClient({ orders }: { orders: AdminOrderRow[] }) {
                   o.isNew ? "bg-accent/5" : ""
                 }`}
               >
-                <td className="px-3 py-3">
-                  {o.previewUrl ? (
-                    // eslint-disable-next-line @next/next/no-img-element
-                    <img
-                      src={o.previewUrl}
-                      alt=""
-                      className="h-14 w-14 rounded-lg border border-border object-contain bg-warm-wash"
-                    />
-                  ) : (
-                    <div className="flex h-14 w-14 items-center justify-center rounded-lg bg-warm-wash text-[10px] text-muted">
-                      No img
-                    </div>
-                  )}
-                  {o.previewUrl ? (
-                    <a
-                      href={o.previewUrl}
-                      className="mt-1 block text-[11px] font-semibold text-accent"
-                      target="_blank"
-                      rel="noreferrer"
-                    >
-                      Download
-                    </a>
-                  ) : null}
+                <td className="px-3 py-3 align-top">
+                  <div className="flex flex-wrap gap-2">
+                    {(o.lines?.length ? o.lines : [
+                      {
+                        itemId: o.id,
+                        quantity: o.quantity,
+                        nfcUrl: o.nfcUrl,
+                        previewUrl: o.previewUrl,
+                        designId: o.designId,
+                      },
+                    ]).map((line) => (
+                      <div key={line.itemId} className="w-14">
+                        {line.previewUrl ? (
+                          // eslint-disable-next-line @next/next/no-img-element
+                          <img
+                            src={line.previewUrl}
+                            alt=""
+                            className="h-14 w-14 rounded-lg border border-border object-contain bg-warm-wash"
+                          />
+                        ) : (
+                          <div className="flex h-14 w-14 items-center justify-center rounded-lg bg-warm-wash text-[10px] text-muted">
+                            No img
+                          </div>
+                        )}
+                        {line.previewUrl ? (
+                          <a
+                            href={line.previewUrl}
+                            className="mt-1 block text-[10px] font-semibold text-accent"
+                            target="_blank"
+                            rel="noreferrer"
+                          >
+                            DL
+                          </a>
+                        ) : null}
+                      </div>
+                    ))}
+                  </div>
                 </td>
                 <td className="px-3 py-3 align-top">
                   <Link
@@ -139,25 +163,46 @@ export function OrdersAdminClient({ orders }: { orders: AdminOrderRow[] }) {
                       New
                     </span>
                   ) : null}
+                  {(o.lines?.length ?? 0) > 1 ? (
+                    <span className="ml-2 rounded-full bg-warm-wash px-2 py-0.5 text-[10px] font-semibold text-charcoal">
+                      {o.lines!.length} lines
+                    </span>
+                  ) : null}
                   <p className="mt-1 text-xs text-muted">{o.email}</p>
                   <p className="text-[11px] text-soft-gray">
                     {new Date(o.createdAt).toLocaleString()}
                   </p>
                 </td>
                 <td className="px-3 py-3 align-top">
-                  <p>×{o.quantity}</p>
-                  {o.nfcUrl ? (
-                    <a
-                      href={o.nfcUrl}
-                      className="break-all text-xs text-accent underline"
-                      target="_blank"
-                      rel="noreferrer"
-                    >
-                      {o.nfcUrl}
-                    </a>
-                  ) : (
-                    <p className="text-xs text-muted">No NFC</p>
-                  )}
+                  <ul className="space-y-2">
+                    {(o.lines?.length ? o.lines : [
+                      {
+                        itemId: o.id,
+                        quantity: o.quantity,
+                        nfcUrl: o.nfcUrl,
+                        previewUrl: o.previewUrl,
+                        designId: o.designId,
+                      },
+                    ]).map((line, idx) => (
+                      <li key={line.itemId} className="text-xs">
+                        <p className="font-medium text-charcoal">
+                          Line {idx + 1}: ×{line.quantity}
+                        </p>
+                        {line.nfcUrl ? (
+                          <a
+                            href={line.nfcUrl}
+                            className="break-all text-accent underline"
+                            target="_blank"
+                            rel="noreferrer"
+                          >
+                            {line.nfcUrl}
+                          </a>
+                        ) : (
+                          <p className="text-muted">No NFC</p>
+                        )}
+                      </li>
+                    ))}
+                  </ul>
                 </td>
                 <td className="max-w-[14rem] px-3 py-3 align-top text-xs text-charcoal">
                   {addrLine(o.shippingAddress) || "—"}

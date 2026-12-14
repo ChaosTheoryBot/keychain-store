@@ -30,41 +30,56 @@ export default async function AdminOrdersPage() {
       .from("order_items")
       .select("id, quantity, design_id, configuration_snapshot")
       .eq("order_id", o.id);
-    const first = items?.[0];
-    let previewUrl: string | null = null;
-    let nfcUrl: string | null = null;
-    if (first?.id) {
+
+    const lines = [];
+    for (const item of items ?? []) {
+      let previewUrl: string | null = null;
+      let nfcUrl: string | null = null;
       const { data: nfc } = await supabase
         .from("nfc_configs")
         .select("target_url, enabled")
-        .eq("order_item_id", first.id)
+        .eq("order_item_id", item.id)
         .maybeSingle();
       if (nfc?.enabled) nfcUrl = (nfc.target_url as string) ?? null;
-    }
-    if (first?.design_id) {
-      const { data: asset } = await supabase
-        .from("uploaded_assets")
-        .select("storage_bucket, storage_path")
-        .eq("design_id", first.design_id)
-        .order("created_at", { ascending: false })
-        .limit(1)
-        .maybeSingle();
-      if (asset?.storage_path) {
-        const signed = await createSignedUrl(
-          supabase,
-          (asset.storage_bucket as string) ||
-            studioConfig.storage.outputsBucket,
-          asset.storage_path as string,
-        );
-        if (!("error" in signed)) previewUrl = signed.signedUrl;
+
+      if (item.design_id) {
+        const { data: asset } = await supabase
+          .from("uploaded_assets")
+          .select("storage_bucket, storage_path")
+          .eq("design_id", item.design_id)
+          .order("created_at", { ascending: false })
+          .limit(1)
+          .maybeSingle();
+        if (asset?.storage_path) {
+          const signed = await createSignedUrl(
+            supabase,
+            (asset.storage_bucket as string) ||
+              studioConfig.storage.outputsBucket,
+            asset.storage_path as string,
+          );
+          if (!("error" in signed)) previewUrl = signed.signedUrl;
+        }
       }
+
+      lines.push({
+        itemId: item.id as string,
+        quantity: Number(item.quantity ?? 0),
+        nfcUrl,
+        previewUrl,
+        designId: (item.design_id as string) ?? null,
+        isQuote: Boolean(
+          (item.configuration_snapshot as { quoteRequest?: boolean } | null)
+            ?.quoteRequest,
+        ),
+      });
     }
+
+    const first = lines[0];
     const isQuote =
       String(o.notes ?? "").includes("[QUOTE REQUEST]") ||
-      Boolean(
-        (first?.configuration_snapshot as { quoteRequest?: boolean } | null)
-          ?.quoteRequest,
-      );
+      lines.some((l) => l.isQuote);
+    const totalQty = lines.reduce((sum, l) => sum + l.quantity, 0);
+
     enriched.push({
       id: o.id as string,
       email: o.email as string,
@@ -72,15 +87,16 @@ export default async function AdminOrdersPage() {
       statusLabel: orderStatusLabel(o.status as OrderStatus),
       totalLabel: money(Number(o.total_cents ?? 0)),
       totalCents: Number(o.total_cents ?? 0),
-      quantity: Number(first?.quantity ?? 0),
-      nfcUrl,
+      quantity: totalQty,
+      nfcUrl: first?.nfcUrl ?? null,
       shippingAddress: (o.shipping_address ?? {}) as Record<string, unknown>,
       notes: (o.notes as string) ?? null,
       createdAt: o.created_at as string,
       isQuote,
       isNew: o.status === "paid" || isQuote,
-      previewUrl,
-      designId: (first?.design_id as string) ?? null,
+      previewUrl: first?.previewUrl ?? null,
+      designId: first?.designId ?? null,
+      lines,
     });
   }
 
@@ -94,7 +110,8 @@ export default async function AdminOrdersPage() {
             Orders
           </h2>
           <p className="mt-1 text-sm text-muted">
-            2D pivot: download the design image and convert in MakerWorld.
+            Cart lines show as items under one order. One shipping label per
+            order.
             {newCount > 0 ? (
               <span className="ml-2 inline-flex items-center rounded-full bg-accent px-2 py-0.5 text-xs font-semibold text-white">
                 {newCount} new

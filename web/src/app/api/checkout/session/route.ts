@@ -12,12 +12,28 @@ import { createServiceRoleClient } from "@/lib/supabase/admin";
 
 export const dynamic = "force-dynamic";
 
-const bodySchema = z.object({
-  email: z.string().email(),
-  configuration: z.unknown(),
-  createAccount: z.boolean().optional(),
-  guestToken: z.string().min(1).optional().nullable(),
+const lineSchema = z.object({
+  designId: z.string().uuid().nullable().optional(),
+  quantity: z.number().int().positive().max(99),
+  nfcEnabled: z.boolean(),
+  nfcUrl: z.string().max(2048).nullable().optional(),
+  notes: z.string().max(500).optional(),
 });
+
+const bodySchema = z
+  .object({
+    email: z.string().email(),
+    createAccount: z.boolean().optional(),
+    guestToken: z.string().min(1).optional().nullable(),
+    shippingAddress: z.record(z.string(), z.unknown()).optional().nullable(),
+    notes: z.string().max(1000).optional().nullable(),
+    lines: z.array(lineSchema).min(1).max(20).optional(),
+    /** Legacy single-line checkout. */
+    configuration: z.unknown().optional(),
+  })
+  .refine((b) => (b.lines && b.lines.length > 0) || b.configuration != null, {
+    message: "lines or configuration required",
+  });
 
 function clientIp(request: Request): string | null {
   const forwarded = request.headers.get("x-forwarded-for");
@@ -83,9 +99,12 @@ export async function POST(request: Request) {
   const result = await createCheckoutSession(supabase, {
     input: {
       email: parsed.email,
-      configuration: parsed.configuration,
       createAccount: parsed.createAccount,
       guestToken: parsed.guestToken,
+      shippingAddress: parsed.shippingAddress,
+      notes: parsed.notes,
+      lines: parsed.lines,
+      configuration: parsed.configuration,
     },
     user,
     serviceClient: service,

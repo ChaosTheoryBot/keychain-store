@@ -13,8 +13,9 @@ const examples = [
       "Describe any mascot, pet, or icon — we generate a clean silhouette, not a fixed default shape.",
   },
   {
-    title: "Name text + colors",
-    detail: "Add short lettering and remap swatches from our stocked colors.",
+    title: "Same design, any quantity",
+    detail:
+      "Order identical keychains in one cart line — or add more designs as separate lines.",
   },
 ] as const;
 
