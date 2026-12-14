@@ -372,7 +372,7 @@ export function assessArtworkQuality(input: QualityGateInput): QualityAssessment
       code: "many_colors",
       severity: "warning",
       message:
-        "Many colors detected — we’ll simplify to our filament palette. Flat logo art converts best.",
+        "Many colors detected — we’ll simplify to max 4 colors. Flat logo art converts best.",
       detail: { uniqueColorsApprox },
     });
   } else if (uniqueColorsApprox < 2 && opaqueRatio > 0.05) {

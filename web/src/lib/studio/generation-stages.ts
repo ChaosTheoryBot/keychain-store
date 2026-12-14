@@ -27,7 +27,7 @@ export const GENERATION_STAGES = [
   },
   {
     id: "quantize",
-    label: "Mapping to filament colors",
+    label: "Mapping to colors",
     weight: 18,
   },
   {

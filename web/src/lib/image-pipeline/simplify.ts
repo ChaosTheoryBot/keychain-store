@@ -91,7 +91,7 @@ export function prepareManufacturableArtwork(
   if (uniqueBefore > maxColors) {
     warnings.push({
       code: "too_many_colors",
-      message: `Image had ~${uniqueBefore} color clusters; reduced to ${maxColors} owner filaments for AMS manufacturability.`,
+      message: `Image had ~${uniqueBefore} color clusters; reduced to max ${maxColors} colors for printability.`,
       detail: { count: uniqueBefore, max: maxColors },
     });
   }

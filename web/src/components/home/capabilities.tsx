@@ -9,7 +9,7 @@ export function Capabilities() {
         </h2>
         <p className="mt-3 max-w-2xl text-muted">
           Any company logo or subject — uploaded or prompted — is restyled flat,
-          quantized to our filament palette (≤4 colors), and converted to a
+          quantized to our color palette (max 4 colors), and converted to a
           printable silhouette. Never sent raw to the printer.
         </p>
 
