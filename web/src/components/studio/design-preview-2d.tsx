@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect, useRef, useState } from "react";
+import { clampLoopWallMm } from "@/config/manufacturing-tolerance";
 import { PRINT_DEFAULTS } from "@/config/print-defaults";
 import {
   buildShapePlate,
@@ -91,6 +92,7 @@ export function DesignPreview2d({
           artSafeHalfH: number;
         };
 
+        const wallMm = clampLoopWallMm(PRINT_DEFAULTS.holeWallMm);
         if (shape === "shape") {
           const built = buildShapePlate({
             widthMm: sized.widthMm,
@@ -98,7 +100,7 @@ export function DesignPreview2d({
             roundness: cornerRoundness,
             loopSide: loop,
             holeDiameterMm: PRINT_DEFAULTS.holeDiameterMm,
-            wallMm: PRINT_DEFAULTS.holeWallMm,
+            wallMm,
             artHalfW: sized.widthMm / 2 - PRINT_DEFAULTS.borderMm,
             artHalfH: sized.heightMm / 2 - PRINT_DEFAULTS.borderMm,
           });
@@ -109,9 +111,9 @@ export function DesignPreview2d({
             sized.widthMm,
             sized.heightMm,
             PRINT_DEFAULTS.holeDiameterMm,
-            PRINT_DEFAULTS.borderMm,
+            Math.max(PRINT_DEFAULTS.borderMm, wallMm),
             loop,
-            PRINT_DEFAULTS.holeWallMm,
+            wallMm,
           );
           if (!sil) {
             const built = buildShapePlate({
@@ -119,6 +121,8 @@ export function DesignPreview2d({
               heightMm: sized.heightMm,
               roundness: 0.35,
               loopSide: loop,
+              holeDiameterMm: PRINT_DEFAULTS.holeDiameterMm,
+              wallMm,
             });
             plate = built;
           } else {

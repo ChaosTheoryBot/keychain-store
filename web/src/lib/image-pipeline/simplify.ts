@@ -1,6 +1,7 @@
 import { encodePng } from "@/lib/uploads/decode";
 import { quantizeRgba } from "@/lib/image-pipeline/quantize";
 import { quantizeToInventory } from "@/lib/image-pipeline/quantize-to-inventory";
+import { enforceManufacturingTolerance } from "@/lib/image-pipeline/printability";
 import { buildFilledSubjectMask } from "@/lib/image-pipeline/subject-mask";
 import { luminance } from "@/lib/image-pipeline/color";
 import type {
@@ -8,6 +9,7 @@ import type {
   ManufacturableArtwork,
   PipelineWarning,
 } from "@/lib/image-pipeline/types";
+import { PRINT_DEFAULTS } from "@/config/print-defaults";
 import { resolveMaxColors } from "@/config/studio";
 
 export type SimplifyInput = {
@@ -23,6 +25,8 @@ export type SimplifyInput = {
    * Automatic conversion after image approval uses the safe default.
    */
   removeBackground?: boolean;
+  /** Print width (mm) for 0.4 mm feature/gap scaling. */
+  targetWidthMm?: number;
 };
 
 /**
@@ -49,12 +53,27 @@ export function prepareManufacturableArtwork(
     : new Uint8Array(input.rgba);
 
   const cleaned = cleanupEdges(withBg, input.width, input.height);
-  const edgeRatio = estimateFineDetailRatio(cleaned, input.width, input.height);
+  const printable = enforceManufacturingTolerance(
+    cleaned,
+    input.width,
+    input.height,
+    {
+      targetWidthMm: input.targetWidthMm ?? PRINT_DEFAULTS.widthMm,
+    },
+  );
+  warnings.push(...printable.warnings);
+  const printableRgba = printable.rgba;
+
+  const edgeRatio = estimateFineDetailRatio(
+    printableRgba,
+    input.width,
+    input.height,
+  );
   if (edgeRatio > 0.18) {
     warnings.push({
       code: "fine_detail",
       message:
-        "Artwork has fine detail that may not reproduce cleanly in 3D print. Consider a simpler style.",
+        "Artwork has fine detail that may not reproduce cleanly at 0.4 mm nozzle size. Prefer bolder shapes.",
       detail: { edgeRatio },
     });
   }
@@ -67,7 +86,7 @@ export function prepareManufacturableArtwork(
   if (inventory.length > 0) {
     // Snap every opaque pixel to nearest owner stock, then keep ≤ maxColors.
     const snapped = quantizeToInventory(
-      cleaned,
+      printableRgba,
       input.width,
       input.height,
       inventory,
@@ -77,7 +96,12 @@ export function prepareManufacturableArtwork(
     finalRgba = snapped.rgba;
     uniqueBefore = snapped.uniqueBefore;
   } else {
-    const quantized = quantizeRgba(cleaned, input.width, input.height, maxColors);
+    const quantized = quantizeRgba(
+      printableRgba,
+      input.width,
+      input.height,
+      maxColors,
+    );
     uniqueBefore = quantized.uniqueBefore;
     colors = quantized.palette.map((p) => ({
       hex: p.hex,

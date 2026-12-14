@@ -4,9 +4,14 @@
  */
 
 import { PNG } from "pngjs";
+import {
+  clampLoopWallMm,
+  MANUFACTURING_TOLERANCE_MM,
+} from "@/config/manufacturing-tolerance";
 import { PRINT_DEFAULTS } from "@/config/print-defaults";
 import {
   buildShapePlate,
+  holeIsIntegrated,
   normalizeLoopSide,
   normalizeShapeMode,
   sizePlateFromArtAspect,
@@ -134,6 +139,11 @@ export function bakeKeychainPlatePng(input: BakePlateInput): BakePlateResult {
   );
   const bounds = artBounds(input.rgba, input.width, input.height);
   const sized = sizePlateFromArtAspect(bounds.w, bounds.h);
+  const wallMm = clampLoopWallMm(PRINT_DEFAULTS.holeWallMm);
+  const holeDiameterMm = Math.max(
+    PRINT_DEFAULTS.holeDiameterMm,
+    MANUFACTURING_TOLERANCE_MM,
+  );
 
   let exterior: Point2[];
   let hole: { x: number; y: number; radiusMm: number };
@@ -142,18 +152,23 @@ export function bakeKeychainPlatePng(input: BakePlateInput): BakePlateResult {
   let artSafeHalfW: number;
   let artSafeHalfH: number;
 
-  if (shape === "shape") {
+  function fromShapePlate(roundness: number) {
     const plate = buildShapePlate({
       widthMm: sized.widthMm,
       heightMm: sized.heightMm,
-      roundness: cornerRoundness,
+      roundness,
       loopSide: holePlacement,
-      holeDiameterMm: PRINT_DEFAULTS.holeDiameterMm,
-      wallMm: PRINT_DEFAULTS.holeWallMm,
+      holeDiameterMm,
+      wallMm,
       artHalfW: sized.widthMm / 2 - PRINT_DEFAULTS.borderMm,
       artHalfH: sized.heightMm / 2 - PRINT_DEFAULTS.borderMm,
       marginMm: PRINT_DEFAULTS.borderMm,
     });
+    return plate;
+  }
+
+  if (shape === "shape") {
+    const plate = fromShapePlate(cornerRoundness);
     exterior = plate.exterior;
     hole = plate.hole;
     widthMm = plate.widthMm;
@@ -167,21 +182,14 @@ export function bakeKeychainPlatePng(input: BakePlateInput): BakePlateResult {
       input.height,
       sized.widthMm,
       sized.heightMm,
-      PRINT_DEFAULTS.holeDiameterMm,
-      PRINT_DEFAULTS.borderMm,
-      PRINT_DEFAULTS.holeWallMm,
+      holeDiameterMm,
+      Math.max(PRINT_DEFAULTS.borderMm, wallMm),
+      wallMm,
       holePlacement,
     );
     if (!sil) {
-      // Fallback empty plate if silhouette fails
-      const plate = buildShapePlate({
-        widthMm: sized.widthMm,
-        heightMm: sized.heightMm,
-        roundness: 0.35,
-        loopSide: holePlacement,
-        holeDiameterMm: PRINT_DEFAULTS.holeDiameterMm,
-        wallMm: PRINT_DEFAULTS.holeWallMm,
-      });
+      // Fallback Shape plate — still always includes integrated loop.
+      const plate = fromShapePlate(0.35);
       exterior = plate.exterior;
       hole = plate.hole;
       widthMm = plate.widthMm;
@@ -196,6 +204,17 @@ export function bakeKeychainPlatePng(input: BakePlateInput): BakePlateResult {
       artSafeHalfW = widthMm / 2 - PRINT_DEFAULTS.borderMm;
       artSafeHalfH = heightMm / 2 - PRINT_DEFAULTS.borderMm;
     }
+  }
+
+  // Every mode (Contour, Shape, plain logo) must keep an integrated loop.
+  if (!holeIsIntegrated({ exterior, hole }, wallMm * 0.75).ok) {
+    const plate = fromShapePlate(shape === "shape" ? cornerRoundness : 0.35);
+    exterior = plate.exterior;
+    hole = plate.hole;
+    widthMm = plate.widthMm;
+    heightMm = plate.heightMm;
+    artSafeHalfW = plate.artSafeHalfW;
+    artSafeHalfH = plate.artSafeHalfH;
   }
 
   const pad = 2;
