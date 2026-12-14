@@ -99,7 +99,7 @@ export function ConfigureClient({
     }
     try {
       const u = new URL(raw);
-      if (u.protocol !== "https:" && u.protocol !== "http:") {
+      if (u.protocol !== "https:") {
         return {
           code: "nfc_url_protocol",
           message: "NFC URL must start with https://",
