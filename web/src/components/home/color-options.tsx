@@ -7,13 +7,13 @@ export function ColorOptions() {
     <section id="colors" className="bg-warm-wash py-20">
       <div className="mx-auto max-w-6xl px-4 sm:px-6">
         <h2 className="font-display text-3xl font-semibold tracking-tight text-charcoal sm:text-4xl">
-          Real filament colors
+          Real colors
         </h2>
         <p className="mt-3 max-w-2xl text-muted">
-          Printed on a Bambu Lab P1S with AMS — choose from{" "}
-          {FILAMENT_INVENTORY.length} stocked filaments, up to{" "}
+          Printed on a Bambu Lab P1S — choose from{" "}
+          {FILAMENT_INVENTORY.length} stocked colors, up to{" "}
           {AMS_MAX_FILAMENT_COLORS} distinct colors per keychain (base, border,
-          artwork, and text combined).
+          artwork, and text combined). Max {AMS_MAX_FILAMENT_COLORS} colors.
         </p>
         <ul className="mt-10 flex flex-wrap gap-4">
           {FILAMENT_INVENTORY.map((swatch) => (

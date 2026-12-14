@@ -82,10 +82,10 @@ export function ColorSwatchEditor({
     <div className="space-y-3">
       <div className="flex items-baseline justify-between gap-3">
         <p className="text-sm font-medium text-charcoal">
-          Filament colors ({slots.length}/{hardMax})
+          Colors ({slots.length}/{hardMax})
         </p>
         <p className="text-[11px] text-soft-gray">
-          AMS hard limit — total includes base, border, artwork, and text
+          Max {hardMax} colors — includes base, border, artwork, and text
         </p>
       </div>
       <ul className="space-y-2">
@@ -109,7 +109,7 @@ export function ColorSwatchEditor({
                 className="mt-1 w-full rounded-lg border border-border bg-background px-2 py-1.5 text-sm text-charcoal"
               >
                 <option value="" disabled>
-                  Choose filament
+                  Choose color
                 </option>
                 {filaments.map((f) => {
                   const usedElsewhere = slots.some(
@@ -145,7 +145,7 @@ export function ColorSwatchEditor({
         </button>
       ) : (
         <p className="text-[11px] text-soft-gray">
-          All {hardMax} AMS slots in use.
+          Max {hardMax} colors in use.
         </p>
       )}
     </div>

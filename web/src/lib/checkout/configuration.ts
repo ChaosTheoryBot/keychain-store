@@ -265,7 +265,7 @@ export function validateConfiguration(
   if (input.palette.length > amsMax) {
     issues.push({
       code: "too_many_colors",
-      message: `At most ${amsMax} filament colors total (AMS limit — includes base, border, artwork, and text).`,
+      message: `Max ${amsMax} colors total (includes base, border, artwork, and text).`,
       field: "palette",
     });
   }
@@ -281,7 +281,7 @@ export function validateConfiguration(
     if (!hexOk || !nameOk) {
       issues.push({
         code: "filament_not_in_inventory",
-        message: `Color ${swatch.hex}${swatch.filamentName ? ` (${swatch.filamentName})` : ""} is not in the owner filament inventory.`,
+        message: `Color ${swatch.hex}${swatch.filamentName ? ` (${swatch.filamentName})` : ""} is not in our stocked colors.`,
         field: `palette.${i}`,
       });
     }
@@ -289,7 +289,7 @@ export function validateConfiguration(
     if (seenHex.has(key)) {
       issues.push({
         code: "duplicate_filament",
-        message: "Each filament color may be used only once in the palette.",
+        message: "Each color may be used only once in the palette.",
         field: `palette.${i}`,
       });
     }

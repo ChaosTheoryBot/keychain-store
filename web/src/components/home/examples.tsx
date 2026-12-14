@@ -5,7 +5,7 @@ const examples = [
   {
     title: "Company logo → keychain",
     detail:
-      "Uploaded mark restyled flat and bold, then auto-converted with silhouette, ring, and ≤4 filament colors.",
+      "Uploaded mark restyled flat and bold, then auto-converted with max 4 colors.",
   },
   {
     title: "Prompted subject → charm",
@@ -14,7 +14,7 @@ const examples = [
   },
   {
     title: "Name text + colors",
-    detail: "Add short lettering and remap swatches from our 8 stocked filaments.",
+    detail: "Add short lettering and remap swatches from our stocked colors.",
   },
 ] as const;
 
