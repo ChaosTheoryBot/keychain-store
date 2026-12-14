@@ -24,6 +24,9 @@ type AddLineInput = {
   nfcEnabled: boolean;
   nfcUrl?: string;
   notes?: string;
+  shape?: "contour" | "shape";
+  cornerRoundness?: number;
+  holePlacement?: "top" | "left" | "right" | "bottom";
 };
 
 type CartContextValue = {
@@ -66,6 +69,12 @@ export function CartProvider({ children }: { children: ReactNode }) {
 
   const addLine = useCallback(
     (input: AddLineInput) => {
+      const loop =
+        input.holePlacement === "left" ||
+        input.holePlacement === "right" ||
+        input.holePlacement === "bottom"
+          ? input.holePlacement
+          : "top";
       const line: CartLine = {
         id: newCartLineId(),
         designId: input.designId,
@@ -74,6 +83,12 @@ export function CartProvider({ children }: { children: ReactNode }) {
         nfcEnabled: Boolean(input.nfcEnabled),
         nfcUrl: input.nfcUrl?.trim() ?? "",
         notes: input.notes?.trim() ?? "",
+        shape: input.shape === "shape" ? "shape" : "contour",
+        cornerRoundness: Math.min(
+          1,
+          Math.max(0, input.cornerRoundness ?? 0.35),
+        ),
+        holePlacement: loop,
         addedAt: new Date().toISOString(),
       };
       const current = readCartFromStorage();

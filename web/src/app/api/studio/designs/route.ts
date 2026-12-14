@@ -47,9 +47,13 @@ export async function GET() {
         colors?: unknown;
         warnings?: unknown;
         style?: string;
+        conversion?: { convertedAssetId?: string | null };
       };
       let previewUrl: string | null = null;
-      const assetId = design.approved_asset_id ?? cfg.latestAssetId;
+      const assetId =
+        cfg.conversion?.convertedAssetId ??
+        design.approved_asset_id ??
+        cfg.latestAssetId;
       if (assetId) {
         const { data: asset } = await supabase
           .from("uploaded_assets")

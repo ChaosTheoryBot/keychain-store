@@ -15,7 +15,9 @@ import type {
   MappedColor,
   PipelineWarning,
 } from "@/lib/image-pipeline/types";
+import { bakeKeychainPlatePng } from "@/lib/preview/bake-plate-png";
 import { DEFAULT_FILAMENT_INVENTORY } from "@/lib/studio/default-filaments";
+import { PNG } from "pngjs";
 
 export type ConversionInput = {
   rgba: Uint8Array;
@@ -90,9 +92,20 @@ export function convertApprovedImageToKeychain(
       typeof input.cornerRoundness === "number" ? input.cornerRoundness : 0.35,
     ),
   );
+  // Decode quantized PNG → bake Contour/Shape plate + integrated loop.
+  const decoded = PNG.sync.read(prepared.png);
+  const baked = bakeKeychainPlatePng({
+    rgba: decoded.data,
+    width: decoded.width,
+    height: decoded.height,
+    shape,
+    cornerRoundness,
+    holePlacement,
+  });
+
   const print = {
-    widthMm: PRINT_DEFAULTS.widthMm,
-    heightMm: PRINT_DEFAULTS.heightMm,
+    widthMm: baked.widthMm,
+    heightMm: baked.heightMm,
     thicknessMm,
     artworkHeightMm: clampArtworkHeightMm(
       PRINT_DEFAULTS.artworkHeightMm,
@@ -100,13 +113,13 @@ export function convertApprovedImageToKeychain(
     ),
     borderMm: clampBorderMm(PRINT_DEFAULTS.borderMm),
     holeDiameterMm: clampHoleDiameterMm(PRINT_DEFAULTS.holeDiameterMm),
-    holePlacement,
-    shape,
-    cornerRoundness,
+    holePlacement: baked.holePlacement,
+    shape: baked.shape,
+    cornerRoundness: baked.cornerRoundness,
   };
 
   const snapshot = {
-    conversionVersion: 2,
+    conversionVersion: 3,
     convertedAt: new Date().toISOString(),
     maxColors: prepared.maxColors,
     backgroundRemoved: prepared.backgroundRemoved,
@@ -126,13 +139,14 @@ export function convertApprovedImageToKeychain(
     holePlacement: print.holePlacement,
     shape: print.shape,
     cornerRoundness: print.cornerRoundness,
+    plateBaked: true,
     warnings: prepared.warnings,
   };
 
   return {
-    png: prepared.png,
-    width: prepared.width,
-    height: prepared.height,
+    png: baked.png,
+    width: baked.width,
+    height: baked.height,
     colors: prepared.colors,
     warnings: prepared.warnings,
     backgroundRemoved: prepared.backgroundRemoved,

@@ -1,0 +1,268 @@
+/**
+ * Rasterize Contour/Shape plate + integrated loop hole into a MakerWorld-ready PNG.
+ * Opaque pixels define the keychain silhouette (including ring tab); hole is transparent.
+ */
+
+import { PNG } from "pngjs";
+import { PRINT_DEFAULTS } from "@/config/print-defaults";
+import {
+  buildShapePlate,
+  normalizeLoopSide,
+  normalizeShapeMode,
+  sizePlateFromArtAspect,
+  type LoopSide,
+  type Point2,
+  type ShapeMode,
+} from "@/lib/preview/plate-geometry";
+import { extractSilhouetteFromRgba } from "@/lib/preview/silhouette";
+
+export { sizePlateFromArtAspect };
+
+export type BakePlateInput = {
+  rgba: Uint8Array;
+  width: number;
+  height: number;
+  shape?: ShapeMode | string;
+  cornerRoundness?: number;
+  holePlacement?: LoopSide | string;
+  /** Output raster long-edge (px). */
+  outSizePx?: number;
+};
+
+export type BakePlateResult = {
+  png: Buffer;
+  width: number;
+  height: number;
+  widthMm: number;
+  heightMm: number;
+  shape: ShapeMode;
+  cornerRoundness: number;
+  holePlacement: LoopSide;
+};
+
+function pointInPoly(pt: Point2, poly: Point2[]): boolean {
+  let inside = false;
+  for (let i = 0, j = poly.length - 1; i < poly.length; j = i++) {
+    const a = poly[i]!;
+    const b = poly[j]!;
+    const intersect =
+      a.y > pt.y !== b.y > pt.y &&
+      pt.x < ((b.x - a.x) * (pt.y - a.y)) / (b.y - a.y + 1e-12) + a.x;
+    if (intersect) inside = !inside;
+  }
+  return inside;
+}
+
+function artBounds(rgba: Uint8Array, width: number, height: number) {
+  let minX = width;
+  let minY = height;
+  let maxX = 0;
+  let maxY = 0;
+  let found = false;
+  for (let y = 0; y < height; y++) {
+    for (let x = 0; x < width; x++) {
+      const a = rgba[(y * width + x) * 4 + 3] ?? 0;
+      if (a < 16) continue;
+      found = true;
+      minX = Math.min(minX, x);
+      minY = Math.min(minY, y);
+      maxX = Math.max(maxX, x);
+      maxY = Math.max(maxY, y);
+    }
+  }
+  if (!found) {
+    return { minX: 0, minY: 0, maxX: width - 1, maxY: height - 1, w: width, h: height };
+  }
+  return {
+    minX,
+    minY,
+    maxX,
+    maxY,
+    w: Math.max(1, maxX - minX + 1),
+    h: Math.max(1, maxY - minY + 1),
+  };
+}
+
+function sampleArt(
+  rgba: Uint8Array,
+  srcW: number,
+  srcH: number,
+  bounds: ReturnType<typeof artBounds>,
+  u: number,
+  v: number,
+): [number, number, number, number] {
+  // u,v in 0..1 over art bounds (v=0 top)
+  const x = bounds.minX + u * (bounds.w - 1);
+  const y = bounds.minY + v * (bounds.h - 1);
+  const x0 = Math.floor(x);
+  const y0 = Math.floor(y);
+  const x1 = Math.min(srcW - 1, x0 + 1);
+  const y1 = Math.min(srcH - 1, y0 + 1);
+  const tx = x - x0;
+  const ty = y - y0;
+  const pick = (xx: number, yy: number) => {
+    const i = (yy * srcW + xx) * 4;
+    return [
+      rgba[i] ?? 0,
+      rgba[i + 1] ?? 0,
+      rgba[i + 2] ?? 0,
+      rgba[i + 3] ?? 0,
+    ] as const;
+  };
+  const c00 = pick(x0, y0);
+  const c10 = pick(x1, y0);
+  const c01 = pick(x0, y1);
+  const c11 = pick(x1, y1);
+  const lerp = (a: number, b: number, t: number) => a + (b - a) * t;
+  return [
+    Math.round(lerp(lerp(c00[0], c10[0], tx), lerp(c01[0], c11[0], tx), ty)),
+    Math.round(lerp(lerp(c00[1], c10[1], tx), lerp(c01[1], c11[1], tx), ty)),
+    Math.round(lerp(lerp(c00[2], c10[2], tx), lerp(c01[2], c11[2], tx), ty)),
+    Math.round(lerp(lerp(c00[3], c10[3], tx), lerp(c01[3], c11[3], tx), ty)),
+  ];
+}
+
+/**
+ * Bake artwork into Contour or Shape plate with integrated loop hole.
+ */
+export function bakeKeychainPlatePng(input: BakePlateInput): BakePlateResult {
+  const shape = normalizeShapeMode(input.shape);
+  const holePlacement = normalizeLoopSide(input.holePlacement);
+  const cornerRoundness = Math.min(
+    1,
+    Math.max(0, input.cornerRoundness ?? 0.35),
+  );
+  const bounds = artBounds(input.rgba, input.width, input.height);
+  const sized = sizePlateFromArtAspect(bounds.w, bounds.h);
+
+  let exterior: Point2[];
+  let hole: { x: number; y: number; radiusMm: number };
+  let widthMm: number;
+  let heightMm: number;
+  let artSafeHalfW: number;
+  let artSafeHalfH: number;
+
+  if (shape === "shape") {
+    const plate = buildShapePlate({
+      widthMm: sized.widthMm,
+      heightMm: sized.heightMm,
+      roundness: cornerRoundness,
+      loopSide: holePlacement,
+      holeDiameterMm: PRINT_DEFAULTS.holeDiameterMm,
+      wallMm: PRINT_DEFAULTS.holeWallMm,
+      artHalfW: sized.widthMm / 2 - PRINT_DEFAULTS.borderMm,
+      artHalfH: sized.heightMm / 2 - PRINT_DEFAULTS.borderMm,
+      marginMm: PRINT_DEFAULTS.borderMm,
+    });
+    exterior = plate.exterior;
+    hole = plate.hole;
+    widthMm = plate.widthMm;
+    heightMm = plate.heightMm;
+    artSafeHalfW = plate.artSafeHalfW;
+    artSafeHalfH = plate.artSafeHalfH;
+  } else {
+    const sil = extractSilhouetteFromRgba(
+      input.rgba,
+      input.width,
+      input.height,
+      sized.widthMm,
+      sized.heightMm,
+      PRINT_DEFAULTS.holeDiameterMm,
+      PRINT_DEFAULTS.borderMm,
+      PRINT_DEFAULTS.holeWallMm,
+      holePlacement,
+    );
+    if (!sil) {
+      // Fallback empty plate if silhouette fails
+      const plate = buildShapePlate({
+        widthMm: sized.widthMm,
+        heightMm: sized.heightMm,
+        roundness: 0.35,
+        loopSide: holePlacement,
+        holeDiameterMm: PRINT_DEFAULTS.holeDiameterMm,
+        wallMm: PRINT_DEFAULTS.holeWallMm,
+      });
+      exterior = plate.exterior;
+      hole = plate.hole;
+      widthMm = plate.widthMm;
+      heightMm = plate.heightMm;
+      artSafeHalfW = plate.artSafeHalfW;
+      artSafeHalfH = plate.artSafeHalfH;
+    } else {
+      exterior = sil.exterior;
+      hole = sil.hole;
+      widthMm = sil.widthMm;
+      heightMm = sil.heightMm;
+      artSafeHalfW = widthMm / 2 - PRINT_DEFAULTS.borderMm;
+      artSafeHalfH = heightMm / 2 - PRINT_DEFAULTS.borderMm;
+    }
+  }
+
+  const pad = 2;
+  const outLong = input.outSizePx ?? 768;
+  const scale = outLong / Math.max(widthMm + pad * 2, heightMm + pad * 2);
+  const outW = Math.max(64, Math.round((widthMm + pad * 2) * scale));
+  const outH = Math.max(64, Math.round((heightMm + pad * 2) * scale));
+
+  const png = new PNG({ width: outW, height: outH });
+  // Transparent fill
+  png.data.fill(0);
+
+  const toMm = (px: number, py: number): Point2 => ({
+    x: px / scale - widthMm / 2 - pad,
+    y: heightMm / 2 + pad - py / scale, // Y up
+  });
+
+  for (let py = 0; py < outH; py++) {
+    for (let px = 0; px < outW; px++) {
+      const mm = toMm(px + 0.5, py + 0.5);
+      const i = (py * outW + px) * 4;
+      if (!pointInPoly(mm, exterior)) continue;
+      const dx = mm.x - hole.x;
+      const dy = mm.y - hole.y;
+      if (dx * dx + dy * dy <= hole.radiusMm * hole.radiusMm) continue;
+
+      // Map into art safe box (−safe..+safe) → art UV
+      const u = (mm.x + artSafeHalfW) / Math.max(artSafeHalfW * 2, 1e-3);
+      const v = 1 - (mm.y + artSafeHalfH) / Math.max(artSafeHalfH * 2, 1e-3);
+      if (u < 0 || u > 1 || v < 0 || v > 1) {
+        // Plate body fill (light)
+        png.data[i] = 245;
+        png.data[i + 1] = 245;
+        png.data[i + 2] = 240;
+        png.data[i + 3] = 255;
+        continue;
+      }
+      const [r, g, b, a] = sampleArt(
+        input.rgba,
+        input.width,
+        input.height,
+        bounds,
+        u,
+        v,
+      );
+      if (a < 16) {
+        png.data[i] = 245;
+        png.data[i + 1] = 245;
+        png.data[i + 2] = 240;
+        png.data[i + 3] = 255;
+      } else {
+        png.data[i] = r;
+        png.data[i + 1] = g;
+        png.data[i + 2] = b;
+        png.data[i + 3] = 255;
+      }
+    }
+  }
+
+  return {
+    png: PNG.sync.write(png),
+    width: outW,
+    height: outH,
+    widthMm,
+    heightMm,
+    shape,
+    cornerRoundness,
+    holePlacement,
+  };
+}

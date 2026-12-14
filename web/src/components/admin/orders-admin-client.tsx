@@ -10,6 +10,7 @@ export type AdminOrderLine = {
   previewUrl: string | null;
   designId: string | null;
   isQuote?: boolean;
+  shapeLabel?: string | null;
 };
 
 export type AdminOrderRow = {
@@ -188,6 +189,9 @@ export function OrdersAdminClient({ orders }: { orders: AdminOrderRow[] }) {
                         <p className="font-medium text-charcoal">
                           Line {idx + 1}: ×{line.quantity}
                         </p>
+                        {line.shapeLabel ? (
+                          <p className="text-soft-gray">{line.shapeLabel}</p>
+                        ) : null}
                         {line.nfcUrl ? (
                           <a
                             href={line.nfcUrl}

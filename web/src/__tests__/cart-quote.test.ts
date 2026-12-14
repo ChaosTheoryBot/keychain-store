@@ -11,6 +11,9 @@ function line(partial: Partial<CartLine> & { id: string; quantity: number }): Ca
     nfcEnabled: false,
     nfcUrl: "",
     notes: "",
+    shape: "contour",
+    cornerRoundness: 0.35,
+    holePlacement: "top",
     addedAt: "2026-01-01T00:00:00.000Z",
     ...partial,
   };

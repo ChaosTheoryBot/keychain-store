@@ -61,16 +61,26 @@ export default async function AdminOrdersPage() {
         }
       }
 
+      const snap = (item.configuration_snapshot ?? {}) as {
+        quoteRequest?: boolean;
+        shape?: string;
+        holePlacement?: string;
+        cornerRoundness?: number;
+      };
+      const shapeName = snap.shape === "shape" ? "Shape" : "Contour";
+      const loop = snap.holePlacement ?? "top";
+      const round =
+        snap.shape === "shape" && typeof snap.cornerRoundness === "number"
+          ? ` · ${Math.round(snap.cornerRoundness * 100)}% round`
+          : "";
       lines.push({
         itemId: item.id as string,
         quantity: Number(item.quantity ?? 0),
         nfcUrl,
         previewUrl,
         designId: (item.design_id as string) ?? null,
-        isQuote: Boolean(
-          (item.configuration_snapshot as { quoteRequest?: boolean } | null)
-            ?.quoteRequest,
-        ),
+        isQuote: Boolean(snap.quoteRequest),
+        shapeLabel: `${shapeName} · loop ${loop}${round}`,
       });
     }
 

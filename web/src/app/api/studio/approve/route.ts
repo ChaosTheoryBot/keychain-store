@@ -287,7 +287,8 @@ export async function POST(request: Request) {
     .from("designs")
     .update({
       status: "approved",
-      approved_asset_id: parsed.assetId,
+      // Prefer baked plate+loop asset for MakerWorld download / preview.
+      approved_asset_id: convertedAssetId ?? parsed.assetId,
       configuration: {
         ...prevConfig,
         conversion: conversionSnapshot,
@@ -295,6 +296,10 @@ export async function POST(request: Request) {
         maxColors: AMS_MAX_FILAMENT_COLORS,
         approvedPalette: parsed.palette?.slice(0, AMS_MAX_FILAMENT_COLORS) ?? null,
         text: parsed.text?.trim() || prevConfig.text || "",
+        shape: parsed.shape ?? "contour",
+        cornerRoundness: parsed.cornerRoundness ?? 0.35,
+        holePlacement: parsed.holePlacement ?? "top",
+        sourceAssetId: parsed.assetId,
       },
     })
     .eq("id", parsed.designId)
@@ -320,7 +325,24 @@ export async function POST(request: Request) {
   });
 
   let previewUrl: string | null = null;
-  if (asset.storage_bucket && asset.storage_path) {
+  // Prefer baked plate+loop PNG for MakerWorld / studio preview.
+  if (convertedAssetId) {
+    const { data: converted } = await supabase
+      .from("uploaded_assets")
+      .select("storage_bucket, storage_path")
+      .eq("id", convertedAssetId)
+      .maybeSingle();
+    if (converted?.storage_path) {
+      const signed = await createSignedUrl(
+        supabase,
+        (converted.storage_bucket as string) ||
+          studioConfig.storage.outputsBucket,
+        converted.storage_path as string,
+      );
+      if ("signedUrl" in signed) previewUrl = signed.signedUrl;
+    }
+  }
+  if (!previewUrl && asset.storage_bucket && asset.storage_path) {
     const signed = await createSignedUrl(
       supabase,
       asset.storage_bucket as string,
@@ -336,6 +358,9 @@ export async function POST(request: Request) {
     storageConfigured: true,
     conversion: conversionSnapshot,
     previewUrl,
+    shape: parsed.shape ?? "contour",
+    cornerRoundness: parsed.cornerRoundness ?? 0.35,
+    holePlacement: parsed.holePlacement ?? "top",
     maxColors: AMS_MAX_FILAMENT_COLORS,
   });
 }

@@ -141,6 +141,9 @@ export function CartClient({
                   nfcEnabled: l.nfcEnabled,
                   nfcUrl: l.nfcEnabled ? l.nfcUrl.trim() : null,
                   notes: l.notes || undefined,
+                  shape: l.shape,
+                  cornerRoundness: l.cornerRoundness,
+                  holePlacement: l.holePlacement,
                 })),
               }),
             });
@@ -203,6 +206,9 @@ export function CartClient({
                 nfcEnabled: l.nfcEnabled,
                 nfcUrl: l.nfcEnabled ? l.nfcUrl.trim() : null,
                 notes: l.notes || undefined,
+                shape: l.shape,
+                cornerRoundness: l.cornerRoundness,
+                holePlacement: l.holePlacement,
               })),
             }),
           });
@@ -296,7 +302,9 @@ export function CartClient({
                     </div>
                     <div className="min-w-0 flex-1 space-y-3">
                       <p className="truncate font-mono text-[11px] text-soft-gray">
-                        {line.designId.slice(0, 8)}…
+                        {line.designId.slice(0, 8)}… ·{" "}
+                        {line.shape === "shape" ? "Shape" : "Contour"} · loop{" "}
+                        {line.holePlacement}
                       </p>
                       <label className="block text-sm font-medium text-charcoal">
                         Quantity
