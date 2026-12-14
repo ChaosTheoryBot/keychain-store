@@ -225,33 +225,34 @@ describe("resolveSiteOrigin", () => {
 
   it("uses Origin in development when SITE_URL is unset", () => {
     const prev = process.env.NODE_ENV;
-    process.env.NODE_ENV = "development";
+    // Vitest allows mutating NODE_ENV at runtime; typings mark it read-only.
+    (process.env as { NODE_ENV?: string }).NODE_ENV = "development";
     delete process.env.NEXT_PUBLIC_SITE_URL;
     delete process.env.SITE_URL;
     expect(resolveSiteOrigin("https://live.example")).toBe(
       "https://live.example",
     );
-    process.env.NODE_ENV = prev;
+    (process.env as { NODE_ENV?: string }).NODE_ENV = prev;
   });
 
   it("ignores Origin in production and uses the app host fallback", () => {
     const prev = process.env.NODE_ENV;
-    process.env.NODE_ENV = "production";
+    (process.env as { NODE_ENV?: string }).NODE_ENV = "production";
     delete process.env.NEXT_PUBLIC_SITE_URL;
     delete process.env.SITE_URL;
     expect(resolveSiteOrigin("https://evil.example")).toBe(
       "https://custom-keyworks.apps.grok.bot",
     );
-    process.env.NODE_ENV = prev;
+    (process.env as { NODE_ENV?: string }).NODE_ENV = prev;
   });
 
   it("falls back to localhost in development when nothing is set", () => {
     const prev = process.env.NODE_ENV;
-    process.env.NODE_ENV = "development";
+    (process.env as { NODE_ENV?: string }).NODE_ENV = "development";
     delete process.env.NEXT_PUBLIC_SITE_URL;
     delete process.env.SITE_URL;
     expect(resolveSiteOrigin(null)).toBe("http://localhost:3000");
-    process.env.NODE_ENV = prev;
+    (process.env as { NODE_ENV?: string }).NODE_ENV = prev;
   });
 });
 
