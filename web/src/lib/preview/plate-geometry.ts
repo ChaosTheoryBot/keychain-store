@@ -351,8 +351,167 @@ function recenter(pts: Point2[]): { pts: Point2[]; widthMm: number; heightMm: nu
 }
 
 /**
+ * Sample the boss circle from angle a0 → a1 along the exterior (away from body).
+ */
+function bossArcFromAngles(
+  hole: Point2,
+  bossR: number,
+  a0: number,
+  a1: number,
+  body: Point2[],
+  bossSegments: number,
+): Point2[] {
+  let deltaCcw = a1 - a0;
+  while (deltaCcw <= 0) deltaCcw += Math.PI * 2;
+  let deltaCw = a1 - a0;
+  while (deltaCw >= 0) deltaCw -= Math.PI * 2;
+
+  const sample = (delta: number) => {
+    const steps = Math.max(4, Math.round((Math.abs(delta) / (Math.PI * 2)) * bossSegments));
+    const out: Point2[] = [];
+    for (let i = 1; i < steps; i++) {
+      const a = a0 + (delta * i) / steps;
+      out.push({
+        x: hole.x + bossR * Math.cos(a),
+        y: hole.y + bossR * Math.sin(a),
+      });
+    }
+    return out;
+  };
+
+  const ccw = sample(deltaCcw);
+  const cw = sample(deltaCw);
+  const midCcw = ccw[Math.floor(ccw.length / 2)];
+  const midCw = cw[Math.floor(cw.length / 2)];
+  const ccwOut = midCcw ? !pointInPoly(midCcw, body) : false;
+  const cwOut = midCw ? !pointInPoly(midCw, body) : false;
+  if (ccwOut && !cwOut) return ccw;
+  if (cwOut && !ccwOut) return cw;
+  // Prefer the arc whose midpoint is farther from body center (true protrusion).
+  const b = boundsOf(body);
+  const bx = (b.minX + b.maxX) / 2;
+  const by = (b.minY + b.maxY) / 2;
+  const score = (mid: Point2 | undefined) =>
+    mid ? Math.hypot(mid.x - bx, mid.y - by) : -1;
+  return score(midCcw) >= score(midCw) ? ccw : cw;
+}
+
+/**
+ * Splice a circular boss into the body ring without atan2-reordering the body.
+ */
+function spliceBossIntoBody(
+  body: Point2[],
+  hole: Point2,
+  bossR: number,
+  bossSegments: number,
+): Point2[] {
+  const n = body.length;
+  if (n < 3) return body.slice();
+  const outside = (p: Point2) => distPoint(p, hole) >= bossR - 0.05;
+
+  let start = -1;
+  for (let i = 0; i < n; i++) {
+    if (outside(body[i]!)) {
+      start = i;
+      break;
+    }
+  }
+
+  const b = boundsOf(body);
+  const bx = (b.minX + b.maxX) / 2;
+  const by = (b.minY + b.maxY) / 2;
+
+  if (start < 0) {
+    // Body swallowed — full exterior hemisphere toward outward.
+    const outward = Math.atan2(hole.y - by, hole.x - bx);
+    return bossArcFromAngles(
+      hole,
+      bossR,
+      outward - Math.PI * 0.9,
+      outward + Math.PI * 0.9,
+      body,
+      bossSegments,
+    );
+  }
+
+  const kept: Point2[] = [];
+  let inGap = false;
+  let spliceAt = -1;
+  let inserted = false;
+
+  for (let step = 0; step < n; step++) {
+    const p = body[(start + step) % n]!;
+    if (outside(p)) {
+      if (inGap && !inserted) {
+        spliceAt = kept.length;
+        inserted = true;
+        inGap = false;
+      }
+      kept.push(p);
+    } else {
+      inGap = true;
+    }
+  }
+
+  const insertArc = (at: number) => {
+    const before = kept[(at - 1 + kept.length) % kept.length]!;
+    const after = kept[at % kept.length]!;
+    const a0 = Math.atan2(before.y - hole.y, before.x - hole.x);
+    const a1 = Math.atan2(after.y - hole.y, after.x - hole.x);
+    const arc = bossArcFromAngles(hole, bossR, a0, a1, body, bossSegments);
+    kept.splice(at, 0, ...arc);
+  };
+
+  if (inserted && spliceAt >= 0) {
+    insertArc(spliceAt);
+  } else {
+    // No body vertices inside boss: cut at the vertex closest to the hole.
+    let closest = 0;
+    let best = Infinity;
+    for (let i = 0; i < kept.length; i++) {
+      const d = distPoint(kept[i]!, hole);
+      if (d < best) {
+        best = d;
+        closest = i;
+      }
+    }
+    // Remove a small window of vertices near the attachment so the boss can seat.
+    const window = Math.max(2, Math.floor(kept.length * 0.04));
+    const removeFrom = (closest - Math.floor(window / 2) + kept.length) % kept.length;
+    // Rotate so removal is a linear splice.
+    const rotated = kept
+      .slice(removeFrom)
+      .concat(kept.slice(0, removeFrom));
+    const cutCount = Math.min(window, Math.max(1, rotated.length - 6));
+    rotated.splice(0, cutCount);
+    kept.length = 0;
+    kept.push(...rotated);
+    // Arc between new endpoints (end of rotated ↔ start)
+    const before = kept[kept.length - 1]!;
+    const after = kept[0]!;
+    const a0 = Math.atan2(before.y - hole.y, before.x - hole.x);
+    const a1 = Math.atan2(after.y - hole.y, after.x - hole.x);
+    const arc = bossArcFromAngles(hole, bossR, a0, a1, body, bossSegments);
+    kept.push(...arc);
+  }
+
+  const cleaned: Point2[] = [];
+  for (const p of kept) {
+    const prev = cleaned[cleaned.length - 1];
+    if (!prev || distPoint(prev, p) > 0.04) cleaned.push(p);
+  }
+  if (
+    cleaned.length > 2 &&
+    distPoint(cleaned[0]!, cleaned[cleaned.length - 1]!) <= 0.04
+  ) {
+    cleaned.pop();
+  }
+  return cleaned.length >= 8 ? cleaned : body.slice();
+}
+
+/**
  * Union body exterior with a circular boss and place the hole inside the boss.
- * Dense body edges + boss points outside the body, ordered around body center.
+ * Preserves body contour order — never atan2-sorts points (that creates radial fans).
  */
 export function attachIntegratedRing(
   bodyExterior: Point2[],
@@ -398,36 +557,9 @@ export function attachIntegratedRing(
   }
 
   const hole = { x: hx, y: hy, radiusMm: holeR };
-
-  const keptBody = body.filter((p) => distPoint(p, hole) >= bossR - 0.02);
-  const bossOut: Point2[] = [];
-  for (let i = 0; i < bossSegments; i++) {
-    const a = (i / bossSegments) * Math.PI * 2;
-    const p = { x: hx + bossR * Math.cos(a), y: hy + bossR * Math.sin(a) };
-    if (!pointInPoly(p, body)) bossOut.push(p);
-  }
-
-  const merged = keptBody.concat(bossOut);
-  merged.sort(
-    (a, c) =>
-      Math.atan2(a.y - cy, a.x - cx) - Math.atan2(c.y - cy, c.x - cx),
-  );
-  // Dedup near-identical consecutive points
-  const cleaned: Point2[] = [];
-  for (const p of merged) {
-    const prev = cleaned[cleaned.length - 1];
-    if (!prev || distPoint(prev, p) > 0.05) cleaned.push(p);
-  }
-  if (cleaned.length < 8) {
-    cleaned.length = 0;
-    cleaned.push(...body, ...bossOut);
-    cleaned.sort(
-      (a, c) =>
-        Math.atan2(a.y - cy, a.x - cx) - Math.atan2(c.y - cy, c.x - cx),
-    );
-  }
-  const f0 = cleaned[0]!;
-  const exterior = cleaned.concat([{ x: f0.x, y: f0.y }]);
+  let merged = spliceBossIntoBody(body, hole, bossR, bossSegments);
+  const f0 = merged[0]!;
+  let exterior = merged.concat([{ x: f0.x, y: f0.y }]);
 
   if (!pointInPoly(hole, exterior)) {
     // Nudge farther out and rebuild once
@@ -437,35 +569,9 @@ export function attachIntegratedRing(
     else hx = b.maxX + bossR * 0.7;
     hole.x = hx;
     hole.y = hy;
-    const kept2 = body.filter((p) => distPoint(p, hole) >= bossR - 0.02);
-    const boss2: Point2[] = [];
-    for (let i = 0; i < bossSegments; i++) {
-      const a = (i / bossSegments) * Math.PI * 2;
-      const p = { x: hx + bossR * Math.cos(a), y: hy + bossR * Math.sin(a) };
-      if (!pointInPoly(p, body)) boss2.push(p);
-    }
-    const m2 = kept2.concat(boss2);
-    m2.sort(
-      (a, c) =>
-        Math.atan2(a.y - cy, a.x - cx) - Math.atan2(c.y - cy, c.x - cx),
-    );
-    const g0 = m2[0]!;
-    const ext2 = m2.concat([{ x: g0.x, y: g0.y }]);
-    const recentered = recenter(ext2);
-    const bb = boundsOf(ext2);
-    const ox = -(bb.minX + bb.maxX) / 2;
-    const oy = -(bb.minY + bb.maxY) / 2;
-    return {
-      exterior: recentered.pts,
-      hole: {
-        x: hole.x + ox,
-        y: hole.y + oy,
-        radiusMm: holeR,
-      },
-      widthMm: recentered.widthMm,
-      heightMm: recentered.heightMm,
-      artCenter: { x: cx + ox, y: cy + oy },
-    };
+    merged = spliceBossIntoBody(body, hole, bossR, bossSegments);
+    const g0 = merged[0]!;
+    exterior = merged.concat([{ x: g0.x, y: g0.y }]);
   }
 
   const recentered = recenter(exterior);
@@ -649,6 +755,76 @@ export function buildEmptyStatePlate(opts: {
     artSafeHalfH: attached.heightMm * 0.35,
     artCenter: attached.artCenter,
   };
+}
+
+
+/** Signed area of a possibly-closed ring (positive = CCW). */
+export function ringSignedArea(pts: Point2[]): number {
+  if (pts.length < 3) return 0;
+  let area = 0;
+  const n =
+    pts[0] &&
+    pts[pts.length - 1] &&
+    distPoint(pts[0], pts[pts.length - 1]!) < 1e-6
+      ? pts.length - 1
+      : pts.length;
+  for (let i = 0; i < n; i++) {
+    const a = pts[i]!;
+    const b = pts[(i + 1) % n]!;
+    area += a.x * b.y - b.x * a.y;
+  }
+  return area / 2;
+}
+
+function segmentsIntersect(
+  a: Point2,
+  b: Point2,
+  c: Point2,
+  d: Point2,
+): boolean {
+  const cross = (p: Point2, q: Point2, r: Point2) =>
+    (q.x - p.x) * (r.y - p.y) - (q.y - p.y) * (r.x - p.x);
+  const d1 = cross(a, b, c);
+  const d2 = cross(a, b, d);
+  const d3 = cross(c, d, a);
+  const d4 = cross(c, d, b);
+  if (((d1 > 0 && d2 < 0) || (d1 < 0 && d2 > 0)) &&
+      ((d3 > 0 && d4 < 0) || (d3 < 0 && d4 > 0))) {
+    return true;
+  }
+  return false;
+}
+
+/**
+ * True when exterior is one closed, non-self-intersecting polygon with area.
+ * Used to catch radial-fan / garbage Contour outlines.
+ */
+export function isValidSimpleExterior(pts: Point2[]): boolean {
+  if (pts.length < 8) return false;
+  const closed =
+    pts[0] &&
+    pts[pts.length - 1] &&
+    distPoint(pts[0], pts[pts.length - 1]!) < 1e-4;
+  const ring = closed ? pts.slice(0, -1) : pts.slice();
+  if (ring.length < 6) return false;
+  const area = Math.abs(ringSignedArea(ring));
+  if (area < 1e-3) return false;
+  const b = boundsOf(ring);
+  const bbox = Math.max(1e-6, (b.maxX - b.minX) * (b.maxY - b.minY));
+  // Fan garbage often has tiny area vs bbox, or crosses itself heavily.
+  if (area / bbox < 0.08) return false;
+  const n = ring.length;
+  for (let i = 0; i < n; i++) {
+    const a = ring[i]!;
+    const b1 = ring[(i + 1) % n]!;
+    for (let j = i + 2; j < n; j++) {
+      if (i === 0 && j === n - 1) continue; // adjacent via close
+      const c = ring[j]!;
+      const d = ring[(j + 1) % n]!;
+      if (segmentsIntersect(a, b1, c, d)) return false;
+    }
+  }
+  return true;
 }
 
 /** Assert hole is contained in exterior with positive wall — for tests. */
