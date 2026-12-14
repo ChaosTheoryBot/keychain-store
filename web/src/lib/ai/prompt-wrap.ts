@@ -26,7 +26,7 @@ const BASE_MANUFACTURING_RULES = [
   "High contrast between regions; limited palette; merge near-duplicates into solid fills.",
   "No tiny text, fine hairlines, busy textures, hatching, or photographic detail.",
   "Subject centered with a clear outer boundary suitable for a cut outline / die-cut plate.",
-  "Solid plain light-gray or white background only — no shadows, no floor, no vignette, no scene.",
+  "Fully transparent background (PNG alpha) — no gray/white plate, no shadows, no floor, no vignette, no scene. Subject only on clear alpha.",
   "Do NOT draw a keychain ring, split ring, metal hardware, hole, jump ring, or hanging loop — the manufacturing pipeline adds the ring separately.",
   "Do NOT draw a thick decorative outer border meant to look like a finished keychain edge unless the user's logo already includes that border as part of the mark.",
   "Keep lettering and banners as distinct solid color regions (do not merge text into the body color).",

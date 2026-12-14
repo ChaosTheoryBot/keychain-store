@@ -1,6 +1,7 @@
 /**
  * Rasterize Contour/Shape plate + integrated loop hole into a MakerWorld-ready PNG.
- * Opaque pixels define the keychain silhouette (including ring tab); hole is transparent.
+ * Outside the plate and the loop hole are fully transparent (PNG alpha cutouts).
+ * Opaque pixels define the keychain silhouette (plate body + logo); hole is a true cutout.
  * Logo sits inside a visible margin (≥ 0.4 mm at print size).
  */
 
@@ -237,8 +238,8 @@ export function bakeKeychainPlatePng(input: BakePlateInput): BakePlateResult {
   const outW = Math.max(64, Math.round((widthMm + pad * 2) * scale));
   const outH = Math.max(64, Math.round((heightMm + pad * 2) * scale));
 
-  const png = new PNG({ width: outW, height: outH });
-  // Transparent fill
+  // RGBA PNG — start fully transparent (outside plate + hole stay alpha 0).
+  const png = new PNG({ width: outW, height: outH, colorType: 6 });
   png.data.fill(0);
 
   const toMm = (px: number, py: number): Point2 => ({
@@ -246,14 +247,16 @@ export function bakeKeychainPlatePng(input: BakePlateInput): BakePlateResult {
     y: heightMm / 2 + pad - py / scale, // Y up
   });
 
+  const holeR2 = hole.radiusMm * hole.radiusMm;
+
   for (let py = 0; py < outH; py++) {
     for (let px = 0; px < outW; px++) {
       const mm = toMm(px + 0.5, py + 0.5);
       const i = (py * outW + px) * 4;
-      if (!pointInPoly(mm, exterior)) continue;
+      if (!pointInPoly(mm, exterior)) continue; // outside → remain transparent
       const dx = mm.x - hole.x;
       const dy = mm.y - hole.y;
-      if (dx * dx + dy * dy <= hole.radiusMm * hole.radiusMm) continue;
+      if (dx * dx + dy * dy <= holeR2) continue; // hole cutout → transparent
 
       // Map into art safe box around body center (not loop-shifted AABB)
       const u =
@@ -262,7 +265,7 @@ export function bakeKeychainPlatePng(input: BakePlateInput): BakePlateResult {
         1 -
         (mm.y - artCenter.y + artSafeHalfH) / Math.max(artSafeHalfH * 2, 1e-3);
       if (u < 0 || u > 1 || v < 0 || v > 1) {
-        // Plate body fill (margin band — light)
+        // Plate margin band (opaque silhouette for MakerWorld)
         png.data[i] = 245;
         png.data[i + 1] = 245;
         png.data[i + 2] = 240;
@@ -278,6 +281,7 @@ export function bakeKeychainPlatePng(input: BakePlateInput): BakePlateResult {
         v,
       );
       if (a < 16) {
+        // Transparent logo pixels → plate body shows through (still opaque)
         png.data[i] = 245;
         png.data[i + 1] = 245;
         png.data[i + 2] = 240;

@@ -52,7 +52,11 @@ export function prepareManufacturableArtwork(
       ).rgba
     : new Uint8Array(input.rgba);
 
-  const cleaned = cleanupEdges(withBg, input.width, input.height);
+  const cleaned = defringeAlphaHalos(
+    cleanupEdges(withBg, input.width, input.height),
+    input.width,
+    input.height,
+  );
   const printable = enforceManufacturingTolerance(
     cleaned,
     input.width,
@@ -204,6 +208,56 @@ export function removeCornerBackground(
     }
   }
 
+  return out;
+}
+
+/**
+ * Hard-cut soft alpha fringes / light halos left by AI or flood-fill so
+ * saved PNGs have crisp transparent backgrounds (no milky edges).
+ */
+export function defringeAlphaHalos(
+  rgba: Uint8Array,
+  width: number,
+  height: number,
+): Uint8Array {
+  const out = new Uint8Array(rgba);
+  for (let y = 0; y < height; y++) {
+    for (let x = 0; x < width; x++) {
+      const i = (y * width + x) * 4;
+      const a = out[i + 3] ?? 0;
+      if (a === 0) continue;
+      if (a < 96) {
+        out[i + 3] = 0;
+        continue;
+      }
+      const r = out[i] ?? 0;
+      const g = out[i + 1] ?? 0;
+      const b = out[i + 2] ?? 0;
+      const min = Math.min(r, g, b);
+      let clearNeighbors = 0;
+      for (const [dx, dy] of [
+        [-1, 0],
+        [1, 0],
+        [0, -1],
+        [0, 1],
+      ] as const) {
+        const nx = x + dx;
+        const ny = y + dy;
+        if (nx < 0 || ny < 0 || nx >= width || ny >= height) {
+          clearNeighbors++;
+          continue;
+        }
+        if ((out[((ny * width + nx) * 4) + 3] ?? 0) < 32) clearNeighbors++;
+      }
+      // Light fringe against clear pixels → drop (kills gray/white halos).
+      if (clearNeighbors >= 1 && min >= 200 && a < 240) {
+        out[i + 3] = 0;
+        continue;
+      }
+      // Snap remaining soft subject edges to solid (print-friendly).
+      if (a < 255) out[i + 3] = 255;
+    }
+  }
   return out;
 }
 

@@ -139,9 +139,10 @@ export class OpenAIImageGenerator implements ImageGenerator {
     if (profile.needsResponseFormat) {
       body.response_format = "b64_json";
     }
-    // Opaque background for manufacturable prints; skip on DALL·E 3.
+    // Transparent PNG so the pipeline keeps a true alpha cutout (no gray plate).
     if (profile.supportsTransparent) {
-      body.background = "opaque";
+      body.background = "transparent";
+      body.output_format = "png";
     }
 
     const result = (await this.client.images.generate(
@@ -169,6 +170,10 @@ export class OpenAIImageGenerator implements ImageGenerator {
     };
     if (profile.needsResponseFormat) {
       body.response_format = "b64_json";
+    }
+    if (profile.supportsTransparent) {
+      body.background = "transparent";
+      body.output_format = "png";
     }
 
     const result = (await this.client.images.edit(

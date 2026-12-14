@@ -234,9 +234,19 @@ export function DesignPreview2d({
 
   return (
     <div
-      className={`overflow-hidden rounded-2xl border border-border bg-warm-wash ${className ?? ""}`}
+      className={`overflow-hidden rounded-2xl border border-border ${className ?? ""}`}
     >
-      <div className="flex aspect-square items-center justify-center p-4 sm:p-6">
+      <div
+        className="flex aspect-square items-center justify-center p-4 sm:p-6"
+        style={{
+          // Checkerboard so PNG transparency (outside plate + loop hole) is visible.
+          backgroundColor: "#e8e6e1",
+          backgroundImage:
+            "linear-gradient(45deg, #d4d1ca 25%, transparent 25%), linear-gradient(-45deg, #d4d1ca 25%, transparent 25%), linear-gradient(45deg, transparent 75%, #d4d1ca 75%), linear-gradient(-45deg, transparent 75%, #d4d1ca 75%)",
+          backgroundSize: "16px 16px",
+          backgroundPosition: "0 0, 0 8px, 8px -8px, -8px 0",
+        }}
+      >
         {imageUrl ? (
           <canvas
             ref={canvasRef}
@@ -244,13 +254,13 @@ export function DesignPreview2d({
             aria-label={title}
           />
         ) : (
-          <div className="max-w-[16rem] text-center">
+          <div className="max-w-[16rem] rounded-xl bg-background/90 p-4 text-center backdrop-blur-sm">
             <p className="font-display text-lg font-semibold text-charcoal">
               Your keychain shape
             </p>
             <p className="mt-2 text-sm text-muted">
-              Contour or Shape plate with a hanging loop — MakerWorld reads this
-              silhouette.
+              Contour or Shape plate with a hanging loop — transparent PNG with
+              a true hole cutout.
             </p>
           </div>
         )}
@@ -258,7 +268,7 @@ export function DesignPreview2d({
       <p className="border-t border-border bg-background-elevated px-3 py-2 text-center text-[11px] font-semibold uppercase tracking-wider text-soft-gray">
         {status === "drawing"
           ? "Drawing plate + loop…"
-          : "2D plate · margin · loop · MakerWorld-ready"}
+          : "Transparent PNG · hole cutout · MakerWorld-ready"}
       </p>
     </div>
   );
