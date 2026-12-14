@@ -113,8 +113,8 @@ export function marchingSquaresContour(
   }
 
   if (ring.length < 16) {
-    // Fallback: denser radial sample with subpixel refine
-    return radialSubpixelContour(mask, width, height, 720);
+    // Fallback: convex hull — never radial fan (fans trash multipart logos)
+    return convexHullContour(mask, width, height);
   }
   // Drop duplicate closing point for smoothers; callers may re-close
   if (
@@ -184,6 +184,57 @@ function segmentsForCase(
       break;
   }
   return out;
+}
+
+/** Convex hull of opaque mask pixels (Monotone chain). Safe fan-free fallback. */
+export function convexHullContour(
+  mask: Uint8Array,
+  width: number,
+  height: number,
+): Point2[] | null {
+  const pts: Point2[] = [];
+  const step = Math.max(1, Math.floor(Math.min(width, height) / 256));
+  for (let y = 0; y < height; y += step) {
+    for (let x = 0; x < width; x += step) {
+      if (mask[y * width + x]) pts.push({ x, y });
+    }
+  }
+  let minX = width, maxX = 0, minY = height, maxY = 0;
+  let found = false;
+  for (let y = 0; y < height; y++) {
+    for (let x = 0; x < width; x++) {
+      if (!mask[y * width + x]) continue;
+      found = true;
+      if (x < minX) minX = x;
+      if (x > maxX) maxX = x;
+      if (y < minY) minY = y;
+      if (y > maxY) maxY = y;
+    }
+  }
+  if (!found) return null;
+  pts.push({ x: minX, y: minY }, { x: maxX, y: minY }, { x: minX, y: maxY }, { x: maxX, y: maxY });
+  pts.sort((a, b) => (a.x === b.x ? a.y - b.y : a.x - b.x));
+  const cross = (o: Point2, a: Point2, b: Point2) =>
+    (a.x - o.x) * (b.y - o.y) - (a.y - o.y) * (b.x - o.x);
+  const lower: Point2[] = [];
+  for (const p of pts) {
+    while (lower.length >= 2 && cross(lower[lower.length - 2]!, lower[lower.length - 1]!, p) <= 0) {
+      lower.pop();
+    }
+    lower.push(p);
+  }
+  const upper: Point2[] = [];
+  for (let i = pts.length - 1; i >= 0; i--) {
+    const p = pts[i]!;
+    while (upper.length >= 2 && cross(upper[upper.length - 2]!, upper[upper.length - 1]!, p) <= 0) {
+      upper.pop();
+    }
+    upper.push(p);
+  }
+  lower.pop();
+  upper.pop();
+  const hullPts = lower.concat(upper);
+  return hullPts.length >= 3 ? hullPts : null;
 }
 
 /** Dense radial contour with subpixel edge refine (fallback / circles). */
@@ -595,7 +646,7 @@ export function smoothContourFromMask(
   // Radial is a fallback for thin masks where MS fails.
   let ring =
     marchingSquaresContour(cleaned, width, height) ??
-    radialSubpixelContour(cleaned, width, height, 720);
+    convexHullContour(cleaned, width, height);
   if (!ring || ring.length < 12) return null;
   ring = chaikinSmooth(ring, 3, 0.2);
   ring = gaussianRingSmooth(ring, 2, 0.2);

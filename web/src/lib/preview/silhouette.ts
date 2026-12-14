@@ -1,7 +1,7 @@
 /**
  * Client-side silhouette extraction for the 3D preview.
- * Mirrors the manufacturing engine's "largest opaque contour" approach
- * so customers see a subject-shaped body, not a round plaque.
+ * Mirrors the manufacturing engine's contoured plate: unite all subject
+ * components (bridges + margin), then attach an integrated loop.
  *
  * Contours use marching-squares / subpixel radial traces + Chaikin smooth,
  * then fine polylines (chord ≈ 0.035 mm) — not coarse 96-spoke radial flats.
@@ -35,15 +35,16 @@ export type SilhouettePath = {
   artCenter: Point2;
 };
 
-/** Keep the largest 4-connected opaque component; zero the rest. */
-function keepLargestComponent(
+/** Drop crumbs smaller than minPixels; keep every significant component. */
+function dropTinyComponents(
   mask: Uint8Array,
   width: number,
   height: number,
+  minPixels: number,
 ): Uint8Array {
   const n = width * height;
   const seen = new Uint8Array(n);
-  let best: number[] = [];
+  const out = new Uint8Array(n);
   for (let i = 0; i < n; i++) {
     if (!mask[i] || seen[i]) continue;
     const blob: number[] = [];
@@ -66,10 +67,348 @@ function keepLargestComponent(
         stack.push(nb);
       }
     }
-    if (blob.length > best.length) best = blob;
+    if (blob.length >= minPixels) {
+      for (const j of blob) out[j] = 1;
+    }
   }
-  const out = new Uint8Array(n);
-  for (const i of best) out[i] = 1;
+  return out;
+}
+
+function dilateMask(
+  mask: Uint8Array,
+  width: number,
+  height: number,
+  radius: number,
+): Uint8Array {
+  const out = new Uint8Array(mask.length);
+  const r = Math.max(0, Math.round(radius));
+  if (r <= 0) return mask.slice();
+  for (let y = 0; y < height; y++) {
+    for (let x = 0; x < width; x++) {
+      let on = 0;
+      for (let dy = -r; dy <= r && !on; dy++) {
+        for (let dx = -r; dx <= r; dx++) {
+          if (dx * dx + dy * dy > r * r) continue;
+          const xx = x + dx;
+          const yy = y + dy;
+          if (xx < 0 || yy < 0 || xx >= width || yy >= height) continue;
+          if (mask[yy * width + xx]) {
+            on = 1;
+            break;
+          }
+        }
+      }
+      out[y * width + x] = on;
+    }
+  }
+  return out;
+}
+
+function erodeMask(
+  mask: Uint8Array,
+  width: number,
+  height: number,
+  radius: number,
+): Uint8Array {
+  const out = new Uint8Array(mask.length);
+  const r = Math.max(0, Math.round(radius));
+  if (r <= 0) return mask.slice();
+  for (let y = 0; y < height; y++) {
+    for (let x = 0; x < width; x++) {
+      let on = 1;
+      for (let dy = -r; dy <= r && on; dy++) {
+        for (let dx = -r; dx <= r; dx++) {
+          if (dx * dx + dy * dy > r * r) continue;
+          const xx = x + dx;
+          const yy = y + dy;
+          if (xx < 0 || yy < 0 || xx >= width || yy >= height) {
+            on = 0;
+            break;
+          }
+          if (!mask[yy * width + xx]) {
+            on = 0;
+            break;
+          }
+        }
+      }
+      out[y * width + x] = on;
+    }
+  }
+  return out;
+}
+
+type MaskComponent = {
+  pixels: number[];
+  cx: number;
+  cy: number;
+  minX: number;
+  maxX: number;
+  minY: number;
+  maxY: number;
+};
+
+function listComponents(
+  mask: Uint8Array,
+  width: number,
+  height: number,
+): MaskComponent[] {
+  const n = width * height;
+  const seen = new Uint8Array(n);
+  const comps: MaskComponent[] = [];
+  for (let i = 0; i < n; i++) {
+    if (!mask[i] || seen[i]) continue;
+    const pixels: number[] = [];
+    const stack = [i];
+    seen[i] = 1;
+    let sumX = 0;
+    let sumY = 0;
+    let minX = width;
+    let maxX = 0;
+    let minY = height;
+    let maxY = 0;
+    while (stack.length) {
+      const j = stack.pop()!;
+      pixels.push(j);
+      const x = j % width;
+      const y = (j / width) | 0;
+      sumX += x;
+      sumY += y;
+      if (x < minX) minX = x;
+      if (x > maxX) maxX = x;
+      if (y < minY) minY = y;
+      if (y > maxY) maxY = y;
+      const nbs = [
+        x > 0 ? j - 1 : -1,
+        x + 1 < width ? j + 1 : -1,
+        y > 0 ? j - width : -1,
+        y + 1 < height ? j + width : -1,
+      ];
+      for (const nb of nbs) {
+        if (nb < 0 || seen[nb] || !mask[nb]) continue;
+        seen[nb] = 1;
+        stack.push(nb);
+      }
+    }
+    comps.push({
+      pixels,
+      cx: sumX / pixels.length,
+      cy: sumY / pixels.length,
+      minX,
+      maxX,
+      minY,
+      maxY,
+    });
+  }
+  return comps;
+}
+
+/** Approximate nearest-pixel distance between two components (bbox + samples). */
+function componentGap(
+  a: MaskComponent,
+  b: MaskComponent,
+  width: number,
+): number {
+  // Fast reject via expanded bboxes
+  const gapX = Math.max(0, Math.max(a.minX - b.maxX, b.minX - a.maxX));
+  const gapY = Math.max(0, Math.max(a.minY - b.maxY, b.minY - a.maxY));
+  if (gapX === 0 && gapY === 0) return 0;
+  let best = Infinity;
+  const stepA = Math.max(1, (a.pixels.length / 64) | 0);
+  const stepB = Math.max(1, (b.pixels.length / 64) | 0);
+  for (let i = 0; i < a.pixels.length; i += stepA) {
+    const pa = a.pixels[i]!;
+    const ax = pa % width;
+    const ay = (pa / width) | 0;
+    for (let j = 0; j < b.pixels.length; j += stepB) {
+      const pb = b.pixels[j]!;
+      const bx = pb % width;
+      const by = (pb / width) | 0;
+      const d = Math.hypot(ax - bx, ay - by);
+      if (d < best) best = d;
+    }
+  }
+  return best;
+}
+
+function nearestPair(
+  a: MaskComponent,
+  b: MaskComponent,
+  width: number,
+): { ax: number; ay: number; bx: number; by: number } {
+  let best = Infinity;
+  let ax = a.cx;
+  let ay = a.cy;
+  let bx = b.cx;
+  let by = b.cy;
+  const stepA = Math.max(1, (a.pixels.length / 96) | 0);
+  const stepB = Math.max(1, (b.pixels.length / 96) | 0);
+  for (let i = 0; i < a.pixels.length; i += stepA) {
+    const pa = a.pixels[i]!;
+    const x0 = pa % width;
+    const y0 = (pa / width) | 0;
+    for (let j = 0; j < b.pixels.length; j += stepB) {
+      const pb = b.pixels[j]!;
+      const x1 = pb % width;
+      const y1 = (pb / width) | 0;
+      const d = Math.hypot(x0 - x1, y0 - y1);
+      if (d < best) {
+        best = d;
+        ax = x0;
+        ay = y0;
+        bx = x1;
+        by = y1;
+      }
+    }
+  }
+  return { ax, ay, bx, by };
+}
+
+function paintStadium(
+  mask: Uint8Array,
+  width: number,
+  height: number,
+  x0: number,
+  y0: number,
+  x1: number,
+  y1: number,
+  radius: number,
+) {
+  const r = Math.max(1, Math.round(radius));
+  const steps = Math.max(2, Math.ceil(Math.hypot(x1 - x0, y1 - y0)));
+  for (let s = 0; s <= steps; s++) {
+    const t = s / steps;
+    const cx = x0 + (x1 - x0) * t;
+    const cy = y0 + (y1 - y0) * t;
+    const xMin = Math.max(0, Math.floor(cx - r));
+    const xMax = Math.min(width - 1, Math.ceil(cx + r));
+    const yMin = Math.max(0, Math.floor(cy - r));
+    const yMax = Math.min(height - 1, Math.ceil(cy + r));
+    for (let y = yMin; y <= yMax; y++) {
+      for (let x = xMin; x <= xMax; x++) {
+        if ((x - cx) * (x - cx) + (y - cy) * (y - cy) <= r * r) {
+          mask[y * width + x] = 1;
+        }
+      }
+    }
+  }
+}
+
+/** Fill enclosed background pockets so the die-cut plate is solid (counters filled). */
+function fillInteriorHoles(
+  mask: Uint8Array,
+  width: number,
+  height: number,
+): Uint8Array {
+  const n = width * height;
+  const out = mask.slice();
+  const seen = new Uint8Array(n);
+  const stack: number[] = [];
+  const push = (i: number) => {
+    if (i < 0 || i >= n || seen[i] || out[i]) return;
+    seen[i] = 1;
+    stack.push(i);
+  };
+  for (let x = 0; x < width; x++) {
+    push(x);
+    push((height - 1) * width + x);
+  }
+  for (let y = 0; y < height; y++) {
+    push(y * width);
+    push(y * width + (width - 1));
+  }
+  while (stack.length) {
+    const i = stack.pop()!;
+    const x = i % width;
+    const y = (i / width) | 0;
+    if (x > 0) push(i - 1);
+    if (x + 1 < width) push(i + 1);
+    if (y > 0) push(i - width);
+    if (y + 1 < height) push(i + width);
+  }
+  for (let i = 0; i < n; i++) {
+    if (!seen[i] && !out[i]) out[i] = 1;
+  }
+  return out;
+}
+
+/**
+ * Unite every significant subject component into one printable die-cut mask:
+ * drop crumbs → morphological close → margin dilate → stadium MST bridges →
+ * fill counters. Result is a single solid component (no holes).
+ */
+export function unifySubjectMaskForContour(
+  mask: Uint8Array,
+  width: number,
+  height: number,
+  marginPx: number,
+  bridgePx: number,
+): Uint8Array {
+  const minPixels = Math.max(8, Math.floor((width * height) * 0.00015));
+  let unified = dropTinyComponents(mask, width, height, minPixels);
+  const closeR = Math.max(1, Math.round(Math.max(marginPx * 0.5, bridgePx * 0.35)));
+  // Morphological close bridges letter gaps / tight islands.
+  unified = dilateMask(unified, width, height, closeR);
+  unified = erodeMask(unified, width, height, closeR);
+  // Grow by the printable border so the traced contour already carries margin.
+  const marginR = Math.max(1, Math.round(marginPx));
+  unified = dilateMask(unified, width, height, marginR);
+
+  let comps = listComponents(unified, width, height);
+  const stadiumR = Math.max(marginR, Math.round(bridgePx * 0.5));
+  // Kruskal-style MST bridges until one component remains.
+  while (comps.length > 1) {
+    let bestI = 0;
+    let bestJ = 1;
+    let bestD = Infinity;
+    for (let i = 0; i < comps.length; i++) {
+      for (let j = i + 1; j < comps.length; j++) {
+        const d = componentGap(comps[i]!, comps[j]!, width);
+        if (d < bestD) {
+          bestD = d;
+          bestI = i;
+          bestJ = j;
+        }
+      }
+    }
+    const pair = nearestPair(comps[bestI]!, comps[bestJ]!, width);
+    paintStadium(
+      unified,
+      width,
+      height,
+      pair.ax,
+      pair.ay,
+      pair.bx,
+      pair.by,
+      stadiumR,
+    );
+    comps = listComponents(unified, width, height);
+    // Safety: avoid pathological loops on huge images
+    if (comps.length > 64) break;
+  }
+
+  unified = fillInteriorHoles(unified, width, height);
+  // Ensure single component after fill (take all — fill shouldn't split).
+  comps = listComponents(unified, width, height);
+  if (comps.length > 1) {
+    // Last resort: keep union of all (already painted); dilate once more.
+    unified = dilateMask(unified, width, height, stadiumR);
+    unified = fillInteriorHoles(unified, width, height);
+  }
+  return unified;
+}
+
+
+/** Ensure a transparent 1px frame so full-bleed masks still yield an MS contour. */
+function clearMaskBorder(mask: Uint8Array, width: number, height: number): Uint8Array {
+  const out = mask.slice();
+  for (let x = 0; x < width; x++) {
+    out[x] = 0;
+    out[(height - 1) * width + x] = 0;
+  }
+  for (let y = 0; y < height; y++) {
+    out[y * width] = 0;
+    out[y * width + (width - 1)] = 0;
+  }
   return out;
 }
 
@@ -137,16 +476,32 @@ export function extractSilhouetteFromRgba(
   const bytes = new Uint8Array(rgba);
   const { mask } = buildFilledSubjectMask(bytes, width, height);
 
-  // Keep only the largest connected subject component (drop crumbs).
-  const cleaned = keepLargestComponent(mask, width, height);
+  // Unite ALL subject components into one die-cut mask (bridges + margin).
+  const marginMm = Math.max(0.4, borderMm);
+  const pxPerMmX = width / Math.max(targetWidthMm, 1);
+  const pxPerMmY = height / Math.max(targetHeightMm, 1);
+  const pxPerMm = (pxPerMmX + pxPerMmY) / 2;
+  const marginPx = marginMm * pxPerMm;
+  // Match manufacturing: ≥5 mm stadium bridges between distant islands.
+  const bridgePx = Math.max(marginPx, 5 * pxPerMm);
+  const cleaned = unifySubjectMaskForContour(
+    mask,
+    width,
+    height,
+    marginPx,
+    bridgePx,
+  );
   let opaque = 0;
   for (let i = 0; i < cleaned.length; i++) if (cleaned[i]) opaque++;
   if (opaque < 16) return null;
 
-  const traced = traceLargestContour(cleaned, width, height, targetWidthMm);
+  const framed = clearMaskBorder(cleaned, width, height);
+  const traced = traceLargestContour(framed, width, height, targetWidthMm);
   if (!traced) return null;
 
   // Already densified to ~0.035 mm in pixel space — do NOT coarse-simplify.
+  // Margin is already baked into the dilated mask; skip a second normal offset
+  // (offsetRing self-intersects on concave / bridged multipart outlines).
   let exterior = toCenteredMm(
     traced.exterior,
     width,
@@ -160,13 +515,8 @@ export function extractSilhouetteFromRgba(
     .map((h) => toCenteredMm(h, width, height, targetWidthMm, targetHeightMm))
     .filter((h) => h.length >= 6);
 
-  // Outward border via naive normal offset (approx), then re-densify in mm
-  // so the extruded preview keeps ~0.035 mm chord budget after offset growth.
   const bordered = densifyMaxEdge(
-    densifyChordTolerance(
-      offsetRing(exterior, borderMm),
-      DEFAULT_CHORD_TOLERANCE_MM,
-    ),
+    densifyChordTolerance(exterior, DEFAULT_CHORD_TOLERANCE_MM),
     // ~0.8 mm max edge ⇒ circle sagitta ≪ 0.05 mm at keychain size
     0.8,
   );
@@ -207,37 +557,6 @@ export function extractSilhouetteFromRgba(
   };
 }
 
-function offsetRing(pts: Point2[], dist: number): Point2[] {
-  if (pts.length < 3 || dist === 0) return pts;
-  // Ensure CCW for outward normals
-  const ring = pts[0]!.x === pts[pts.length - 1]!.x && pts[0]!.y === pts[pts.length - 1]!.y
-    ? pts.slice(0, -1)
-    : pts.slice();
-  let area = 0;
-  for (let i = 0; i < ring.length; i++) {
-    const a = ring[i]!;
-    const b = ring[(i + 1) % ring.length]!;
-    area += a.x * b.y - b.x * a.y;
-  }
-  const sign = area >= 0 ? 1 : -1;
-  const out: Point2[] = [];
-  for (let i = 0; i < ring.length; i++) {
-    const prev = ring[(i - 1 + ring.length) % ring.length]!;
-    const cur = ring[i]!;
-    const next = ring[(i + 1) % ring.length]!;
-    const dx1 = cur.x - prev.x;
-    const dy1 = cur.y - prev.y;
-    const dx2 = next.x - cur.x;
-    const dy2 = next.y - cur.y;
-    const l1 = Math.hypot(dx1, dy1) || 1;
-    const l2 = Math.hypot(dx2, dy2) || 1;
-    const nx = sign * (dy1 / l1 + dy2 / l2);
-    const ny = sign * -(dx1 / l1 + dx2 / l2);
-    const nl = Math.hypot(nx, ny) || 1;
-    out.push({ x: cur.x + (nx / nl) * dist, y: cur.y + (ny / nl) * dist });
-  }
-  return out;
-}
 
 /** Load image URL → SilhouettePath (browser). */
 export async function extractSilhouetteFromImageUrl(
