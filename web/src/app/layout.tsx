@@ -28,6 +28,21 @@ export const metadata: Metadata = {
   },
   description:
     "Upload your company logo or describe what you want — flat 2D designs printed as custom keychains.",
+  icons: {
+    icon: [
+      { url: "/favicon.ico" },
+      { url: "/favicon.png", type: "image/png" },
+      { url: "/brand/favicon-32.png", sizes: "32x32", type: "image/png" },
+      { url: "/brand/icon-512.png", sizes: "512x512", type: "image/png" },
+    ],
+    apple: [{ url: "/apple-touch-icon.png", sizes: "180x180" }],
+  },
+  openGraph: {
+    title: `${brand.name} — Custom 3D-Printed Keychains`,
+    description:
+      "Upload your company logo or describe what you want — flat 2D designs printed as custom keychains.",
+    images: [{ url: "/og-image.png", width: 1200, height: 630, alt: brand.name }],
+  },
 };
 
 export default async function RootLayout({

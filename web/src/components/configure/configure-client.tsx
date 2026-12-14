@@ -208,7 +208,7 @@ export function ConfigureClient({
             <button
               type="button"
               onClick={addToCart}
-              className="min-h-12 w-full rounded-full bg-accent px-5 py-3 text-sm font-semibold text-white sm:w-auto"
+              className="min-h-12 w-full rounded-full bg-accent px-5 py-3 text-sm font-semibold text-accent-foreground sm:w-auto"
             >
               Add to cart
             </button>

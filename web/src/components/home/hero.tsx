@@ -22,7 +22,7 @@ export function Hero() {
           <div className="animate-fade-up-delay-2 mt-8 flex flex-wrap gap-3">
             <Link
               href="/studio"
-              className="inline-flex items-center justify-center rounded-full bg-accent px-6 py-3 text-sm font-semibold text-white transition hover:bg-accent-hover"
+              className="inline-flex items-center justify-center rounded-full bg-accent px-6 py-3 text-sm font-semibold text-accent-foreground transition hover:bg-accent-hover"
             >
               Create Your Keychain
             </Link>
@@ -40,12 +40,12 @@ export function Hero() {
           aria-hidden="true"
         >
           {/* Abstract geometric preview — not a fabricated product photo */}
-          <div className="absolute inset-0 rounded-[2rem] bg-gradient-to-br from-white via-warm-wash to-accent-muted shadow-[0_30px_80px_-40px_rgba(28,25,23,0.35)]" />
-          <div className="absolute left-1/2 top-1/2 h-[58%] w-[58%] -translate-x-1/2 -translate-y-1/2 rounded-[1.4rem] border border-white/80 bg-charcoal/95 shadow-xl">
-            <div className="absolute inset-[12%] rounded-[0.9rem] bg-gradient-to-br from-accent/90 to-accent" />
+          <div className="absolute inset-0 rounded-[2rem] bg-gradient-to-br from-background-elevated via-warm-wash to-accent-muted/60 shadow-[0_30px_80px_-40px_rgba(0,0,0,0.55)]" />
+          <div className="absolute left-1/2 top-1/2 h-[58%] w-[58%] -translate-x-1/2 -translate-y-1/2 rounded-[1.4rem] border border-border bg-[#0a0e14] shadow-xl">
+            <div className="absolute inset-[12%] rounded-[0.9rem] bg-gradient-to-br from-accent/90 to-accent-hover" />
             <div className="absolute left-1/2 top-[10%] h-4 w-4 -translate-x-1/2 rounded-full bg-background" />
           </div>
-          <div className="absolute bottom-6 left-6 right-6 rounded-2xl border border-white/70 bg-white/70 px-4 py-3 text-center text-xs text-muted backdrop-blur">
+          <div className="absolute bottom-6 left-6 right-6 rounded-2xl border border-border bg-background-elevated/90 px-4 py-3 text-center text-xs text-muted backdrop-blur">
             Conceptual preview · You order a flat 2D design; we manufacture it
           </div>
         </div>

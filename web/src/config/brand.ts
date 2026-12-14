@@ -10,29 +10,34 @@ export const brand = {
   /** Locked production domain (DNS / Cloudflare when deploying). */
   domain: "customkeyworks.com",
   logo: {
-    /** Charcoal + teal lockup for light backgrounds */
+    /**
+     * Sky-blue + white lockup (2026-12-14). Designed for dark UI;
+     * used site-wide (header compact omits tiny tagline).
+     */
     full: "/brand/custom-keyworks-logo.png",
     header: "/brand/custom-keyworks-logo-header.png",
-    /** Warm-white + teal lockup for dark backgrounds */
-    fullOnDark: "/brand/custom-keyworks-logo-white.png",
-    headerOnDark: "/brand/custom-keyworks-logo-white-header.png",
+    /** Aliases — same sky lockup (dark-theme primary). */
+    fullOnDark: "/brand/custom-keyworks-logo.png",
+    headerOnDark: "/brand/custom-keyworks-logo-header.png",
     alt: "Custom Keyworks — Designed by you. Made by us.",
   },
   /**
-   * Official palette (owner-provided).
+   * Official palette (dark theme + sky accent).
    * CSS variables in globals.css mirror these values.
    */
   colors: {
-    primaryTeal: "#087F78",
-    softMint: "#C9F7EE",
-    warmWhite: "#FAF9F6",
-    charcoal: "#242424",
-    lightBorder: "#E5E4E0",
+    primarySky: "#38BDF8",
+    softSky: "#7DD3FC",
+    warmWhite: "#F4F4F5",
+    charcoal: "#F4F4F5",
+    lightBorder: "#2A3340",
+    background: "#0C1017",
+    backgroundElevated: "#151B24",
   },
-  /** Convenience aliases used by components / tests */
-  accent: "#087F78",
-  accentHover: "#066861",
-  accentMuted: "#C9F7EE",
+  accent: "#38BDF8",
+  accentHover: "#0EA5E9",
+  accentForeground: "#0B1220",
+  accentMuted: "#0C4A6E",
   supportEmail: "hello@customkeyworks.com",
   /** Public product claims — advertise only options we actually support. */
   supported: {

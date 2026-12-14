@@ -144,7 +144,7 @@ export function FilamentsAdmin({ initial }: { initial: FilamentRow[] }) {
           type="button"
           disabled={pending || !form.color_name}
           onClick={save}
-          className="rounded-md bg-accent px-4 py-2 text-sm font-medium text-white hover:bg-accent-hover disabled:opacity-50 sm:col-span-2"
+          className="rounded-md bg-accent px-4 py-2 text-sm font-medium text-accent-foreground hover:bg-accent-hover disabled:opacity-50 sm:col-span-2"
         >
           {form.id ? "Update filament" : "Add filament"}
         </button>

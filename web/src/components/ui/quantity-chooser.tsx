@@ -60,7 +60,7 @@ export function QuantityChooser({
             onClick={() => set(p)}
             className={`min-h-10 min-w-12 rounded-full px-3 py-2 text-sm font-semibold transition ${
               value === p
-                ? "bg-accent text-white"
+                ? "bg-accent text-accent-foreground"
                 : "border border-border bg-background-elevated text-charcoal"
             }`}
           >

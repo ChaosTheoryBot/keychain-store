@@ -265,7 +265,7 @@ export function CartClient({
             onClick={() => setStep(s)}
             className={`min-h-10 flex-1 rounded-full px-2 py-2 capitalize ${
               step === s
-                ? "bg-accent text-white"
+                ? "bg-accent text-accent-foreground"
                 : "border border-border text-charcoal"
             }`}
           >
@@ -380,7 +380,7 @@ export function CartClient({
               type="button"
               disabled={lines.length === 0}
               onClick={goShip}
-              className="min-h-12 rounded-full bg-accent px-5 py-3 text-sm font-semibold text-white disabled:opacity-50"
+              className="min-h-12 rounded-full bg-accent px-5 py-3 text-sm font-semibold text-accent-foreground disabled:opacity-50"
             >
               Continue to shipping
             </button>
@@ -492,7 +492,7 @@ export function CartClient({
             <button
               type="button"
               onClick={goPay}
-              className="min-h-12 rounded-full bg-accent px-5 py-3 text-sm font-semibold text-white"
+              className="min-h-12 rounded-full bg-accent px-5 py-3 text-sm font-semibold text-accent-foreground"
             >
               Review & pay
             </button>
@@ -556,7 +556,7 @@ export function CartClient({
               type="button"
               disabled={pending || lines.length === 0}
               onClick={checkout}
-              className="min-h-12 rounded-full bg-accent px-5 py-3 text-sm font-semibold text-white disabled:opacity-50"
+              className="min-h-12 rounded-full bg-accent px-5 py-3 text-sm font-semibold text-accent-foreground disabled:opacity-50"
             >
               {pending
                 ? "Working…"

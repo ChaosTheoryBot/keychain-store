@@ -94,7 +94,7 @@ export default async function DesignsPage() {
         </div>
         <Link
           href="/studio"
-          className="rounded-full bg-accent px-4 py-2.5 text-sm font-semibold text-white"
+          className="rounded-full bg-accent px-4 py-2.5 text-sm font-semibold text-accent-foreground"
         >
           New design
         </Link>

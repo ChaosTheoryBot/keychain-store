@@ -343,7 +343,7 @@ export function StudioClient({ signedIn, userEmail }: Props) {
                 }}
                 className={`min-h-11 rounded-full px-4 py-2.5 text-sm font-semibold transition ${
                   mode === m.id
-                    ? "bg-accent text-white"
+                    ? "bg-accent text-accent-foreground"
                     : "border border-border bg-background-elevated text-charcoal"
                 }`}
               >
@@ -364,7 +364,7 @@ export function StudioClient({ signedIn, userEmail }: Props) {
             type="file"
             accept="image/png,image/jpeg,image/webp,image/*"
             capture="environment"
-            className="mt-2 block w-full text-sm file:mr-3 file:rounded-full file:border-0 file:bg-accent file:px-4 file:py-2 file:text-sm file:font-semibold file:text-white"
+            className="mt-2 block w-full text-sm file:mr-3 file:rounded-full file:border-0 file:bg-accent file:px-4 file:py-2 file:text-sm file:font-semibold file:text-accent-foreground"
             onChange={(e) => {
               const next = e.target.files?.[0] ?? null;
               setFile(next);
@@ -409,7 +409,7 @@ export function StudioClient({ signedIn, userEmail }: Props) {
                     onClick={() => setStyle(s)}
                     className={`min-h-11 rounded-full px-3 py-2 text-xs font-semibold transition ${
                       style === s
-                        ? "bg-accent text-white"
+                        ? "bg-accent text-accent-foreground"
                         : "border border-border bg-background-elevated text-charcoal"
                     }`}
                   >
@@ -440,7 +440,7 @@ export function StudioClient({ signedIn, userEmail }: Props) {
                 }}
                 className={`min-h-11 rounded-full px-3 py-2 text-xs font-semibold transition ${
                   shape === opt.id
-                    ? "bg-accent text-white"
+                    ? "bg-accent text-accent-foreground"
                     : "border border-border bg-background-elevated text-charcoal"
                 }`}
               >
@@ -483,7 +483,7 @@ export function StudioClient({ signedIn, userEmail }: Props) {
                 }}
                 className={`min-h-11 rounded-full px-3 py-2 text-xs font-semibold transition ${
                   holePlacement === opt.id
-                    ? "bg-accent text-white"
+                    ? "bg-accent text-accent-foreground"
                     : "border border-border bg-background-elevated text-charcoal"
                 }`}
               >
@@ -500,7 +500,7 @@ export function StudioClient({ signedIn, userEmail }: Props) {
             type="button"
             disabled={busy || !signedIn}
             onClick={() => void onGenerate(false)}
-            className="min-h-12 rounded-full bg-accent px-5 py-3 text-sm font-semibold text-white transition hover:bg-accent-hover disabled:opacity-50"
+            className="min-h-12 rounded-full bg-accent px-5 py-3 text-sm font-semibold text-accent-foreground transition hover:bg-accent-hover disabled:opacity-50"
           >
             {busy
               ? "Working…"
@@ -529,7 +529,7 @@ export function StudioClient({ signedIn, userEmail }: Props) {
           {confirmed && result ? (
             <a
               href={`/configure?design=${encodeURIComponent(result.designId)}&shape=${encodeURIComponent(shape)}&roundness=${encodeURIComponent(String(cornerRoundness))}&loop=${encodeURIComponent(holePlacement)}`}
-              className="inline-flex min-h-12 items-center rounded-full bg-accent px-5 py-3 text-sm font-semibold text-white transition hover:bg-accent-hover"
+              className="inline-flex min-h-12 items-center rounded-full bg-accent px-5 py-3 text-sm font-semibold text-accent-foreground transition hover:bg-accent-hover"
             >
               Continue to order
             </a>

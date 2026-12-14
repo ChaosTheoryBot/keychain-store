@@ -179,7 +179,7 @@ export function OrdersAdminClient({ orders }: { orders: AdminOrderRow[] }) {
                     </span>
                   ) : null}
                   {o.isNew && !o.isQuote ? (
-                    <span className="ml-2 rounded-full bg-accent px-2 py-0.5 text-[10px] font-semibold text-white">
+                    <span className="ml-2 rounded-full bg-accent px-2 py-0.5 text-[10px] font-semibold text-accent-foreground">
                       New
                     </span>
                   ) : null}

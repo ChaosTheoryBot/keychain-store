@@ -53,7 +53,7 @@ export function DesignsClient({ designs }: { designs: DesignRow[] }) {
             <div className="flex flex-wrap gap-2 pt-1">
               <a
                 href={`/configure?design=${encodeURIComponent(d.id)}`}
-                className="inline-flex min-h-11 items-center rounded-full bg-accent px-4 py-2 text-xs font-semibold text-white"
+                className="inline-flex min-h-11 items-center rounded-full bg-accent px-4 py-2 text-xs font-semibold text-accent-foreground"
               >
                 Order
               </a>

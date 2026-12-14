@@ -50,7 +50,7 @@ export default async function CheckoutSuccessPage({
       <div className="mt-10 flex flex-wrap items-center justify-center gap-3">
         <Link
           href={statusHref}
-          className="rounded-full bg-accent px-5 py-2.5 text-sm font-semibold text-white transition hover:bg-accent-hover"
+          className="rounded-full bg-accent px-5 py-2.5 text-sm font-semibold text-accent-foreground transition hover:bg-accent-hover"
         >
           View order status
         </Link>

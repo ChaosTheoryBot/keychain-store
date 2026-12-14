@@ -39,7 +39,7 @@ export function GenerationProgress({ progress, className }: Props) {
                 complete
                   ? "bg-accent/15 text-accent"
                   : active
-                    ? "bg-accent text-white"
+                    ? "bg-accent text-accent-foreground"
                     : "bg-warm-wash text-soft-gray"
               }`}
             >

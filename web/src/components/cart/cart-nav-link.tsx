@@ -10,7 +10,7 @@ export function CartNavLink() {
   return (
     <Link
       href="/cart"
-      className="relative inline-flex h-11 w-11 items-center justify-center rounded-full text-charcoal transition hover:bg-warm-wash"
+      className="relative ml-0.5 inline-flex h-11 w-11 shrink-0 items-center justify-center rounded-full text-charcoal transition hover:bg-warm-wash sm:ml-1"
       aria-label={showBadge ? `Cart, ${count} items` : "Cart"}
     >
       <svg
@@ -30,7 +30,7 @@ export function CartNavLink() {
         <circle cx="18" cy="20" r="1.25" fill="currentColor" stroke="none" />
       </svg>
       {showBadge ? (
-        <span className="absolute -right-0.5 -top-0.5 flex h-5 min-w-5 items-center justify-center rounded-full bg-accent px-1 text-[10px] font-bold leading-none text-white">
+        <span className="absolute -right-0.5 -top-0.5 flex h-5 min-w-5 items-center justify-center rounded-full bg-accent px-1 text-[10px] font-bold leading-none text-accent-foreground">
           {count > 99 ? "99+" : count}
         </span>
       ) : null}
