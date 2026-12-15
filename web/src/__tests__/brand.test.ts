@@ -16,6 +16,10 @@ describe("brand config", () => {
     expect(brand.logo.full).toBe("/brand/custom-keyworks-logo.png");
     expect(brand.logo.headerOnDark).toBe(brand.logo.header);
     expect(brand.logo.fullOnDark).toBe(brand.logo.full);
+    expect(brand.heroBanner.src).toBe("/brand/homepage-hero-banner.png");
+    expect(brand.heroBanner.width).toBe(1774);
+    expect(brand.heroBanner.height).toBe(887);
+    expect(brand.heroBanner.headline).toBe("Your Ideas. Made Real.");
   });
 
   it("does not keep legacy teal accent hex values", () => {
