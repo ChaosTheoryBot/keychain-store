@@ -5,7 +5,7 @@ import { brand } from "@/config/brand";
 const FOOTER_LINKS = [
   { href: "/pricing", label: "Pricing" },
   { href: "/shipping", label: "Shipping" },
-  { href: "/refunds", label: "Refunds" },
+  { href: "/refunds", label: "Returns & Refunds" },
   { href: "/privacy", label: "Privacy" },
   { href: "/terms", label: "Terms" },
   { href: "/contact", label: "Contact" },

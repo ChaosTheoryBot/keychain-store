@@ -1,3 +1,5 @@
+import { brand } from "@/config/brand";
+
 const faqs = [
   {
     q: "Do I need design or 3D experience?",
@@ -22,6 +24,10 @@ const faqs = [
   {
     q: "What about shipping?",
     a: "Orders ship after QC. Tracking appears on your order once a label is created. Shipping is priced separately.",
+  },
+  {
+    q: "Can I return or exchange a keychain?",
+    a: `No. Every keychain is custom made to order, so all sales are final and items are non-returnable. Please review your design preview and NFC URL before paying. If something arrives damaged in transit or does not match the order we fulfilled, email ${brand.supportEmail} — contacting us does not promise a refund. See Returns & Refunds for details.`,
   },
 ] as const;
 

@@ -39,7 +39,7 @@ Domain: **customkeyworks.com** · Support mailbox: **hello@customkeyworks.com**
 - [ ] Stripe Tax: set head office in Dashboard → Tax → Settings; add registrations where you collect; code already sends `automatic_tax.enabled` (no tax collected without an active registration)
 - [ ] Confirm shipping amounts (`SHIPPING_US_CENTS` / `SHIPPING_CA_CENTS` or defaults) match real postage
 - [ ] Enable Stripe customer emails / receipts in Dashboard
-- [ ] Site must be **public** (not private Grok Build access) for Stripe business/website review; footer must show Pricing, Shipping, Refunds, Privacy, Terms, Contact
+- [ ] Site must be **public** (not private Grok Build access) for Stripe business/website review; footer must show Pricing, Shipping, Returns & Refunds, Privacy, Terms, Contact; policy must state custom made / all sales final
 
 ### Live mode (launch day)
 

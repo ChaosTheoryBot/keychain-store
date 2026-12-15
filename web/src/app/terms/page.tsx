@@ -63,17 +63,19 @@ export default function TermsPage() {
         </p>
       </section>
       <section>
-        <h2>Shipping, returns &amp; refunds</h2>
+        <h2>Shipping &amp; all sales final</h2>
         <p>
           Shipping and delivery terms are described in our{" "}
           <Link href="/shipping" className="text-accent underline-offset-2 hover:underline">
             Shipping Policy
           </Link>
-          . Returns and refunds are described in our{" "}
+          . Every item is custom-made to order. There are no returns or refunds;
+          all sales are final. Order accuracy (design preview, options, and NFC
+          URL) is your responsibility before payment. Details are in our{" "}
           <Link href="/refunds" className="text-accent underline-offset-2 hover:underline">
-            Refund &amp; Returns Policy
-          </Link>
-          .
+            Returns &amp; Refunds
+          </Link>{" "}
+          policy.
         </p>
       </section>
       <section>
