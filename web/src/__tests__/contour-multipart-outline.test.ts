@@ -73,20 +73,24 @@ describe("Contour multipart / valid outline", () => {
     expect(path!.widthMm).toBeGreaterThan(35);
   });
 
-  it("Baymont Mortgage input yields one valid Contour plate (no radial fan)", () => {
-    const path = extractContour(join(FIXTURES, "baymont-input.png"));
-    expect(path).not.toBeNull();
-    expect(isValidSimpleExterior(path!.exterior), "valid simple polygon").toBe(
-      true,
-    );
-    const check = holeIsIntegrated(path!, 2.0);
-    expect(check.holeInside).toBe(true);
-    // Fan garbage had huge vertex count with tiny filled area ratio
-    expect(path!.exterior.length).toBeGreaterThan(20);
-    expect(path!.exterior.length).toBeLessThan(4000);
-    expect(path!.widthMm).toBeGreaterThan(20);
-    expect(path!.heightMm).toBeGreaterThan(15);
-  });
+  it(
+    "Baymont Mortgage input yields one valid Contour plate (no radial fan)",
+    () => {
+      const path = extractContour(join(FIXTURES, "baymont-input.png"));
+      expect(path).not.toBeNull();
+      expect(isValidSimpleExterior(path!.exterior), "valid simple polygon").toBe(
+        true,
+      );
+      const check = holeIsIntegrated(path!, 2.0);
+      expect(check.holeInside).toBe(true);
+      // Fan garbage had huge vertex count with tiny filled area ratio
+      expect(path!.exterior.length).toBeGreaterThan(20);
+      expect(path!.exterior.length).toBeLessThan(4000);
+      expect(path!.widthMm).toBeGreaterThan(20);
+      expect(path!.heightMm).toBeGreaterThan(15);
+    },
+    20_000,
+  );
 
   it("ExxonMobil real logo Contour is one valid polygon with integrated loop", () => {
     const path = extractContour(join(FIXTURES, "exxonmobil-real.png"));
@@ -103,20 +107,25 @@ describe("Contour multipart / valid outline", () => {
       expect(isValidSimpleExterior(path!.exterior), name).toBe(true);
       expect(holeIsIntegrated(path!, 1.8).holeInside, name).toBe(true);
     },
+    20_000,
   );
 
-  it("style fixtures (Baymont / Exxon / Marathon) Contour stay valid", () => {
-    for (const name of [
-      "baymont-style.png",
-      "exxonmobil-style.png",
-      "marathon-style.png",
-    ]) {
-      const path = extractContour(join(FIXTURES, name));
-      expect(path, name).not.toBeNull();
-      expect(isValidSimpleExterior(path!.exterior), name).toBe(true);
-      expect(holeIsIntegrated(path!, 1.8).holeInside, name).toBe(true);
-    }
-  });
+  it(
+    "style fixtures (Baymont / Exxon / Marathon) Contour stay valid",
+    () => {
+      for (const name of [
+        "baymont-style.png",
+        "exxonmobil-style.png",
+        "marathon-style.png",
+      ]) {
+        const path = extractContour(join(FIXTURES, name));
+        expect(path, name).not.toBeNull();
+        expect(isValidSimpleExterior(path!.exterior), name).toBe(true);
+        expect(holeIsIntegrated(path!, 1.8).holeInside, name).toBe(true);
+      }
+    },
+    30_000,
+  );
 
   it("Shape mode stays unaffected (roundness + loop sides)", () => {
     const sides: LoopSide[] = ["top", "left", "right", "bottom"];

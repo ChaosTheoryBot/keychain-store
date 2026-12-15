@@ -10,7 +10,6 @@
 import { buildFilledSubjectMask } from "@/lib/image-pipeline/subject-mask";
 import {
   DEFAULT_CHORD_TOLERANCE_MM,
-  densifyChordTolerance,
   densifyMaxEdge,
   prepareMaskSupersampled,
   smoothContourFromMask,
@@ -333,10 +332,10 @@ function fillInteriorHoles(
 }
 
 /**
- * Unite every significant subject component into one printable die-cut mask:
- * drop crumbs → morphological close → margin dilate → stadium MST bridges →
- * fill counters → exterior round (fill letter notches / round corners).
- * Result is a single solid component (no holes).
+ * Unite subject components for Contour (no plate margin yet):
+ * drop crumbs → bounded morph close (letter gaps) → stadium MST bridges →
+ * fill counters. Margin is applied later as a circular dilation at
+ * supersampled resolution (= constant-distance offset).
  */
 export function unifySubjectMaskForContour(
   mask: Uint8Array,
@@ -347,16 +346,16 @@ export function unifySubjectMaskForContour(
 ): Uint8Array {
   const minPixels = Math.max(8, Math.floor((width * height) * 0.00015));
   let unified = dropTinyComponents(mask, width, height, minPixels);
-  // Cap morph radii so thin/wide rasters are not erased at the image border
-  // (erode treats OOB as empty). Keep enough room for ≥0.4 mm features.
+  // Cap morph radii on thin/wide rasters (erode treats OOB as empty).
   const short = Math.max(8, Math.min(width, height));
   const maxMorph = Math.max(2, Math.floor(short / 4));
   const clampR = (r: number) => Math.max(1, Math.min(maxMorph, Math.round(r)));
-  // Prefer ~2–2.5 mm close (via margin/bridge px) to fill letter gaps.
-  const closeR = clampR(Math.max(marginPx * 0.75, bridgePx * 0.5));
+  // Bounded letter-gap close only — not global blur / exterior round.
+  const closeR = clampR(Math.max(marginPx * 0.5, bridgePx * 0.35));
   unified = dilateMask(unified, width, height, closeR);
   unified = erodeMask(unified, width, height, closeR);
-  // Grow by the printable border so the traced contour already carries margin.
+  // Constant-distance plate margin (circular SE) — preserves straight sides;
+  // corners become uniform arcs of radius ≈ margin.
   const marginR = clampR(marginPx);
   unified = dilateMask(unified, width, height, marginR);
 
@@ -394,30 +393,10 @@ export function unifySubjectMaskForContour(
   }
 
   unified = fillInteriorHoles(unified, width, height);
-  // Ensure single component after fill (take all — fill shouldn't split).
   comps = listComponents(unified, width, height);
   if (comps.length > 1) {
-    // Last resort: keep union of all (already painted); dilate once more.
     unified = dilateMask(unified, width, height, stadiumR);
     unified = fillInteriorHoles(unified, width, height);
-  }
-
-  // Exterior round (Shapely buffer(+r).buffer(-r)): fills concave notches
-  // between letters and rounds convex/concave corners (~1.2–1.8 mm).
-  const roundR = clampR(Math.max(marginPx * 0.55, closeR * 0.65));
-  unified = dilateMask(unified, width, height, roundR);
-  unified = erodeMask(unified, width, height, roundR);
-  // Second lighter round softens residual cusps without eating the margin.
-  const roundR2 = clampR(roundR * 0.55);
-  if (roundR2 >= 1 && roundR2 < roundR) {
-    unified = dilateMask(unified, width, height, roundR2);
-    unified = erodeMask(unified, width, height, roundR2);
-  }
-  // Light open removes thin spikes while keeping ≥0.4 mm features (margin-driven).
-  const openR = clampR(marginPx * 0.1);
-  if (openR < roundR2) {
-    unified = erodeMask(unified, width, height, openR);
-    unified = dilateMask(unified, width, height, openR);
   }
   return unified;
 }
@@ -438,9 +417,9 @@ function clearMaskBorder(mask: Uint8Array, width: number, height: number): Uint8
 }
 
 /**
- * High-res smooth exterior contour:
- * supersample + blur/threshold → marching squares + Chaikin + fine chords.
- * Interior text/artwork stay as color layers — body is a filled silhouette.
+ * Trace the die-cut exterior: light supersample → MS → snap flats → densify.
+ * Margin is already a circular dilation (= constant-distance offset) so
+ * straight logo sides stay straight with uniform corner arcs.
  * Returned points are in the *original* (pre-supersample) pixel space.
  */
 function traceLargestContour(
@@ -449,7 +428,11 @@ function traceLargestContour(
   height: number,
   targetWidthMm: number,
 ): { exterior: Point2[]; holes: Point2[][] } | null {
-  const prepared = prepareMaskSupersampled(mask, width, height);
+  const prepared = prepareMaskSupersampled(mask, width, height, {
+    targetMinPx: 640,
+    maxUp: 2,
+    sigma: 0.35,
+  });
   const chordTolPx = Math.max(
     0.15,
     (DEFAULT_CHORD_TOLERANCE_MM * prepared.width) /
@@ -516,7 +499,7 @@ export function extractSilhouetteFromRgba(
   const bytes = new Uint8Array(rgba);
   const { mask } = buildFilledSubjectMask(bytes, width, height);
 
-  // Unite ALL subject components into one die-cut mask (bridges + margin).
+  // Unite subject islands (close + bridges); margin offset applied in trace.
   const marginMm = Math.max(0.4, borderMm);
   const pxPerMmX = width / Math.max(targetWidthMm, 1);
   const pxPerMmY = height / Math.max(targetHeightMm, 1);
@@ -540,8 +523,7 @@ export function extractSilhouetteFromRgba(
   if (!traced) return null;
 
   // Already densified to ~0.035 mm in pixel space — do NOT coarse-simplify.
-  // Margin is already baked into the dilated mask; skip a second normal offset
-  // (offsetRing self-intersects on concave / bridged multipart outlines).
+  // Margin is the circular dilation in unifySubjectMaskForContour.
   let exterior = toCenteredMm(
     traced.exterior,
     width,
@@ -555,11 +537,8 @@ export function extractSilhouetteFromRgba(
     .map((h) => toCenteredMm(h, width, height, targetWidthMm, targetHeightMm))
     .filter((h) => h.length >= 6);
 
-  const bordered = densifyMaxEdge(
-    densifyChordTolerance(exterior, DEFAULT_CHORD_TOLERANCE_MM),
-    // ~0.8 mm max edge ⇒ circle sagitta ≪ 0.05 mm at keychain size
-    0.8,
-  );
+  // Linear densify only — chord/circle densify bows snapped straight sides.
+  const bordered = densifyMaxEdge(exterior, 0.8);
 
   let minX = Infinity;
   let maxX = -Infinity;

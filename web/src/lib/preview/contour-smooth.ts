@@ -439,9 +439,25 @@ export function densifyChordTolerance(points: Point2[], tol: number): Point2[] {
     const chord = Math.hypot(b.x - a.x, b.y - a.y);
     if (chord <= tol * 2) continue;
 
+    // Near-collinear a→b→c: always linear densify (never bow flats).
+    const abx = b.x - a.x;
+    const aby = b.y - a.y;
+    const bcx = c.x - b.x;
+    const bcy = c.y - b.y;
+    const lab = Math.hypot(abx, aby) || 1;
+    const lbc = Math.hypot(bcx, bcy) || 1;
+    const cosTurn = (abx * bcx + aby * bcy) / (lab * lbc);
+    let steps = Math.max(2, Math.ceil(chord / Math.max(tol * 2, 1e-6)));
+    if (cosTurn > 0.98) {
+      for (let s = 1; s < steps; s++) {
+        const t = s / steps;
+        out.push({ x: a.x + (b.x - a.x) * t, y: a.y + (b.y - a.y) * t });
+      }
+      continue;
+    }
+
     // Fit local circle through a,b,c for curved subdivision; else linear.
     const d = 2 * (a.x * (b.y - c.y) + b.x * (c.y - a.y) + c.x * (a.y - b.y));
-    let steps = Math.max(2, Math.ceil(chord / Math.max(tol * 2, 1e-6)));
     if (Math.abs(d) > 1e-6) {
       const ux =
         ((a.x * a.x + a.y * a.y) * (b.y - c.y) +
@@ -743,31 +759,163 @@ export function gaussianBlurThresholdMask(
 }
 
 /**
- * Upsample → light Gaussian blur → rethreshold to break pixel stair-steps
- * before marching-squares (mirrors manufacturing vectorize path).
+ * Supersample the binary die-cut mask for a finer circular offset / MS trace.
+ * Tiny blur (optional) only kills single-pixel stairs — never enough to bow
+ * straight edges or round flat sides (that was the #62 failure mode).
  */
 export function prepareMaskSupersampled(
   mask: Uint8Array,
   width: number,
   height: number,
-  opts?: { targetMinPx?: number; maxUp?: number },
+  opts?: { targetMinPx?: number; maxUp?: number; sigma?: number },
 ): { mask: Uint8Array; width: number; height: number; scale: number } {
   const up = upsampleFactor(
     height,
     width,
-    opts?.targetMinPx ?? 720,
-    opts?.maxUp ?? 3,
+    opts?.targetMinPx ?? 640,
+    opts?.maxUp ?? 2,
   );
   const hi = upsampleMask(mask, width, height, up);
-  // Stronger blur on the supersampled grid rounds stair-steps; threshold
-  // rebuilds a solid mask. Sigma grows with upsample but stays mild enough
-  // that ≥0.4 mm features (several px after up) survive.
-  const sigma = 1.1 + 0.35 * Math.max(0, up - 1);
-  const soft = gaussianBlurThresholdMask(hi.mask, hi.width, hi.height, sigma, 0.45);
+  // σ≲0.4 on the hi-res grid ≈ sub-pixel denoise; circular dilation already
+  // supplies uniform corner radius = margin.
+  const sigma = opts?.sigma ?? 0.35;
+  const soft =
+    sigma <= 0
+      ? hi.mask
+      : gaussianBlurThresholdMask(hi.mask, hi.width, hi.height, sigma, 0.5);
   return { mask: soft, width: hi.width, height: hi.height, scale: up };
 }
 
-/** Full pipeline: mask → smooth fine polyline in pixel space. */
+/**
+ * Collapse near-collinear runs to two endpoints so flat die-cut sides stay
+ * straight (hex / square / text baseline). Turn threshold in degrees.
+ */
+export function snapCollinearRuns(
+  points: Point2[],
+  maxTurnDeg = 12,
+  minRunPts = 3,
+): Point2[] {
+  if (points.length < 4) return points;
+  let ring = points.slice();
+  if (
+    ring.length > 2 &&
+    Math.hypot(
+      ring[0]!.x - ring[ring.length - 1]!.x,
+      ring[0]!.y - ring[ring.length - 1]!.y,
+    ) < 1e-9
+  ) {
+    ring = ring.slice(0, -1);
+  }
+  const n = ring.length;
+  const cosLim = Math.cos((maxTurnDeg * Math.PI) / 180);
+  const keep = new Array<boolean>(n).fill(false);
+  for (let i = 0; i < n; i++) {
+    const a = ring[(i - 1 + n) % n]!;
+    const b = ring[i]!;
+    const c = ring[(i + 1) % n]!;
+    const abx = b.x - a.x;
+    const aby = b.y - a.y;
+    const bcx = c.x - b.x;
+    const bcy = c.y - b.y;
+    const lab = Math.hypot(abx, aby) || 1;
+    const lbc = Math.hypot(bcx, bcy) || 1;
+    const cos = (abx * bcx + aby * bcy) / (lab * lbc);
+    // Keep vertices that turn more than maxTurnDeg (real corners).
+    if (cos < cosLim) keep[i] = true;
+  }
+  // Always keep at least a sparse sampling if everything was "straight"
+  if (!keep.some(Boolean)) {
+    for (let i = 0; i < n; i += Math.max(1, (n / 8) | 0)) keep[i] = true;
+  }
+  const out: Point2[] = [];
+  for (let i = 0; i < n; i++) {
+    if (keep[i]) out.push(ring[i]!);
+  }
+  // If a long run collapsed too hard, ensure we didn't drop below min size
+  if (out.length < Math.max(4, minRunPts)) return ring;
+  return out;
+}
+
+/**
+ * Max orthogonal deviation from a fitted line along the longest near-straight
+ * run (turn &lt; maxTurnDeg). Lower = straighter flats (hex / square sides).
+ */
+export function maxStraightRunDeviation(
+  points: Point2[],
+  maxTurnDeg = 12,
+): number {
+  if (points.length < 4) return 0;
+  let ring = points.slice();
+  if (
+    Math.hypot(
+      ring[0]!.x - ring[ring.length - 1]!.x,
+      ring[0]!.y - ring[ring.length - 1]!.y,
+    ) < 1e-9
+  ) {
+    ring = ring.slice(0, -1);
+  }
+  const n = ring.length;
+  const cosLim = Math.cos((maxTurnDeg * Math.PI) / 180);
+  const isCorner = (i: number) => {
+    const a = ring[(i - 1 + n) % n]!;
+    const b = ring[i]!;
+    const c = ring[(i + 1) % n]!;
+    const abx = b.x - a.x;
+    const aby = b.y - a.y;
+    const bcx = c.x - b.x;
+    const bcy = c.y - b.y;
+    const lab = Math.hypot(abx, aby) || 1;
+    const lbc = Math.hypot(bcx, bcy) || 1;
+    return (abx * bcx + aby * bcy) / (lab * lbc) < cosLim;
+  };
+  let maxDev = 0;
+  let i = 0;
+  while (i < n) {
+    // Start a run after a corner (or at 0)
+    const start = i;
+    let j = (i + 1) % n;
+    let len = 1;
+    while (len < n && !isCorner(j)) {
+      j = (j + 1) % n;
+      len++;
+      if (j === start) break;
+    }
+    // Run from start .. j (exclusive of next corner), include endpoints
+    const end = (j - 1 + n) % n;
+    const run: Point2[] = [];
+    let k = start;
+    for (;;) {
+      run.push(ring[k]!);
+      if (k === end) break;
+      k = (k + 1) % n;
+      if (run.length > n) break;
+    }
+    if (run.length >= 3) {
+      const a = run[0]!;
+      const b = run[run.length - 1]!;
+      const dx = b.x - a.x;
+      const dy = b.y - a.y;
+      const len2 = dx * dx + dy * dy || 1;
+      for (const p of run) {
+        const t = ((p.x - a.x) * dx + (p.y - a.y) * dy) / len2;
+        const ex = p.x - (a.x + t * dx);
+        const ey = p.y - (a.y + t * dy);
+        maxDev = Math.max(maxDev, Math.hypot(ex, ey));
+      }
+    }
+    if (j <= i && start !== 0) break;
+    i = j === 0 ? n : j;
+    if (i >= n) break;
+  }
+  return maxDev;
+}
+
+/**
+ * Die-cut outline from an already-offset binary mask:
+ * marching squares → snap flats → light RDP → densify.
+ * No Chaikin / ring blur — those bow hex/square sides (60° turns look "smooth").
+ * Uniform corner radius comes from circular margin dilation upstream.
+ */
 export function smoothContourFromMask(
   mask: Uint8Array,
   width: number,
@@ -775,30 +923,20 @@ export function smoothContourFromMask(
   chordTolPx: number,
   opts?: { alreadySoftened?: boolean },
 ): Point2[] | null {
-  // Majority filter re-introduces stair-steps on masks that were already
-  // supersampled + Gaussian-blurred. Only use it on raw binary masks.
   const cleaned = opts?.alreadySoftened
     ? mask
     : majorityFilterMask(mask, width, height);
-  // Marching squares first — handles ring tabs / non-star-convex badges.
-  // Convex hull is the fan-free fallback (never radial atan2 sort).
   let ring =
     marchingSquaresContour(cleaned, width, height) ??
     convexHullContour(cleaned, width, height);
   if (!ring || ring.length < 12) return null;
-  // Die-cut plates should be smooth everywhere: pixel stairs are ~90° turns
-  // (cos≈0). Prior cornerCos≈0.15 preserved those as "sharp" and left the
-  // outline jagged. cornerCos = -1 disables corner pinning entirely so
-  // Chaikin + ring blur can fully round residual jaggies.
-  // Keep Chaikin iterations modest (×2 verts each) then RDP hard — otherwise
-  // point-in-poly bake latency explodes on supersampled masks.
-  ring = chaikinSmooth(ring, 3, -1);
-  ring = gaussianRingSmooth(ring, 5, -1);
-  const tol = Math.max(0.12, chordTolPx);
-  // Thin Chaikin surplus with fine RDP (chord budget), then densify any gaps.
-  ring = simplifyRdp(ring, Math.max(tol * 1.5, 0.25));
-  ring = densifyChordTolerance(ring, tol);
-  // Hard cap edge length so ExtrudeGeometry walls never show coarse flats.
-  ring = densifyMaxEdge(ring, Math.max(tol * 3, 0.55));
+  // Pixel stairs → snap near-straight runs to true flats, then fine RDP.
+  ring = snapCollinearRuns(ring, 10, 3);
+  const tol = Math.max(0.15, chordTolPx);
+  ring = simplifyRdp(ring, Math.max(tol, 0.35));
+  ring = snapCollinearRuns(ring, 8, 3);
+  // Linear densify only — circle-fit densify bows hex/square flats between
+  // snapped corners (circumcircle through corner→corner→next).
+  ring = densifyMaxEdge(ring, Math.max(tol * 4, 0.8));
   return ring;
 }
