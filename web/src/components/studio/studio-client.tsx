@@ -24,6 +24,7 @@ import {
   createStageTicker,
   type StageProgress,
 } from "@/lib/studio/generation-stages";
+import { resolveConfirmAssetId } from "@/lib/studio/confirm-asset";
 
 type HistoryItem = {
   id: string;
@@ -170,12 +171,12 @@ export function StudioClient({ signedIn, userEmail }: Props) {
     };
   }, [localPreviewUrl]);
 
-  async function onGenerate(regenerate = false) {
-    setError(null);
-    setConfirmed(false);
+  async function createDesign(
+    regenerate = false,
+  ): Promise<GenResult | null> {
     if (!signedIn) {
       setError("Sign in required. Anonymous generation is disabled.");
-      return;
+      return null;
     }
     if (mode === "ai") {
       const trimmedPrompt = prompt.trim();
@@ -183,51 +184,60 @@ export function StudioClient({ signedIn, userEmail }: Props) {
         setError(
           "Add a short prompt (at least 3 characters). The example hint is not submitted.",
         );
-        return;
+        return null;
       }
     } else if (!file) {
       setError("Upload a logo image for the plain-logo path (no AI).");
-      return;
+      return null;
     }
     if (file && uploadQuality?.outcome === "reject") {
       setError(
         `Upload scored ${uploadQuality.score}/100 and was rejected. Fix the notes below, then try again.`,
       );
-      return;
+      return null;
     }
+
+    const form = new FormData();
+    if (mode === "ai") {
+      form.set("prompt", prompt.trim());
+      form.set("style", style);
+    } else {
+      form.set("prompt", "Plain logo upload — no AI restyle");
+      form.set("style", "Clean logo");
+      form.set("plainLogo", "1");
+    }
+    form.set("maxColors", String(Math.min(amsCeiling, maxColors)));
+    if (regenerate && result?.designId) {
+      form.set("designId", result.designId);
+    }
+    if (file) form.set("file", file);
+
+    const res = await fetch("/api/studio/generate", {
+      method: "POST",
+      body: form,
+    });
+    const data = await res.json();
+    if (!res.ok) {
+      if (data.quality) setUploadQuality(data.quality as QualityAssessment);
+      setError(data.error ?? "Generation failed");
+      return null;
+    }
+    const next = data as GenResult;
+    setResult(next);
+    if (next.quality) {
+      setUploadQuality(next.quality ?? null);
+    }
+    await loadHistory();
+    return next;
+  }
+
+  async function onGenerate(regenerate = false) {
+    setError(null);
+    setConfirmed(false);
     setBusy(true);
     const ticker = createStageTicker(setProgress);
     try {
-      const form = new FormData();
-      if (mode === "ai") {
-        form.set("prompt", prompt.trim());
-        form.set("style", style);
-      } else {
-        form.set("prompt", "Plain logo upload — no AI restyle");
-        form.set("style", "Clean logo");
-        form.set("plainLogo", "1");
-      }
-      form.set("maxColors", String(Math.min(amsCeiling, maxColors)));
-      if (regenerate && result?.designId) {
-        form.set("designId", result.designId);
-      }
-      if (file) form.set("file", file);
-
-      const res = await fetch("/api/studio/generate", {
-        method: "POST",
-        body: form,
-      });
-      const data = await res.json();
-      if (!res.ok) {
-        if (data.quality) setUploadQuality(data.quality as QualityAssessment);
-        setError(data.error ?? "Generation failed");
-        return;
-      }
-      setResult(data as GenResult);
-      if ((data as GenResult).quality) {
-        setUploadQuality((data as GenResult).quality ?? null);
-      }
-      await loadHistory();
+      await createDesign(regenerate);
     } catch {
       setError("Network error while generating.");
     } finally {
@@ -238,27 +248,46 @@ export function StudioClient({ signedIn, userEmail }: Props) {
   }
 
   async function onConfirm() {
-    if (!result) return;
+    if (!signedIn) {
+      setError("Sign in required to confirm a design.");
+      return;
+    }
+    // Plain logo: preview can look ready from the local upload alone.
+    // Create the design first when Confirm is pressed without a prior result.
+    if (!result && !(mode === "plain_logo" && file)) return;
+
     setError(null);
     setBusy(true);
+    const needsCreate = !result && mode === "plain_logo";
+    const ticker = needsCreate ? createStageTicker(setProgress) : null;
     try {
-      const match = history.find((h) => h.id === result.designId);
-      const assetId =
-        result.assetId ??
-        match?.configuration?.latestAssetId ??
-        match?.approved_asset_id ??
-        "00000000-0000-0000-0000-000000000000";
+      let current = result;
+      if (!current) {
+        current = await createDesign(false);
+        if (!current) return;
+      }
+
+      const match = history.find((h) => h.id === current.designId);
+      const assetId = resolveConfirmAssetId({
+        resultAssetId: current.assetId,
+        latestAssetId: match?.configuration?.latestAssetId,
+        approvedAssetId: match?.approved_asset_id,
+      });
+
+      const body: Record<string, unknown> = {
+        designId: current.designId,
+        shape,
+        cornerRoundness,
+        holePlacement,
+      };
+      // Only send assetId when we have a real one — approve resolves from the
+      // design when omitted (and local DEV_ONLY accepts non-uuid design ids).
+      if (assetId) body.assetId = assetId;
 
       const res = await fetch("/api/studio/approve", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
-          designId: result.designId,
-          assetId,
-          shape,
-          cornerRoundness,
-          holePlacement,
-        }),
+        body: JSON.stringify(body),
       });
       const data = await res.json();
       if (!res.ok) {
@@ -278,7 +307,7 @@ export function StudioClient({ signedIn, userEmail }: Props) {
         await fetch("/api/studio/confirm-order-hook", {
           method: "POST",
           headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({ designId: result.designId }),
+          body: JSON.stringify({ designId: current.designId }),
         });
       } catch {
         /* optional */
@@ -286,9 +315,17 @@ export function StudioClient({ signedIn, userEmail }: Props) {
     } catch {
       setError("Network error while saving design.");
     } finally {
+      ticker?.stop(true);
       setBusy(false);
+      if (ticker) setTimeout(() => setProgress(null), 1200);
     }
   }
+
+  const canConfirm =
+    signedIn &&
+    !busy &&
+    !confirmed &&
+    (result != null || (mode === "plain_logo" && file != null));
 
   const previewUrl = result?.previewUrl ?? localPreviewUrl;
 
@@ -520,7 +557,7 @@ export function StudioClient({ signedIn, userEmail }: Props) {
           ) : null}
           <button
             type="button"
-            disabled={busy || !result || confirmed}
+            disabled={!canConfirm}
             onClick={() => void onConfirm()}
             className="min-h-12 rounded-full border border-accent px-5 py-3 text-sm font-semibold text-accent disabled:opacity-50"
           >

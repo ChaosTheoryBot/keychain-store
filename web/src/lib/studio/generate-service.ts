@@ -100,6 +100,7 @@ export async function runStudioGeneration(
   const gate = await gateGeneration(supabase, input.userId, {
     isAuthenticated: true,
     role: input.user?.role ?? null,
+    plainLogo: Boolean(input.plainLogo),
   });
   if (!gate.ok) {
     return {
@@ -437,6 +438,8 @@ export async function runStudioGeneration(
             colors: prepared.colors,
             warnings: prepared.warnings,
             latestAssetId: asset.id,
+            mode: input.plainLogo ? "plain_logo" : "ai",
+            pivot: "2d_makerworld",
           },
         })
         .eq("id", designId)

@@ -4,9 +4,11 @@ import { getSessionUser } from "@/lib/supabase/server";
 
 /**
  * Resolve studio session.
- * When Supabase is configured: real auth required.
- * When Supabase is NOT configured and DEV_ONLY mocks are allowed (non-production):
- * use a clearly labeled local-dev user so the studio can be exercised without credentials.
+ * When Supabase is configured: prefer a real auth session.
+ * When there is no session and DEV_ONLY mocks are allowed (non-production):
+ * use a clearly labeled local-dev user so the studio can be exercised without
+ * credentials (including when committed public Supabase defaults mark the
+ * project "configured").
  */
 export async function resolveStudioSession(): Promise<{
   user: SessionUser | null;
@@ -15,10 +17,9 @@ export async function resolveStudioSession(): Promise<{
   const { configured } = getPublicSupabaseEnv();
   if (configured) {
     const user = await getSessionUser();
-    return {
-      user,
-      mode: user ? "supabase" : "unauthenticated",
-    };
+    if (user) {
+      return { user, mode: "supabase" };
+    }
   }
 
   if (isDevOnlyMocksAllowed()) {

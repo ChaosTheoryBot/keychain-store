@@ -21,6 +21,11 @@ export type GateGenerationOpts = {
   role?: string | null;
   /** Override generations/day (tests); otherwise DB/env. */
   generationsPerDay?: number;
+  /**
+   * Plain logo uploads are not AI spend. Skip daily count + spend caps
+   * (min-interval still applies). Owners already skip via role.
+   */
+  plainLogo?: boolean;
 };
 
 /**
@@ -50,7 +55,8 @@ export async function gateGeneration(
   const decision = evaluateGenerationLimits(snapshot, {
     isAuthenticated,
     generationsPerDay: limits.generationsPerDay,
-    exemptDailyLimits: isOwnerRole(opts.role),
+    estimatedCostCents: opts.plainLogo ? 0 : undefined,
+    exemptDailyLimits: isOwnerRole(opts.role) || Boolean(opts.plainLogo),
   });
 
   if (!decision.allowed) {

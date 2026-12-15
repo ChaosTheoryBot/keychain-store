@@ -25,7 +25,7 @@ const bodySchema = z.object({
 });
 
 export async function POST(request: Request) {
-  const { user: session } = await resolveStudioSession();
+  const { user: session, mode } = await resolveStudioSession();
   const authz = requireStudioUser(session);
   if (!authz.ok) {
     return NextResponse.json(
@@ -35,7 +35,9 @@ export async function POST(request: Request) {
   }
 
   const { configured } = getPublicSupabaseEnv();
-  const supabase = configured ? await createClient() : null;
+  // Match approve: DEV_ONLY local sessions must not hit Supabase RLS without a JWT.
+  const supabase =
+    configured && mode !== "dev_only_local" ? await createClient() : null;
   const limits = await resolveGenerationsPerDay(supabase);
   const hardMax = limits.allowExtraFilamentColors
     ? Math.max(AMS_MAX_FILAMENT_COLORS, 8)

@@ -30,7 +30,8 @@ const paletteSchema = z
 
 const bodySchema = z.object({
   designId: z.string().uuid(),
-  assetId: z.string().uuid(),
+  /** Optional — when omitted, resolved from design.configuration.latestAssetId. */
+  assetId: z.string().uuid().optional().nullable(),
   palette: paletteSchema,
   text: z.string().max(48).optional(),
   shape: z.enum(["contour", "shape"]).optional(),
@@ -153,7 +154,7 @@ export async function POST(request: Request) {
   const supabase = await createClient();
   const { data: design } = await supabase
     .from("designs")
-    .select("id, user_id, status, configuration")
+    .select("id, user_id, status, configuration, approved_asset_id")
     .eq("id", parsed.designId)
     .maybeSingle();
 
@@ -164,10 +165,34 @@ export async function POST(request: Request) {
     );
   }
 
+  const prevConfigEarly =
+    design.configuration && typeof design.configuration === "object"
+      ? (design.configuration as Record<string, unknown>)
+      : {};
+  const resolvedAssetId =
+    parsed.assetId ??
+    (typeof prevConfigEarly.latestAssetId === "string"
+      ? prevConfigEarly.latestAssetId
+      : null) ??
+    (typeof design.approved_asset_id === "string"
+      ? design.approved_asset_id
+      : null);
+
+  if (!resolvedAssetId) {
+    return NextResponse.json(
+      {
+        error:
+          "No artwork asset on this design yet. Create from logo or generate first.",
+        code: "missing_asset",
+      },
+      { status: 400 },
+    );
+  }
+
   const { data: asset } = await supabase
     .from("uploaded_assets")
     .select("id, user_id, design_id, storage_bucket, storage_path")
-    .eq("id", parsed.assetId)
+    .eq("id", resolvedAssetId)
     .maybeSingle();
 
   if (
@@ -278,17 +303,14 @@ export async function POST(request: Request) {
     };
   }
 
-  const prevConfig =
-    design.configuration && typeof design.configuration === "object"
-      ? (design.configuration as Record<string, unknown>)
-      : {};
+  const prevConfig = prevConfigEarly;
 
   const { error } = await supabase
     .from("designs")
     .update({
       status: "approved",
       // Prefer baked plate+loop asset for MakerWorld download / preview.
-      approved_asset_id: convertedAssetId ?? parsed.assetId,
+      approved_asset_id: convertedAssetId ?? resolvedAssetId,
       configuration: {
         ...prevConfig,
         conversion: conversionSnapshot,
@@ -299,7 +321,7 @@ export async function POST(request: Request) {
         shape: parsed.shape ?? "contour",
         cornerRoundness: parsed.cornerRoundness ?? 0.35,
         holePlacement: parsed.holePlacement ?? "top",
-        sourceAssetId: parsed.assetId,
+        sourceAssetId: resolvedAssetId,
       },
     })
     .eq("id", parsed.designId)
@@ -318,7 +340,7 @@ export async function POST(request: Request) {
     entity_type: "design",
     entity_id: parsed.designId,
     metadata: {
-      assetId: parsed.assetId,
+      assetId: resolvedAssetId,
       convertedAssetId,
       maxColors: AMS_MAX_FILAMENT_COLORS,
     },

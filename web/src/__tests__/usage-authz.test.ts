@@ -77,6 +77,19 @@ describe("owner vs customer generation gate", () => {
     );
     expect(decision.allowed).toBe(false);
   });
+
+  it("lets plain-logo uploads through after the AI daily cap", async () => {
+    const t0 = Date.now() - 60_000;
+    for (let i = 0; i < 10; i++) recordMemoryUsage(customer.id, 4, t0 + i);
+
+    const plain = await gateGeneration(null, customer.id, {
+      isAuthenticated: true,
+      role: customer.role,
+      generationsPerDay: 10,
+      plainLogo: true,
+    });
+    expect(plain.ok).toBe(true);
+  });
 });
 
 describe("duplicate request hash", () => {
