@@ -1,14 +1,28 @@
 import { NextResponse } from "next/server";
 import type Stripe from "stripe";
 import { fulfillPaidCheckout } from "@/lib/orders/fulfillment";
+import { shippingFromStripeCheckout } from "@/lib/orders/shipping-address";
 import { createServiceRoleClient } from "@/lib/supabase/admin";
 import { verifyStripeWebhook } from "@/lib/stripe/webhook";
 
 export const dynamic = "force-dynamic";
 
+type SessionWithShipping = Stripe.Checkout.Session & {
+  collected_information?: {
+    shipping_details?: {
+      name?: string | null;
+      address?: Stripe.Address | null;
+    } | null;
+  } | null;
+  shipping_details?: {
+    name?: string | null;
+    address?: Stripe.Address | null;
+  } | null;
+};
+
 /**
  * Stripe webhook — signature verified, idempotent order fulfillment.
- * Manufacturing jobs are queued only after payment is confirmed here.
+ * Orders are marked paid only after payment is confirmed here.
  * Never fulfill from the client success page.
  */
 export async function POST(request: Request) {
@@ -34,7 +48,7 @@ export async function POST(request: Request) {
   const event = verified.event;
 
   if (event.type === "checkout.session.completed") {
-    const session = event.data.object as Stripe.Checkout.Session;
+    const session = event.data.object as SessionWithShipping;
     const orderId =
       session.metadata?.order_id ?? session.client_reference_id ?? null;
 
@@ -45,41 +59,25 @@ export async function POST(request: Request) {
       );
     }
 
-    // Persist shipping address from Checkout when present.
     const shippingDetails =
-      (
-        session as Stripe.Checkout.Session & {
-          collected_information?: {
-            shipping_details?: {
-              name?: string | null;
-              address?: Stripe.Address | null;
-            } | null;
-          } | null;
-          shipping_details?: {
-            name?: string | null;
-            address?: Stripe.Address | null;
-          } | null;
-        }
-      ).collected_information?.shipping_details ??
-      (
-        session as Stripe.Checkout.Session & {
-          shipping_details?: {
-            name?: string | null;
-            address?: Stripe.Address | null;
-          } | null;
-        }
-      ).shipping_details ??
+      session.collected_information?.shipping_details ??
+      session.shipping_details ??
       null;
 
     if (shippingDetails?.address) {
+      const normalized = shippingFromStripeCheckout({
+        name: shippingDetails.name,
+        phone: session.customer_details?.phone ?? null,
+        address: shippingDetails.address,
+      });
       await service
         .from("orders")
         .update({
-          shipping_address: {
-            name: shippingDetails.name ?? null,
-            ...shippingDetails.address,
-          },
-          email: session.customer_details?.email ?? session.customer_email ?? undefined,
+          shipping_address: normalized,
+          email:
+            session.customer_details?.email ??
+            session.customer_email ??
+            undefined,
         })
         .eq("id", orderId)
         .eq("status", "pending_payment");

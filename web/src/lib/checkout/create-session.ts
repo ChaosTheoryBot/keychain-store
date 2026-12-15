@@ -19,6 +19,10 @@ import { quotePrice } from "@/lib/pricing/engine";
 import { loadPricingDiscounts, loadPricingTiers } from "@/lib/pricing/load";
 import { getStripe } from "@/lib/stripe/client";
 import { assertStripeSafeForEnvironment, getStripeEnv } from "@/lib/stripe/config";
+import {
+  PRODUCTION_SITE_ORIGIN,
+  getConfiguredSiteUrl,
+} from "@/lib/env";
 import type { SessionUser } from "@/lib/auth/guards";
 
 export type CheckoutLineInput = {
@@ -56,10 +60,18 @@ export type CreateCheckoutResult =
   | { ok: false; error: string; code: string; issues?: unknown; status: number };
 
 function siteOrigin(): string {
-  return (process.env.NEXT_PUBLIC_SITE_URL ?? "http://localhost:3000").replace(
-    /\/$/,
-    "",
-  );
+  const configured = getConfiguredSiteUrl();
+  if (configured) {
+    try {
+      return new URL(configured).origin;
+    } catch {
+      return configured.replace(/\/$/, "");
+    }
+  }
+  if (process.env.NODE_ENV === "production") {
+    return PRODUCTION_SITE_ORIGIN;
+  }
+  return "http://localhost:3000";
 }
 
 function lineToConfiguration(
@@ -459,7 +471,7 @@ export async function createCheckoutSession(
 
   const origin = siteOrigin();
   const successUrl = `${origin}/checkout/success?order_id=${order.id}&token=${order.public_token}&session_id={CHECKOUT_SESSION_ID}`;
-  const cancelUrl = `${origin}/cart?canceled=1&order_id=${order.id}`;
+  const cancelUrl = `${origin}/checkout/cancel?order_id=${order.id}`;
 
   const stripeLineItems: Stripe.Checkout.SessionCreateParams.LineItem[] =
     prepared.map((line) => {
