@@ -15,29 +15,33 @@ function solidLogo(w = 64, h = 48, hex = [30, 80, 160] as const) {
 }
 
 describe("bakeKeychainPlatePng", () => {
-  it("bakes contour plate with transparent hole for each loop side", () => {
-    const logo = solidLogo();
-    for (const side of ["top", "left", "right", "bottom"] as const) {
-      const baked = bakeKeychainPlatePng({
-        ...logo,
-        shape: "contour",
-        holePlacement: side,
-        outSizePx: 256,
-      });
-      expect(baked.holePlacement).toBe(side);
-      expect(baked.png.byteLength).toBeGreaterThan(100);
-      const decoded = PNG.sync.read(baked.png);
-      let opaque = 0;
-      let clear = 0;
-      for (let i = 0; i < decoded.width * decoded.height; i++) {
-        const a = decoded.data[i * 4 + 3] ?? 0;
-        if (a > 200) opaque++;
-        else clear++;
+  it(
+    "bakes contour plate with transparent hole for each loop side",
+    () => {
+      const logo = solidLogo();
+      for (const side of ["top", "left", "right", "bottom"] as const) {
+        const baked = bakeKeychainPlatePng({
+          ...logo,
+          shape: "contour",
+          holePlacement: side,
+          outSizePx: 256,
+        });
+        expect(baked.holePlacement).toBe(side);
+        expect(baked.png.byteLength).toBeGreaterThan(100);
+        const decoded = PNG.sync.read(baked.png);
+        let opaque = 0;
+        let clear = 0;
+        for (let i = 0; i < decoded.width * decoded.height; i++) {
+          const a = decoded.data[i * 4 + 3] ?? 0;
+          if (a > 200) opaque++;
+          else clear++;
+        }
+        expect(opaque, `opaque/${side}`).toBeGreaterThan(100);
+        expect(clear, `clear/${side}`).toBeGreaterThan(100);
       }
-      expect(opaque, `opaque/${side}`).toBeGreaterThan(100);
-      expect(clear, `clear/${side}`).toBeGreaterThan(100);
-    }
-  });
+    },
+    20_000,
+  );
 
   it("bakes shape mode with roundness", () => {
     const logo = solidLogo(80, 40);

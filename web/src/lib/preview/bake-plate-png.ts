@@ -233,7 +233,7 @@ export function bakeKeychainPlatePng(input: BakePlateInput): BakePlateResult {
   }
 
   const pad = 2;
-  const outLong = input.outSizePx ?? 768;
+  const outLong = input.outSizePx ?? 1024;
   const scale = outLong / Math.max(widthMm + pad * 2, heightMm + pad * 2);
   const outW = Math.max(64, Math.round((widthMm + pad * 2) * scale));
   const outH = Math.max(64, Math.round((heightMm + pad * 2) * scale));
@@ -248,15 +248,36 @@ export function bakeKeychainPlatePng(input: BakePlateInput): BakePlateResult {
   });
 
   const holeR2 = hole.radiusMm * hole.radiusMm;
+  // 2×2 coverage samples for anti-aliased plate / hole edges.
+  const aaOffsets = [0.2, 0.8] as const;
 
   for (let py = 0; py < outH; py++) {
     for (let px = 0; px < outW; px++) {
-      const mm = toMm(px + 0.5, py + 0.5);
       const i = (py * outW + px) * 4;
-      if (!pointInPoly(mm, exterior)) continue; // outside → remain transparent
-      const dx = mm.x - hole.x;
-      const dy = mm.y - hole.y;
-      if (dx * dx + dy * dy <= holeR2) continue; // hole cutout → transparent
+      let cover = 0;
+      let samples = 0;
+      let sumX = 0;
+      let sumY = 0;
+      for (const ox of aaOffsets) {
+        for (const oy of aaOffsets) {
+          samples++;
+          const mm = toMm(px + ox, py + oy);
+          if (!pointInPoly(mm, exterior)) continue;
+          const dx = mm.x - hole.x;
+          const dy = mm.y - hole.y;
+          if (dx * dx + dy * dy <= holeR2) continue; // hole cutout
+          cover++;
+          sumX += mm.x;
+          sumY += mm.y;
+        }
+      }
+      if (cover === 0) continue; // fully outside / hole → remain transparent
+
+      const mm = {
+        x: sumX / cover,
+        y: sumY / cover,
+      };
+      const edgeAlpha = Math.round((255 * cover) / samples);
 
       // Map into art safe box around body center (not loop-shifted AABB)
       const u =
@@ -269,7 +290,7 @@ export function bakeKeychainPlatePng(input: BakePlateInput): BakePlateResult {
         png.data[i] = 245;
         png.data[i + 1] = 245;
         png.data[i + 2] = 240;
-        png.data[i + 3] = 255;
+        png.data[i + 3] = edgeAlpha;
         continue;
       }
       const [r, g, b, a] = sampleArt(
@@ -281,16 +302,16 @@ export function bakeKeychainPlatePng(input: BakePlateInput): BakePlateResult {
         v,
       );
       if (a < 16) {
-        // Transparent logo pixels → plate body shows through (still opaque)
+        // Transparent logo pixels → plate body shows through
         png.data[i] = 245;
         png.data[i + 1] = 245;
         png.data[i + 2] = 240;
-        png.data[i + 3] = 255;
+        png.data[i + 3] = edgeAlpha;
       } else {
         png.data[i] = r;
         png.data[i + 1] = g;
         png.data[i + 2] = b;
-        png.data[i + 3] = 255;
+        png.data[i + 3] = edgeAlpha;
       }
     }
   }

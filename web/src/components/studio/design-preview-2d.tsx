@@ -165,6 +165,10 @@ export function DesignPreview2d({
         const cx = w / 2;
         const cy = h / 2;
 
+        ctx.imageSmoothingEnabled = true;
+        ctx.lineJoin = "round";
+        ctx.lineCap = "round";
+
         // Plate body (margin band shows around the logo)
         drawPath(ctx, plate.exterior, scale, cx, cy);
         ctx.fillStyle = "#F5F5F0";
@@ -199,6 +203,7 @@ export function DesignPreview2d({
         drawPath(ctx, plate.exterior, scale, cx, cy);
         ctx.strokeStyle = "rgba(30,30,30,0.35)";
         ctx.lineWidth = 1.5;
+        ctx.lineJoin = "round";
         ctx.stroke();
         ctx.beginPath();
         ctx.arc(

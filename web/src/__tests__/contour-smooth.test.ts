@@ -2,9 +2,12 @@ import { describe, expect, it } from "vitest";
 import {
   DEFAULT_CHORD_TOLERANCE_MM,
   densifyChordTolerance,
+  gaussianBlurThresholdMask,
   maxChordDeviationFromCircle,
+  prepareMaskSupersampled,
   radialSubpixelContour,
   smoothContourFromMask,
+  upsampleFactor,
 } from "@/lib/preview/contour-smooth";
 import { extractSilhouetteFromRgba } from "@/lib/preview/silhouette";
 
@@ -132,5 +135,25 @@ describe("contour smooth / chord tolerance", () => {
     const maxDev = maxChordDeviationFromCircle(ring, ox, oy, r);
     expect(maxDev).toBeLessThanOrEqual(0.05);
     expect(ring.length).toBeGreaterThan(48);
+  });
+
+  it("supersample + blur keeps a filled disk connected and larger", () => {
+    expect(upsampleFactor(200, 200)).toBeGreaterThanOrEqual(2);
+    const w = 64;
+    const h = 64;
+    const mask = circleMask(w, h, 32, 32, 18);
+    const prepared = prepareMaskSupersampled(mask, w, h, {
+      targetMinPx: 180,
+      maxUp: 3,
+    });
+    expect(prepared.scale).toBeGreaterThanOrEqual(2);
+    expect(prepared.width).toBe(w * prepared.scale);
+    let opaque = 0;
+    for (let i = 0; i < prepared.mask.length; i++) if (prepared.mask[i]) opaque++;
+    expect(opaque).toBeGreaterThan(200);
+    const soft = gaussianBlurThresholdMask(mask, w, h, 0.8, 0.5);
+    let softOpaque = 0;
+    for (let i = 0; i < soft.length; i++) if (soft[i]) softOpaque++;
+    expect(softOpaque).toBeGreaterThan(100);
   });
 });
