@@ -5,7 +5,8 @@ import { getPublicSupabaseEnv } from "@/lib/env";
 import { resolveStudioSession } from "@/lib/studio/session";
 import { createClient } from "@/lib/supabase/server";
 import { AMS_MAX_FILAMENT_COLORS, PRINT_DEFAULTS } from "@/config/print-defaults";
-import { convertApprovedImageToKeychain } from "@/lib/studio/convert-to-keychain";
+import { convertApprovedImageToKeychainAsync } from "@/lib/studio/convert-to-keychain";
+import type { AiContourResult } from "@/lib/studio/ai-contour";
 import { DEFAULT_FILAMENT_INVENTORY } from "@/lib/studio/default-filaments";
 import { PNG } from "pngjs";
 import {
@@ -119,7 +120,7 @@ export async function POST(request: Request) {
         ? (raw as { holePlacement: "top" | "left" | "right" | "bottom" })
             .holePlacement
         : undefined);
-    const conversion = convertApprovedImageToKeychain({
+    const conversion = await convertApprovedImageToKeychainAsync({
       rgba: Uint8Array.from(png.data),
       width: 64,
       height: 64,
@@ -128,6 +129,7 @@ export async function POST(request: Request) {
       shape: localShape,
       cornerRoundness: localRoundness,
       holePlacement: localHole,
+      forceGeometricContour: true,
     });
     conversion.snapshot.palette = palette;
     if (parsed?.text) conversion.snapshot.text = parsed.text;
@@ -141,6 +143,7 @@ export async function POST(request: Request) {
       conversion: conversion.snapshot,
       printDefaults: PRINT_DEFAULTS,
       maxColors: AMS_MAX_FILAMENT_COLORS,
+      userNote: conversion.aiContour?.userNote ?? null,
     });
   }
 
@@ -244,7 +247,63 @@ export async function POST(request: Request) {
         brand: (row.brand as string) ?? undefined,
       })) ?? DEFAULT_FILAMENT_INVENTORY;
 
-    const conversion = convertApprovedImageToKeychain({
+    // Reuse Contour already approved in Studio when loop side matches.
+    const prevAi = prevConfigEarly.aiContour as
+      | (Partial<AiContourResult> & {
+          holePlacement?: string;
+          contourAssetId?: string | null;
+        })
+      | undefined;
+    let precomputed: AiContourResult | null = null;
+    const wantShape = parsed.shape === "shape" ? "shape" : "contour";
+    const wantHole =
+      parsed.holePlacement === "left" ||
+      parsed.holePlacement === "right" ||
+      parsed.holePlacement === "bottom"
+        ? parsed.holePlacement
+        : "top";
+    if (
+      wantShape === "contour" &&
+      typeof prevAi?.contourAssetId === "string"
+    ) {
+      const { data: contourAsset } = await supabase
+        .from("uploaded_assets")
+        .select("storage_bucket, storage_path")
+        .eq("id", prevAi.contourAssetId)
+        .maybeSingle();
+      if (contourAsset?.storage_path && prevAi.holePlacement === wantHole) {
+        const { data: cBytes } = await supabase.storage
+          .from(
+            (contourAsset.storage_bucket as string) ||
+              studioConfig.storage.outputsBucket,
+          )
+          .download(contourAsset.storage_path as string);
+        if (cBytes) {
+          const cBuf = Buffer.from(await cBytes.arrayBuffer());
+          const cPng = PNG.sync.read(cBuf);
+          precomputed = {
+            png: cBuf,
+            width: cPng.width,
+            height: cPng.height,
+            widthMm: Number(prevAi.widthMm) || 40,
+            heightMm: Number(prevAi.heightMm) || 40,
+            holePlacement: wantHole,
+            marginMm: Number(prevAi.marginMm) || PRINT_DEFAULTS.borderMm,
+            source: (prevAi.source as "ai" | "geometric") || "ai",
+            userNote: prevAi.userNote ?? null,
+            attempts: Array.isArray(prevAi.attempts)
+              ? (prevAi.attempts as AiContourResult["attempts"])
+              : [],
+            bestScore: Number(prevAi.bestScore) || 0,
+            totalLatencyMs: Number(prevAi.totalLatencyMs) || 0,
+            totalCostCents: Number(prevAi.totalCostCents) || 0,
+            usedFallback: Boolean(prevAi.usedFallback),
+          };
+        }
+      }
+    }
+
+    const conversion = await convertApprovedImageToKeychainAsync({
       rgba,
       width,
       height,
@@ -253,6 +312,7 @@ export async function POST(request: Request) {
       shape: parsed.shape,
       cornerRoundness: parsed.cornerRoundness,
       holePlacement: parsed.holePlacement,
+      precomputedContour: precomputed,
     });
 
     if (parsed.palette?.length) {
@@ -373,6 +433,14 @@ export async function POST(request: Request) {
     if ("signedUrl" in signed) previewUrl = signed.signedUrl;
   }
 
+  const userNote =
+    conversionSnapshot &&
+    typeof (conversionSnapshot as { aiContour?: { userNote?: string | null } })
+      .aiContour?.userNote === "string"
+      ? (conversionSnapshot as { aiContour: { userNote: string } }).aiContour
+          .userNote
+      : null;
+
   return NextResponse.json({
     ok: true,
     designId: parsed.designId,
@@ -384,5 +452,6 @@ export async function POST(request: Request) {
     cornerRoundness: parsed.cornerRoundness ?? 0.35,
     holePlacement: parsed.holePlacement ?? "top",
     maxColors: AMS_MAX_FILAMENT_COLORS,
+    userNote,
   });
 }
