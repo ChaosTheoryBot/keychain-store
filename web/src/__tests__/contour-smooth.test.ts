@@ -4,9 +4,11 @@ import {
   densifyChordTolerance,
   gaussianBlurThresholdMask,
   maxChordDeviationFromCircle,
+  maxStraightRunDeviation,
   prepareMaskSupersampled,
   radialSubpixelContour,
   smoothContourFromMask,
+  snapCollinearRuns,
   upsampleFactor,
 } from "@/lib/preview/contour-smooth";
 import { extractSilhouetteFromRgba } from "@/lib/preview/silhouette";
@@ -144,7 +146,8 @@ describe("contour smooth / chord tolerance", () => {
     const mask = circleMask(w, h, 32, 32, 18);
     const prepared = prepareMaskSupersampled(mask, w, h, {
       targetMinPx: 180,
-      maxUp: 3,
+      maxUp: 2,
+      sigma: 0.35,
     });
     expect(prepared.scale).toBeGreaterThanOrEqual(2);
     expect(prepared.width).toBe(w * prepared.scale);
@@ -155,5 +158,56 @@ describe("contour smooth / chord tolerance", () => {
     let softOpaque = 0;
     for (let i = 0; i < soft.length; i++) if (soft[i]) softOpaque++;
     expect(softOpaque).toBeGreaterThan(100);
+  });
+
+  it("snapCollinearRuns collapses a noisy straight edge", () => {
+    const noisy = [
+      { x: 0, y: 0 },
+      { x: 1, y: 0.02 },
+      { x: 2, y: -0.01 },
+      { x: 3, y: 0.015 },
+      { x: 4, y: 0 },
+      { x: 4, y: 3 },
+      { x: 0, y: 3 },
+    ];
+    const snapped = snapCollinearRuns(noisy, 15, 3);
+    expect(snapped.length).toBeLessThan(noisy.length);
+    expect(maxStraightRunDeviation(snapped, 15)).toBeLessThan(
+      maxStraightRunDeviation(noisy, 15) + 0.01,
+    );
+  });
+
+  it("offset hex silhouette keeps flats nearly straight", () => {
+    const w = 200;
+    const h = 200;
+    const rgba = new Uint8ClampedArray(w * h * 4);
+    const cx = 100;
+    const cy = 100;
+    const apothem = 70;
+    for (let y = 0; y < h; y++) {
+      for (let x = 0; x < w; x++) {
+        let inside = true;
+        for (let k = 0; k < 6; k++) {
+          const a = (k * Math.PI) / 3;
+          if ((x - cx) * Math.cos(a) + (y - cy) * Math.sin(a) > apothem) {
+            inside = false;
+            break;
+          }
+        }
+        if (!inside) continue;
+        const i = (y * w + x) * 4;
+        rgba[i] = 30;
+        rgba[i + 1] = 100;
+        rgba[i + 2] = 200;
+        rgba[i + 3] = 255;
+      }
+    }
+    const path = extractSilhouetteFromRgba(rgba, w, h, 40, 40, 5, 3, 3, "top");
+    expect(path).not.toBeNull();
+    // Exclude loop tab (top) when scoring flats
+    const body = path!.exterior.filter((p) => p.y < path!.hole.y - 6);
+    const sample = body.length >= 12 ? body : path!.exterior;
+    const dev = maxStraightRunDeviation(sample, 20);
+    expect(dev).toBeLessThan(0.55);
   });
 });
