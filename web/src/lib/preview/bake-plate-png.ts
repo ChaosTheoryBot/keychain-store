@@ -36,6 +36,8 @@ export type BakePlateInput = {
   holePlacement?: LoopSide | string;
   /** Output raster long-edge (px). */
   outSizePx?: number;
+  /** Bridge shallow letter openings (default true). */
+  bridgeShallowGaps?: boolean;
 };
 
 export type BakePlateResult = {
@@ -198,6 +200,7 @@ export function bakeKeychainPlatePng(input: BakePlateInput): BakePlateResult {
       marginMm,
       wallMm,
       holePlacement,
+      { bridgeShallowGaps: input.bridgeShallowGaps !== false },
     );
     if (!sil) {
       // Fallback Shape plate — still always includes integrated loop.

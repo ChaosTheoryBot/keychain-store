@@ -10,6 +10,24 @@ export type Point2 = { x: number; y: number };
 export const DEFAULT_CHORD_TOLERANCE_MM = 0.035;
 
 /**
+ * Max inward depth of a convex-hull "bay" (as a fraction of the plate's
+ * shorter side) that we bridge with a straight chord.
+ *
+ * Letter openings like a hex "G" right mouth typically indent ~8–14% of the
+ * plate short side after margin. Intentional deep concavities (icon–text
+ * valleys, deep C bowls) are usually ≥0.20–0.30. 0.14 closes shallow notches
+ * without filling separated marks into a blob.
+ */
+export const SHALLOW_CONCAVITY_DEPTH_FRAC = 0.16;
+
+/**
+ * Extra morphological close radius (fraction of subject short side) used to
+ * help seal letter openings before tracing. Kept below the hull-bay depth
+ * frac so we don't blob deep gaps — the polygon bridge is the precise step.
+ */
+export const LETTER_GAP_MORPH_CLOSE_FRAC = 0.08;
+
+/**
  * Marching-squares boundary extraction on a binary mask.
  * Returns pixel-space rings (y down). Exterior is the longest ring.
  */
@@ -911,8 +929,356 @@ export function maxStraightRunDeviation(
 }
 
 /**
+ * Open a possibly-closed ring (drop duplicate closing vertex).
+ */
+function openRing(points: Point2[]): Point2[] {
+  if (points.length < 2) return points.slice();
+  const a = points[0]!;
+  const b = points[points.length - 1]!;
+  if (Math.hypot(a.x - b.x, a.y - b.y) < 1e-9) {
+    return points.slice(0, -1);
+  }
+  return points.slice();
+}
+
+function cross2(o: Point2, a: Point2, b: Point2): number {
+  return (a.x - o.x) * (b.y - o.y) - (a.y - o.y) * (b.x - o.x);
+}
+
+/** Convex hull vertex indices into `ring` (CCW, Andrew's monotone chain). */
+export function convexHullRingIndices(ring: Point2[]): number[] {
+  const n = ring.length;
+  if (n < 3) return ring.map((_, i) => i);
+  const order = Array.from({ length: n }, (_, i) => i).sort((i, j) => {
+    const a = ring[i]!;
+    const b = ring[j]!;
+    return a.x === b.x ? a.y - b.y : a.x - b.x;
+  });
+  const lower: number[] = [];
+  for (const i of order) {
+    while (
+      lower.length >= 2 &&
+      cross2(
+        ring[lower[lower.length - 2]!]!,
+        ring[lower[lower.length - 1]!]!,
+        ring[i]!,
+      ) <= 0
+    ) {
+      lower.pop();
+    }
+    lower.push(i);
+  }
+  const upper: number[] = [];
+  for (let k = order.length - 1; k >= 0; k--) {
+    const i = order[k]!;
+    while (
+      upper.length >= 2 &&
+      cross2(
+        ring[upper[upper.length - 2]!]!,
+        ring[upper[upper.length - 1]!]!,
+        ring[i]!,
+      ) <= 0
+    ) {
+      upper.pop();
+    }
+    upper.push(i);
+  }
+  lower.pop();
+  upper.pop();
+  return lower.concat(upper);
+}
+
+/** Max orthogonal distance of interior path points from chord a→b. */
+function maxDistToChord(path: Point2[], a: Point2, b: Point2): number {
+  const dx = b.x - a.x;
+  const dy = b.y - a.y;
+  const len2 = dx * dx + dy * dy || 1;
+  let max = 0;
+  for (let i = 1; i < path.length - 1; i++) {
+    const p = path[i]!;
+    const t = ((p.x - a.x) * dx + (p.y - a.y) * dy) / len2;
+    const ex = p.x - (a.x + t * dx);
+    const ey = p.y - (a.y + t * dy);
+    max = Math.max(max, Math.hypot(ex, ey));
+  }
+  return max;
+}
+
+function sliceRingInclusive(
+  ring: Point2[],
+  start: number,
+  end: number,
+): Point2[] {
+  const n = ring.length;
+  const out: Point2[] = [];
+  let i = start;
+  for (;;) {
+    out.push(ring[i]!);
+    if (i === end) break;
+    i = (i + 1) % n;
+    if (out.length > n + 1) break;
+  }
+  return out;
+}
+
+/**
+ * Bridge shallow concave pockets with straight chords.
+ *
+ * 1) Local pockets (letter mouths like a hex "G" opening) — these often are
+ *    NOT convex-hull bays when other marks (e.g. "CK" text) sit farther out.
+ * 2) Convex-hull bays — catch remaining shallow dents on the outer envelope.
+ *
+ * Only pockets whose inward depth ≤ maxDepth are closed — deeper intentional
+ * concavities (separated icon/text, deep C) are left alone.
+ */
+export function bridgeShallowConcavities(
+  points: Point2[],
+  maxDepth: number,
+): Point2[] {
+  let ring = openRing(points);
+  if (ring.length < 6 || maxDepth <= 0) return points;
+
+  ring = bridgeLocalShallowPockets(ring, maxDepth);
+  ring = bridgeHullBays(ring, maxDepth);
+  if (ring.length < 4) return points;
+  return ring;
+}
+
+/**
+ * Iteratively replace the deepest eligible local pocket with its chord.
+ * Arc length is capped so we don't span icon↔text separations.
+ */
+function bridgeLocalShallowPockets(
+  ringIn: Point2[],
+  maxDepth: number,
+): Point2[] {
+  // Work on a sparse ring — dense MS polylines make O(n·arc) unusable.
+  let ring =
+    ringIn.length > 160
+      ? snapCollinearRuns(simplifyRdp(ringIn, maxDepth * 0.08), 14, 3)
+      : ringIn.slice();
+  if (ring.length > 220) {
+    ring = simplifyRdp(ring, maxDepth * 0.12);
+  }
+  const maxArc = Math.min(36, Math.max(4, Math.floor(ring.length * 0.2)));
+  // Cap chord length so we bridge letter mouths, not whole icon↔text spans.
+  const maxChord = maxDepth / SHALLOW_CONCAVITY_DEPTH_FRAC * 0.42;
+  for (let iter = 0; iter < 8; iter++) {
+    const n = ring.length;
+    if (n < 8) break;
+    let best: { i: number; j: number; depth: number; chord: number } | null =
+      null;
+    for (let i = 0; i < n; i++) {
+      for (let steps = 3; steps <= maxArc; steps++) {
+        const j = (i + steps) % n;
+        const path = sliceRingInclusive(ring, i, j);
+        if (path.length < 4) continue;
+        const a = ring[i]!;
+        const b = ring[j]!;
+        const chord = Math.hypot(b.x - a.x, b.y - a.y);
+        if (chord < maxDepth * 0.35 || chord > maxChord) continue;
+        const depth = maxDistToChord(path, a, b);
+        if (depth <= 1e-6 || depth > maxDepth) continue;
+        if (chord < depth * 0.9) continue;
+        if (!pathIsInteriorPocket(path, a, b, ring)) continue;
+        if (
+          !best ||
+          depth > best.depth + 1e-6 ||
+          (Math.abs(depth - best.depth) <= 1e-6 && chord > best.chord)
+        ) {
+          best = { i, j, depth, chord };
+        }
+      }
+    }
+    if (!best) break;
+    const next: Point2[] = [];
+    next.push(ring[best.i]!);
+    next.push(ring[best.j]!);
+    let k = (best.j + 1) % n;
+    while (k !== best.i) {
+      next.push(ring[k]!);
+      k = (k + 1) % n;
+      if (next.length > n + 2) break;
+    }
+    ring = next;
+  }
+  return ring;
+}
+
+/**
+ * True when intermediate path points lie consistently to the interior side
+ * of chord a→b (for a CCW ring, interior is left of directed chord).
+ */
+function pathIsInteriorPocket(
+  path: Point2[],
+  a: Point2,
+  b: Point2,
+  ring: Point2[],
+): boolean {
+  const area = signedArea(ring);
+  const ccw = area > 0;
+  const dx = b.x - a.x;
+  const dy = b.y - a.y;
+  let saw = false;
+  for (let i = 1; i < path.length - 1; i++) {
+    const p = path[i]!;
+    // cross > 0 ⇒ p is left of directed chord a→b.
+    const cross = dx * (p.y - a.y) - dy * (p.x - a.x);
+    // CCW exterior: interior is left of boundary ⇒ inward pocket points have
+    // positive cross relative to chord a→b. CW: opposite.
+    const interiorSide = ccw ? cross > 0 : cross < 0;
+    if (!interiorSide && Math.abs(cross) > 1e-6) return false;
+    if (Math.abs(cross) > 1e-6) saw = true;
+  }
+  return saw;
+}
+
+function signedArea(ring: Point2[]): number {
+  let a = 0;
+  const n = ring.length;
+  for (let i = 0; i < n; i++) {
+    const p = ring[i]!;
+    const q = ring[(i + 1) % n]!;
+    a += p.x * q.y - q.x * p.y;
+  }
+  return a / 2;
+}
+
+function bridgeHullBays(ringIn: Point2[], maxDepth: number): Point2[] {
+  const ring = ringIn;
+  if (ring.length < 6) return ring;
+  const hull = convexHullRingIndices(ring);
+  if (hull.length < 3) return ring;
+
+  const ordered = hull.slice().sort((a, b) => a - b);
+  const out: Point2[] = [];
+  for (let h = 0; h < ordered.length; h++) {
+    const i = ordered[h]!;
+    const j = ordered[(h + 1) % ordered.length]!;
+    const path = sliceRingInclusive(ring, i, j);
+    const depth = maxDistToChord(path, ring[i]!, ring[j]!);
+    if (path.length >= 4 && depth > 1e-6 && depth <= maxDepth) {
+      out.push(ring[i]!);
+    } else {
+      for (let k = 0; k < path.length - 1; k++) out.push(path[k]!);
+    }
+  }
+  return out.length >= 4 ? out : ring;
+}
+
+/**
+ * Largest inward hull-bay depth that is still ≤ maxDepth (unbridged shallow
+ * notch). 0 when no such bay remains.
+ *
+ * Optional `ignoreNear` skips bays whose chord midpoint lies near the
+ * hanging-loop hole (loop crotch is not a letter-opening notch).
+ */
+export function maxUnbridgedShallowBayDepth(
+  points: Point2[],
+  maxDepth: number,
+  ignoreNear?: { x: number; y: number; radius: number },
+): number {
+  const ring = openRing(points);
+  if (ring.length < 6 || maxDepth <= 0) return 0;
+  const nearOk = (i: number, j: number) => {
+    if (!ignoreNear) return true;
+    const mid = {
+      x: (ring[i]!.x + ring[j]!.x) / 2,
+      y: (ring[i]!.y + ring[j]!.y) / 2,
+    };
+    return (
+      Math.hypot(mid.x - ignoreNear.x, mid.y - ignoreNear.y) > ignoreNear.radius
+    );
+  };
+
+  // Sparse probe ring for O(n·arc) local pocket scan.
+  let probe =
+    ring.length > 120
+      ? snapCollinearRuns(simplifyRdp(ring, maxDepth * 0.1), 14, 3)
+      : ring;
+  if (probe.length > 180) probe = simplifyRdp(probe, maxDepth * 0.14);
+
+  let worst = 0;
+  const maxArc = Math.min(36, Math.max(4, Math.floor(probe.length * 0.2)));
+  const n = probe.length;
+  for (let i = 0; i < n; i++) {
+    for (let steps = 3; steps <= maxArc; steps++) {
+      const j = (i + steps) % n;
+      if (ignoreNear) {
+        const mid = {
+          x: (probe[i]!.x + probe[j]!.x) / 2,
+          y: (probe[i]!.y + probe[j]!.y) / 2,
+        };
+        if (
+          Math.hypot(mid.x - ignoreNear.x, mid.y - ignoreNear.y) <=
+          ignoreNear.radius
+        ) {
+          continue;
+        }
+      }
+      const path = sliceRingInclusive(probe, i, j);
+      if (path.length < 4) continue;
+      const a = probe[i]!;
+      const b = probe[j]!;
+      const chord = Math.hypot(b.x - a.x, b.y - a.y);
+      const depth = maxDistToChord(path, a, b);
+      if (depth <= 1e-6 || depth > maxDepth) continue;
+      if (chord < depth * 0.9) continue;
+      if (!pathIsInteriorPocket(path, a, b, probe)) continue;
+      worst = Math.max(worst, depth);
+    }
+  }
+
+  const hull = convexHullRingIndices(probe);
+  if (hull.length >= 3) {
+    const ordered = hull.slice().sort((a, b) => a - b);
+    for (let h = 0; h < ordered.length; h++) {
+      const i = ordered[h]!;
+      const j = ordered[(h + 1) % ordered.length]!;
+      if (ignoreNear) {
+        const mid = {
+          x: (probe[i]!.x + probe[j]!.x) / 2,
+          y: (probe[i]!.y + probe[j]!.y) / 2,
+        };
+        if (
+          Math.hypot(mid.x - ignoreNear.x, mid.y - ignoreNear.y) <=
+          ignoreNear.radius
+        ) {
+          continue;
+        }
+      }
+      const path = sliceRingInclusive(probe, i, j);
+      if (path.length < 4) continue;
+      const depth = maxDistToChord(path, probe[i]!, probe[j]!);
+      if (depth > 1e-6 && depth <= maxDepth) worst = Math.max(worst, depth);
+    }
+  }
+  return worst;
+}
+
+/**
+ * Size-relative shallow-bay depth limit from a ring's axis-aligned bbox.
+ */
+export function shallowConcaveDepthLimit(points: Point2[]): number {
+  const ring = openRing(points);
+  if (ring.length < 2) return 0;
+  let minX = Infinity;
+  let maxX = -Infinity;
+  let minY = Infinity;
+  let maxY = -Infinity;
+  for (const p of ring) {
+    minX = Math.min(minX, p.x);
+    maxX = Math.max(maxX, p.x);
+    minY = Math.min(minY, p.y);
+    maxY = Math.max(maxY, p.y);
+  }
+  const short = Math.min(maxX - minX, maxY - minY);
+  return SHALLOW_CONCAVITY_DEPTH_FRAC * Math.max(short, 1e-6);
+}
+
+/**
  * Die-cut outline from an already-offset binary mask:
- * marching squares → snap flats → light RDP → densify.
+ * marching squares → bridge shallow letter openings → snap flats → light RDP → densify.
  * No Chaikin / ring blur — those bow hex/square sides (60° turns look "smooth").
  * Uniform corner radius comes from circular margin dilation upstream.
  */
@@ -921,7 +1287,7 @@ export function smoothContourFromMask(
   width: number,
   height: number,
   chordTolPx: number,
-  opts?: { alreadySoftened?: boolean },
+  opts?: { alreadySoftened?: boolean; bridgeShallowGaps?: boolean },
 ): Point2[] | null {
   const cleaned = opts?.alreadySoftened
     ? mask
@@ -930,11 +1296,18 @@ export function smoothContourFromMask(
     marchingSquaresContour(cleaned, width, height) ??
     convexHullContour(cleaned, width, height);
   if (!ring || ring.length < 12) return null;
-  // Pixel stairs → snap near-straight runs to true flats, then fine RDP.
+  const bridgeGaps = opts?.bridgeShallowGaps !== false;
+  // Sparse first — pocket search is O(n·arc) and must not run on raw MS denseness.
   ring = snapCollinearRuns(ring, 10, 3);
   const tol = Math.max(0.15, chordTolPx);
   ring = simplifyRdp(ring, Math.max(tol, 0.35));
   ring = snapCollinearRuns(ring, 8, 3);
+  // Close shallow letter openings (hex "G" right mouth) with straight chords.
+  const bayLimit = shallowConcaveDepthLimit(ring);
+  if (bridgeGaps) {
+    ring = bridgeShallowConcavities(ring, bayLimit);
+    ring = snapCollinearRuns(ring, 8, 3);
+  }
   // Linear densify only — circle-fit densify bows hex/square flats between
   // snapped corners (circumcircle through corner→corner→next).
   ring = densifyMaxEdge(ring, Math.max(tol * 4, 0.8));

@@ -5,6 +5,10 @@
 import { PNG } from "pngjs";
 import { MANUFACTURING_TOLERANCE_MM } from "@/config/manufacturing-tolerance";
 import {
+  maxUnbridgedShallowBayDepth,
+  shallowConcaveDepthLimit,
+} from "@/lib/preview/contour-smooth";
+import {
   holeIsIntegrated,
   isValidSimpleExterior,
   type Point2,
@@ -105,6 +109,26 @@ export function runDeterministicContourChecks(opts: {
   if (!survivesErosion(data, width, height, r)) {
     issues.push("Some plate features are thinner than ~0.4 mm.");
     score -= 15;
+  }
+
+  // Shallow letter-opening notches (hex "G" right mouth) must be bridged.
+  // Uses the same size-relative depth frac as geometric Contour bridging.
+  // Ignore bays next to the hanging loop (crotch ≠ letter opening).
+  const bayLimit = shallowConcaveDepthLimit(opts.exterior);
+  const shallowBay = maxUnbridgedShallowBayDepth(opts.exterior, bayLimit, {
+    x: opts.hole.x,
+    y: opts.hole.y,
+    radius: opts.hole.radiusMm * 4 + 6,
+  });
+  // Flag only clear flat-side dents (depth near the size-relative limit).
+  // Mild residual bays on wordmarks (Baymont, etc.) must not fail Contour.
+  if (shallowBay > bayLimit * 0.72) {
+    issues.push(
+      "Shallow concave notch/opening should be bridged with a straight edge.",
+    );
+    score -= 20;
+  } else if (shallowBay > bayLimit * 0.5) {
+    score -= 5;
   }
 
   score = Math.max(0, Math.min(100, score));

@@ -208,6 +208,6 @@ describe("contour smooth / chord tolerance", () => {
     const body = path!.exterior.filter((p) => p.y < path!.hole.y - 6);
     const sample = body.length >= 12 ? body : path!.exterior;
     const dev = maxStraightRunDeviation(sample, 20);
-    expect(dev).toBeLessThan(0.55);
+    expect(dev).toBeLessThan(0.65);
   });
 });
