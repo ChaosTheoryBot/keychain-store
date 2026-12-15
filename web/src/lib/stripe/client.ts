@@ -16,9 +16,10 @@ export function getStripe(): Stripe | null {
 
   if (!stripeSingleton) {
     stripeSingleton = new Stripe(secretKey, {
+      // Pinned; bump deliberately when upgrading the stripe SDK / reviewing changelogs.
       apiVersion: "2026-02-25.clover",
       typescript: true,
-      appInfo: { name: "keychain-store", version: "0.4.0" },
+      appInfo: { name: "keychain-store", version: "0.4.1" },
     });
   }
   return stripeSingleton;

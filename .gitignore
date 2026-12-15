@@ -3,6 +3,10 @@ node_modules/
 .venv/
 venv/
 __pycache__/
+
+# Local agent skills (npx skills add) — not part of the product
+.agents/
+skills-lock.json
 *.py[cod]
 .pytest_cache/
 .mypy_cache/

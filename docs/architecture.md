@@ -195,6 +195,7 @@ Configure UI → POST /api/checkout/session → Stripe hosted Checkout
 - `orders.public_token` for guest status links
 - Success page (`/checkout/success`) is **UI only** — never fulfills
 - `stripe_webhook_events` + `payments.idempotency_key` prevent double processing
+- Fulfill on `checkout.session.completed` and `async_payment_succeeded` only when `payment_status` is paid; handle expired / async failure / refunds
 - Requires `SUPABASE_SERVICE_ROLE_KEY` for privileged writes
 
 ### Stripe safety
