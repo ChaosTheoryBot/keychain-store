@@ -12,7 +12,7 @@ describe("brand config", () => {
     expect(brand.accent).toBe("#38BDF8");
     expect(brand.accentHover).toBe("#0EA5E9");
     expect(brand.accentForeground).toBe("#0B1220");
-    expect(brand.logo.header).toBe("/brand/custom-keyworks-logo-header.png");
+    expect(brand.logo.header).toBe("/brand/custom-keyworks-logo-header-v2.png");
     expect(brand.logo.full).toBe("/brand/custom-keyworks-logo.png");
     expect(brand.logo.headerOnDark).toBe(brand.logo.header);
     expect(brand.logo.fullOnDark).toBe(brand.logo.full);

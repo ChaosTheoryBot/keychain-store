@@ -9,10 +9,10 @@ type Props = {
 
 export function SiteHeader({ user }: Props) {
   return (
-    <header className="sticky top-0 z-40 border-b border-border/70 bg-background/90 backdrop-blur-md">
-      <div className="mx-auto flex h-[5rem] max-w-6xl items-center gap-2 px-3 sm:h-[5.5rem] sm:gap-3 sm:px-6">
+    <header className="sticky top-0 z-40 overflow-visible border-b border-border/70 bg-background/90 backdrop-blur-md">
+      <div className="mx-auto flex min-h-[4.75rem] max-w-6xl items-center gap-2 overflow-visible px-3 py-2.5 sm:min-h-[5.5rem] sm:gap-3 sm:px-6 sm:py-3">
         <BrandLogo variant="header" priority />
-        <nav className="ml-auto flex min-w-0 flex-1 items-center justify-end gap-0.5 text-sm sm:gap-1">
+        <nav className="ml-auto flex min-w-0 flex-1 items-center justify-end gap-0.5 overflow-visible text-sm sm:gap-1">
           <Link
             href="/studio"
             className="hidden rounded-md px-2.5 py-2 text-muted transition hover:text-charcoal min-[400px]:inline"
