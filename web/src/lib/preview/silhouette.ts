@@ -12,6 +12,7 @@ import {
   DEFAULT_CHORD_TOLERANCE_MM,
   densifyChordTolerance,
   densifyMaxEdge,
+  prepareMaskSupersampled,
   smoothContourFromMask,
   type Point2 as ContourPoint,
 } from "@/lib/preview/contour-smooth";
@@ -334,7 +335,8 @@ function fillInteriorHoles(
 /**
  * Unite every significant subject component into one printable die-cut mask:
  * drop crumbs → morphological close → margin dilate → stadium MST bridges →
- * fill counters. Result is a single solid component (no holes).
+ * fill counters → exterior round (fill letter notches / round corners).
+ * Result is a single solid component (no holes).
  */
 export function unifySubjectMaskForContour(
   mask: Uint8Array,
@@ -345,16 +347,21 @@ export function unifySubjectMaskForContour(
 ): Uint8Array {
   const minPixels = Math.max(8, Math.floor((width * height) * 0.00015));
   let unified = dropTinyComponents(mask, width, height, minPixels);
-  const closeR = Math.max(1, Math.round(Math.max(marginPx * 0.5, bridgePx * 0.35)));
-  // Morphological close bridges letter gaps / tight islands.
+  // Cap morph radii so thin/wide rasters are not erased at the image border
+  // (erode treats OOB as empty). Keep enough room for ≥0.4 mm features.
+  const short = Math.max(8, Math.min(width, height));
+  const maxMorph = Math.max(2, Math.floor(short / 4));
+  const clampR = (r: number) => Math.max(1, Math.min(maxMorph, Math.round(r)));
+  // Prefer ~2–2.5 mm close (via margin/bridge px) to fill letter gaps.
+  const closeR = clampR(Math.max(marginPx * 0.75, bridgePx * 0.5));
   unified = dilateMask(unified, width, height, closeR);
   unified = erodeMask(unified, width, height, closeR);
   // Grow by the printable border so the traced contour already carries margin.
-  const marginR = Math.max(1, Math.round(marginPx));
+  const marginR = clampR(marginPx);
   unified = dilateMask(unified, width, height, marginR);
 
   let comps = listComponents(unified, width, height);
-  const stadiumR = Math.max(marginR, Math.round(bridgePx * 0.5));
+  const stadiumR = clampR(Math.max(marginR, bridgePx * 0.5));
   // Kruskal-style MST bridges until one component remains.
   while (comps.length > 1) {
     let bestI = 0;
@@ -394,6 +401,24 @@ export function unifySubjectMaskForContour(
     unified = dilateMask(unified, width, height, stadiumR);
     unified = fillInteriorHoles(unified, width, height);
   }
+
+  // Exterior round (Shapely buffer(+r).buffer(-r)): fills concave notches
+  // between letters and rounds convex/concave corners (~1.2–1.8 mm).
+  const roundR = clampR(Math.max(marginPx * 0.55, closeR * 0.65));
+  unified = dilateMask(unified, width, height, roundR);
+  unified = erodeMask(unified, width, height, roundR);
+  // Second lighter round softens residual cusps without eating the margin.
+  const roundR2 = clampR(roundR * 0.55);
+  if (roundR2 >= 1 && roundR2 < roundR) {
+    unified = dilateMask(unified, width, height, roundR2);
+    unified = erodeMask(unified, width, height, roundR2);
+  }
+  // Light open removes thin spikes while keeping ≥0.4 mm features (margin-driven).
+  const openR = clampR(marginPx * 0.1);
+  if (openR < roundR2) {
+    unified = erodeMask(unified, width, height, openR);
+    unified = dilateMask(unified, width, height, openR);
+  }
   return unified;
 }
 
@@ -413,8 +438,10 @@ function clearMaskBorder(mask: Uint8Array, width: number, height: number): Uint8
 }
 
 /**
- * High-res smooth exterior contour (marching squares + Chaikin + fine chords).
+ * High-res smooth exterior contour:
+ * supersample + blur/threshold → marching squares + Chaikin + fine chords.
  * Interior text/artwork stay as color layers — body is a filled silhouette.
+ * Returned points are in the *original* (pre-supersample) pixel space.
  */
 function traceLargestContour(
   mask: Uint8Array,
@@ -422,12 +449,25 @@ function traceLargestContour(
   height: number,
   targetWidthMm: number,
 ): { exterior: Point2[]; holes: Point2[][] } | null {
+  const prepared = prepareMaskSupersampled(mask, width, height);
   const chordTolPx = Math.max(
-    0.2,
-    (DEFAULT_CHORD_TOLERANCE_MM * width) / Math.max(targetWidthMm, 1),
+    0.15,
+    (DEFAULT_CHORD_TOLERANCE_MM * prepared.width) /
+      Math.max(targetWidthMm, 1),
   );
-  const exterior = smoothContourFromMask(mask, width, height, chordTolPx);
-  if (!exterior || exterior.length < 12) return null;
+  const exteriorHi = smoothContourFromMask(
+    prepared.mask,
+    prepared.width,
+    prepared.height,
+    chordTolPx,
+    { alreadySoftened: true },
+  );
+  if (!exteriorHi || exteriorHi.length < 12) return null;
+  const scale = prepared.scale || 1;
+  const exterior =
+    scale === 1
+      ? exteriorHi
+      : exteriorHi.map((p) => ({ x: p.x / scale, y: p.y / scale }));
   const first = exterior[0]!;
   const closed = exterior.concat([{ x: first.x, y: first.y }]);
   return { exterior: closed, holes: [] };
@@ -569,8 +609,8 @@ export async function extractSilhouetteFromImageUrl(
   ringWallMm = 3,
 ): Promise<SilhouettePath | null> {
   const img = await loadImage(url);
-  // Higher raster for smooth curves (was 256 → visible polygon flats on badges).
-  const maxDim = 512;
+  // Higher raster for smooth curves (512 still showed letter-notch jaggies).
+  const maxDim = 1024;
   const scale = Math.min(1, maxDim / Math.max(img.width, img.height));
   const w = Math.max(8, Math.round(img.width * scale));
   const h = Math.max(8, Math.round(img.height * scale));

@@ -69,26 +69,30 @@ describe("loop on every design mode", () => {
     return { rgba, width: w, height: h };
   }
 
-  it("Shape and Contour bakes keep an integrated loop for every side", () => {
-    const logo = solidLogo();
-    for (const shape of ["contour", "shape"] as const) {
-      for (const side of ["top", "left", "right", "bottom"] as const) {
-        const baked = bakeKeychainPlatePng({
-          ...logo,
-          shape,
-          holePlacement: side,
-          cornerRoundness: 0.4,
-          outSizePx: 256,
-        });
-        expect(baked.holePlacement).toBe(side);
-        // Opaque body must exist (loop tab included in silhouette)
-        const decoded = PNG.sync.read(baked.png);
-        let opaque = 0;
-        for (let i = 0; i < decoded.width * decoded.height; i++) {
-          if ((decoded.data[i * 4 + 3] ?? 0) > 200) opaque++;
+  it(
+    "Shape and Contour bakes keep an integrated loop for every side",
+    () => {
+      const logo = solidLogo();
+      for (const shape of ["contour", "shape"] as const) {
+        for (const side of ["top", "left", "right", "bottom"] as const) {
+          const baked = bakeKeychainPlatePng({
+            ...logo,
+            shape,
+            holePlacement: side,
+            cornerRoundness: 0.4,
+            outSizePx: 256,
+          });
+          expect(baked.holePlacement).toBe(side);
+          // Opaque body must exist (loop tab included in silhouette)
+          const decoded = PNG.sync.read(baked.png);
+          let opaque = 0;
+          for (let i = 0; i < decoded.width * decoded.height; i++) {
+            if ((decoded.data[i * 4 + 3] ?? 0) > 200) opaque++;
+          }
+          expect(opaque, `${shape}/${side}`).toBeGreaterThan(200);
         }
-        expect(opaque, `${shape}/${side}`).toBeGreaterThan(200);
       }
-    }
-  });
+    },
+    20_000,
+  );
 });

@@ -412,8 +412,9 @@ export function gaussianRingSmooth(
 
 /**
  * Densify a closed ring so consecutive chords stay within ``tol`` (same units).
- * For curved regions, subdivides along a circular arc about the ring centroid
- * so midpoints land on the curve, not the flat.
+ *
+ * Uses local 3-point circular arcs (not the global centroid). Centroid-arc
+ * densify warped concave / multipart die-cuts into a radial wobble.
  */
 export function densifyChordTolerance(points: Point2[], tol: number): Point2[] {
   if (points.length < 3 || tol <= 0) return points;
@@ -427,46 +428,57 @@ export function densifyChordTolerance(points: Point2[], tol: number): Point2[] {
   ) {
     ring = ring.slice(0, -1);
   }
-  let cx = 0;
-  let cy = 0;
-  for (const p of ring) {
-    cx += p.x;
-    cy += p.y;
-  }
-  cx /= ring.length;
-  cy /= ring.length;
 
   const out: Point2[] = [];
   const n = ring.length;
   for (let i = 0; i < n; i++) {
     const a = ring[i]!;
     const b = ring[(i + 1) % n]!;
+    const c = ring[(i + 2) % n]!;
     out.push(a);
-    const rA = Math.hypot(a.x - cx, a.y - cy);
-    const rB = Math.hypot(b.x - cx, b.y - cy);
-    const r = (rA + rB) / 2;
-    const angA = Math.atan2(a.y - cy, a.x - cx);
-    let dAng = Math.atan2(b.y - cy, b.x - cx) - angA;
-    while (dAng > Math.PI) dAng -= Math.PI * 2;
-    while (dAng < -Math.PI) dAng += Math.PI * 2;
-    const half = Math.abs(dAng) / 2;
-    const sag = r > 1e-6 ? r * (1 - Math.cos(half)) : Math.hypot(b.x - a.x, b.y - a.y) / 2;
-    // Only subdivide when the chord actually violates tolerance (no over-densify).
-    if (sag <= tol) continue;
-    const maxHalf = Math.acos(Math.max(-1, Math.min(1, 1 - tol / Math.max(r, tol))));
-    const steps = Math.max(2, Math.ceil(Math.abs(dAng) / (2 * Math.max(maxHalf, 1e-6))));
-    if (r > 1e-3 && Math.abs(dAng) > 1e-6) {
-      for (let s = 1; s < steps; s++) {
-        const t = s / steps;
-        const ang = angA + dAng * t;
-        const rr = rA + (rB - rA) * t;
-        out.push({ x: cx + Math.cos(ang) * rr, y: cy + Math.sin(ang) * rr });
+    const chord = Math.hypot(b.x - a.x, b.y - a.y);
+    if (chord <= tol * 2) continue;
+
+    // Fit local circle through a,b,c for curved subdivision; else linear.
+    const d = 2 * (a.x * (b.y - c.y) + b.x * (c.y - a.y) + c.x * (a.y - b.y));
+    let steps = Math.max(2, Math.ceil(chord / Math.max(tol * 2, 1e-6)));
+    if (Math.abs(d) > 1e-6) {
+      const ux =
+        ((a.x * a.x + a.y * a.y) * (b.y - c.y) +
+          (b.x * b.x + b.y * b.y) * (c.y - a.y) +
+          (c.x * c.x + c.y * c.y) * (a.y - b.y)) /
+        d;
+      const uy =
+        ((a.x * a.x + a.y * a.y) * (c.x - b.x) +
+          (b.x * b.x + b.y * b.y) * (a.x - c.x) +
+          (c.x * c.x + c.y * c.y) * (b.x - a.x)) /
+        d;
+      const r = Math.hypot(a.x - ux, a.y - uy);
+      const angA = Math.atan2(a.y - uy, a.x - ux);
+      let dAng = Math.atan2(b.y - uy, b.x - ux) - angA;
+      while (dAng > Math.PI) dAng -= Math.PI * 2;
+      while (dAng < -Math.PI) dAng += Math.PI * 2;
+      const half = Math.abs(dAng) / 2;
+      const sag = r * (1 - Math.cos(half));
+      if (sag > tol && r > 1e-3) {
+        const maxHalf = Math.acos(
+          Math.max(-1, Math.min(1, 1 - tol / Math.max(r, tol))),
+        );
+        steps = Math.max(
+          2,
+          Math.ceil(Math.abs(dAng) / (2 * Math.max(maxHalf, 1e-6))),
+        );
+        for (let s = 1; s < steps; s++) {
+          const t = s / steps;
+          const ang = angA + dAng * t;
+          out.push({ x: ux + Math.cos(ang) * r, y: uy + Math.sin(ang) * r });
+        }
+        continue;
       }
-    } else {
-      for (let s = 1; s < steps; s++) {
-        const t = s / steps;
-        out.push({ x: a.x + (b.x - a.x) * t, y: a.y + (b.y - a.y) * t });
-      }
+    }
+    for (let s = 1; s < steps; s++) {
+      const t = s / steps;
+      out.push({ x: a.x + (b.x - a.x) * t, y: a.y + (b.y - a.y) * t });
     }
   }
   return out;
@@ -634,28 +646,159 @@ export function majorityFilterMask(
   return out;
 }
 
+/**
+ * Integer supersample so the short side reaches ~targetMinPx (cap maxUp).
+ * Always at least 2× when the source is already large — softens pixel stairs.
+ * Caps by pixel budget so very wide/tall rasters stay interactive.
+ */
+export function upsampleFactor(
+  height: number,
+  width: number,
+  targetMinPx = 720,
+  maxUp = 3,
+): number {
+  const short = Math.max(1, Math.min(height, width));
+  let up =
+    short >= targetMinPx
+      ? 2
+      : Math.max(2, Math.min(maxUp, Math.ceil(targetMinPx / short)));
+  // Keep supersampled area under ~1.6M px for marching-squares latency.
+  const maxArea = 1_600_000;
+  while (up > 1 && width * height * up * up > maxArea) up -= 1;
+  return Math.max(1, up);
+}
+
+/** Nearest-neighbor upsample of a binary mask. */
+export function upsampleMask(
+  mask: Uint8Array,
+  width: number,
+  height: number,
+  up: number,
+): { mask: Uint8Array; width: number; height: number } {
+  const factor = Math.max(1, Math.round(up));
+  if (factor <= 1) {
+    return { mask: mask.slice(), width, height };
+  }
+  const w2 = width * factor;
+  const h2 = height * factor;
+  const out = new Uint8Array(w2 * h2);
+  for (let y = 0; y < h2; y++) {
+    const sy = Math.min(height - 1, (y / factor) | 0);
+    for (let x = 0; x < w2; x++) {
+      const sx = Math.min(width - 1, (x / factor) | 0);
+      out[y * w2 + x] = mask[sy * width + sx] ? 1 : 0;
+    }
+  }
+  return { mask: out, width: w2, height: h2 };
+}
+
+/** Separable Gaussian blur on a 0/1 mask → float field, then rethreshold. */
+export function gaussianBlurThresholdMask(
+  mask: Uint8Array,
+  width: number,
+  height: number,
+  sigma: number,
+  threshold = 0.5,
+): Uint8Array {
+  const s = Math.max(0.35, sigma);
+  const radius = Math.max(1, Math.ceil(s * 3));
+  const kernel = new Float64Array(radius * 2 + 1);
+  let ksum = 0;
+  for (let i = -radius; i <= radius; i++) {
+    const v = Math.exp(-(i * i) / (2 * s * s));
+    kernel[i + radius] = v;
+    ksum += v;
+  }
+  for (let i = 0; i < kernel.length; i++) kernel[i]! /= ksum;
+
+  const tmp = new Float64Array(width * height);
+  const blur = new Float64Array(width * height);
+  // Horizontal
+  for (let y = 0; y < height; y++) {
+    for (let x = 0; x < width; x++) {
+      let acc = 0;
+      for (let k = -radius; k <= radius; k++) {
+        const xx = Math.min(width - 1, Math.max(0, x + k));
+        acc += (mask[y * width + xx] ? 1 : 0) * kernel[k + radius]!;
+      }
+      tmp[y * width + x] = acc;
+    }
+  }
+  // Vertical
+  for (let y = 0; y < height; y++) {
+    for (let x = 0; x < width; x++) {
+      let acc = 0;
+      for (let k = -radius; k <= radius; k++) {
+        const yy = Math.min(height - 1, Math.max(0, y + k));
+        acc += tmp[yy * width + x]! * kernel[k + radius]!;
+      }
+      blur[y * width + x] = acc;
+    }
+  }
+  const out = new Uint8Array(width * height);
+  for (let i = 0; i < out.length; i++) {
+    out[i] = blur[i]! >= threshold ? 1 : 0;
+  }
+  return out;
+}
+
+/**
+ * Upsample → light Gaussian blur → rethreshold to break pixel stair-steps
+ * before marching-squares (mirrors manufacturing vectorize path).
+ */
+export function prepareMaskSupersampled(
+  mask: Uint8Array,
+  width: number,
+  height: number,
+  opts?: { targetMinPx?: number; maxUp?: number },
+): { mask: Uint8Array; width: number; height: number; scale: number } {
+  const up = upsampleFactor(
+    height,
+    width,
+    opts?.targetMinPx ?? 720,
+    opts?.maxUp ?? 3,
+  );
+  const hi = upsampleMask(mask, width, height, up);
+  // Stronger blur on the supersampled grid rounds stair-steps; threshold
+  // rebuilds a solid mask. Sigma grows with upsample but stays mild enough
+  // that ≥0.4 mm features (several px after up) survive.
+  const sigma = 1.1 + 0.35 * Math.max(0, up - 1);
+  const soft = gaussianBlurThresholdMask(hi.mask, hi.width, hi.height, sigma, 0.45);
+  return { mask: soft, width: hi.width, height: hi.height, scale: up };
+}
+
 /** Full pipeline: mask → smooth fine polyline in pixel space. */
 export function smoothContourFromMask(
   mask: Uint8Array,
   width: number,
   height: number,
   chordTolPx: number,
+  opts?: { alreadySoftened?: boolean },
 ): Point2[] | null {
-  const cleaned = majorityFilterMask(mask, width, height);
+  // Majority filter re-introduces stair-steps on masks that were already
+  // supersampled + Gaussian-blurred. Only use it on raw binary masks.
+  const cleaned = opts?.alreadySoftened
+    ? mask
+    : majorityFilterMask(mask, width, height);
   // Marching squares first — handles ring tabs / non-star-convex badges.
-  // Radial is a fallback for thin masks where MS fails.
+  // Convex hull is the fan-free fallback (never radial atan2 sort).
   let ring =
     marchingSquaresContour(cleaned, width, height) ??
     convexHullContour(cleaned, width, height);
   if (!ring || ring.length < 12) return null;
-  ring = chaikinSmooth(ring, 3, 0.2);
-  ring = gaussianRingSmooth(ring, 2, 0.2);
-  const tol = Math.max(0.15, chordTolPx);
+  // Die-cut plates should be smooth everywhere: pixel stairs are ~90° turns
+  // (cos≈0). Prior cornerCos≈0.15 preserved those as "sharp" and left the
+  // outline jagged. cornerCos = -1 disables corner pinning entirely so
+  // Chaikin + ring blur can fully round residual jaggies.
+  // Keep Chaikin iterations modest (×2 verts each) then RDP hard — otherwise
+  // point-in-poly bake latency explodes on supersampled masks.
+  ring = chaikinSmooth(ring, 3, -1);
+  ring = gaussianRingSmooth(ring, 5, -1);
+  const tol = Math.max(0.12, chordTolPx);
   // Thin Chaikin surplus with fine RDP (chord budget), then densify any gaps.
-  ring = simplifyRdp(ring, tol);
+  ring = simplifyRdp(ring, Math.max(tol * 1.5, 0.25));
   ring = densifyChordTolerance(ring, tol);
   // Hard cap edge length so ExtrudeGeometry walls never show coarse flats.
-  // ~0.8 px (or ~0.8 mm after scale) keeps sagitta ≪ 0.05 mm without 4k verts.
-  ring = densifyMaxEdge(ring, Math.max(tol * 4, 0.8));
+  ring = densifyMaxEdge(ring, Math.max(tol * 3, 0.55));
   return ring;
 }

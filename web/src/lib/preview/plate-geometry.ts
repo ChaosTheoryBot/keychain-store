@@ -518,7 +518,7 @@ export function attachIntegratedRing(
   loopSide: LoopSide,
   holeDiameterMm: number,
   wallMm: number,
-  bossSegments = 48,
+  bossSegments = 72,
 ): {
   exterior: Point2[];
   hole: { x: number; y: number; radiusMm: number };
