@@ -21,6 +21,14 @@ export const brand = {
     headerOnDark: "/brand/custom-keyworks-logo-header-v2.png",
     alt: "Custom Keyworks — Designed by you. Made by us.",
   },
+  /** Homepage hero banner (owner-supplied, 2026-12-14). */
+  heroBanner: {
+    src: "/brand/homepage-hero-banner.png",
+    width: 1774,
+    height: 887,
+    headline: "Your Ideas. Made Real.",
+    alt: "Custom Keyworks hero banner with a 3D-printed keychain mock-up, tagline Your Ideas. Made Real., and steps: Upload Your Design, Customize & Preview, 3D Printed & Shipped.",
+  },
   /**
    * Official palette (dark theme + sky accent).
    * CSS variables in globals.css mirror these values.
