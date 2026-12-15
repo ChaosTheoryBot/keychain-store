@@ -92,6 +92,12 @@ export function StudioClient({ signedIn, userEmail }: Props) {
   const [shape, setShape] = useState<ShapeMode>("contour");
   const [cornerRoundness, setCornerRoundness] = useState(DEFAULT_CORNER_ROUNDNESS);
   const [holePlacement, setHolePlacement] = useState<LoopSide>("top");
+  const [bakedPlateUrl, setBakedPlateUrl] = useState<string | null>(null);
+  const [contourStatus, setContourStatus] = useState<
+    "idle" | "generating" | "ready" | "fallback" | null
+  >(null);
+  const [contourNote, setContourNote] = useState<string | null>(null);
+  const contourReqRef = useRef(0);
 
   async function assessFile(next: File | null) {
     setUploadQuality(null);
@@ -231,10 +237,90 @@ export function StudioClient({ signedIn, userEmail }: Props) {
     return next;
   }
 
+  const requestContour = useCallback(
+    async (designId: string, assetId: string | null | undefined, loop: LoopSide) => {
+      const reqId = ++contourReqRef.current;
+      setContourStatus("generating");
+      setContourNote(null);
+      try {
+        const res = await fetch("/api/studio/contour", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({
+            designId,
+            assetId: assetId || undefined,
+            holePlacement: loop,
+          }),
+        });
+        const data = await res.json();
+        if (reqId !== contourReqRef.current) return;
+        if (!res.ok) {
+          setContourStatus("fallback");
+          setContourNote(
+            data.error
+              ? `Standard outline used — ${String(data.error)}`
+              : "Standard outline used — AI Contour unavailable.",
+          );
+          setBakedPlateUrl(null);
+          return;
+        }
+        const url =
+          (typeof data.previewUrl === "string" && data.previewUrl) ||
+          (typeof data.previewDataUrl === "string" && data.previewDataUrl) ||
+          null;
+        setBakedPlateUrl(url);
+        if (data.usedFallback || data.source === "geometric") {
+          setContourStatus("fallback");
+          setContourNote(
+            typeof data.userNote === "string"
+              ? data.userNote
+              : "Standard outline used — AI Contour unavailable or not approved.",
+          );
+        } else {
+          setContourStatus("ready");
+          setContourNote(null);
+        }
+      } catch {
+        if (reqId !== contourReqRef.current) return;
+        setContourStatus("fallback");
+        setContourNote(
+          "Standard outline used — AI Contour unavailable or not approved.",
+        );
+        setBakedPlateUrl(null);
+      }
+    },
+    [],
+  );
+
+  useEffect(() => {
+    if (!result?.designId || shape !== "contour" || !signedIn) {
+      if (shape === "shape") {
+        setBakedPlateUrl(null);
+        setContourStatus(null);
+        setContourNote(null);
+      }
+      return;
+    }
+    const handle = window.setTimeout(() => {
+      void requestContour(result.designId, result.assetId, holePlacement);
+    }, 280);
+    return () => window.clearTimeout(handle);
+  }, [
+    result?.designId,
+    result?.assetId,
+    shape,
+    holePlacement,
+    signedIn,
+    requestContour,
+  ]);
+
   async function onGenerate(regenerate = false) {
     setError(null);
     setConfirmed(false);
     setBusy(true);
+    setBakedPlateUrl(null);
+    setContourStatus(null);
+    setContourNote(null);
     const ticker = createStageTicker(setProgress);
     try {
       await createDesign(regenerate);
@@ -299,6 +385,11 @@ export function StudioClient({ signedIn, userEmail }: Props) {
         setResult((prev) =>
           prev ? { ...prev, previewUrl: data.previewUrl as string } : prev,
         );
+        setBakedPlateUrl(data.previewUrl as string);
+      }
+      if (typeof data.userNote === "string" && data.userNote) {
+        setContourNote(data.userNote);
+        setContourStatus("fallback");
       }
       setConfirmed(true);
       await loadHistory();
@@ -674,14 +765,17 @@ export function StudioClient({ signedIn, userEmail }: Props) {
       <section className="lg:sticky lg:top-24 lg:self-start">
         <DesignPreview2d
           imageUrl={previewUrl}
+          bakedPlateUrl={shape === "contour" ? bakedPlateUrl : null}
           shape={shape}
           cornerRoundness={cornerRoundness}
           holePlacement={holePlacement}
+          contourStatus={shape === "contour" ? contourStatus : null}
+          contourNote={shape === "contour" ? contourNote : null}
         />
         <p className="mt-2 text-xs text-muted">
-          Preview always includes the hanging loop (Contour or Shape). Confirm
-          bakes this silhouette for MakerWorld; details under 0.4 mm are
-          thickened or warned.
+          Contour uses AI to build a tight die-cut plate (logo pixels stay
+          original) with a hanging loop; Shape uses a rounded plate. Confirm
+          stores the approved silhouette for MakerWorld.
         </p>
       </section>
     </div>

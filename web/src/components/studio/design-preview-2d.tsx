@@ -20,11 +20,19 @@ import {
 
 type Props = {
   imageUrl?: string | null;
+  /**
+   * When set (AI Contour / approved plate), draw this baked PNG directly —
+   * do not re-extract a geometric silhouette.
+   */
+  bakedPlateUrl?: string | null;
   title?: string;
   className?: string;
   shape?: ShapeMode | string;
   cornerRoundness?: number;
   holePlacement?: LoopSide | string;
+  /** Subtle status while Contour AI runs. */
+  contourStatus?: "idle" | "generating" | "ready" | "fallback" | null;
+  contourNote?: string | null;
 };
 
 function drawPath(
@@ -52,11 +60,14 @@ function drawPath(
  */
 export function DesignPreview2d({
   imageUrl,
+  bakedPlateUrl,
   title = "Design preview",
   className,
   shape: shapeProp = "contour",
   cornerRoundness = 0.35,
   holePlacement = "top",
+  contourStatus = null,
+  contourNote = null,
 }: Props) {
   const canvasRef = useRef<HTMLCanvasElement>(null);
   const [status, setStatus] = useState<"idle" | "drawing" | "ready" | "error">(
@@ -65,7 +76,9 @@ export function DesignPreview2d({
 
   useEffect(() => {
     const canvas = canvasRef.current;
-    if (!canvas || !imageUrl) {
+    const plateUrl = bakedPlateUrl || null;
+    const artUrl = imageUrl || null;
+    if (!canvas || (!plateUrl && !artUrl)) {
       setStatus("idle");
       return;
     }
@@ -75,9 +88,27 @@ export function DesignPreview2d({
 
     void (async () => {
       try {
+        // Pre-baked Contour/Shape plate (AI or approve) — show as-is.
+        if (plateUrl) {
+          const img = await loadImage(plateUrl);
+          if (cancelled) return;
+          const css = 360;
+          const scale = css / Math.max(img.naturalWidth, img.naturalHeight, 1);
+          const w = Math.max(64, Math.round(img.naturalWidth * scale));
+          const h = Math.max(64, Math.round(img.naturalHeight * scale));
+          canvas.width = w;
+          canvas.height = h;
+          const ctx = canvas.getContext("2d");
+          if (!ctx) return;
+          ctx.clearRect(0, 0, w, h);
+          ctx.drawImage(img, 0, 0, w, h);
+          setStatus("ready");
+          return;
+        }
+
         const shape = normalizeShapeMode(shapeProp);
         const loop = normalizeLoopSide(holePlacement);
-        const img = await loadImage(imageUrl);
+        const img = await loadImage(artUrl!);
         if (cancelled) return;
 
         const artW = img.naturalWidth || img.width;
@@ -116,7 +147,7 @@ export function DesignPreview2d({
           plate = built;
         } else {
           const sil: SilhouettePath | null = await extractSilhouetteFromImageUrl(
-            imageUrl,
+            artUrl!,
             artSized.artWidthMm,
             artSized.artHeightMm,
             PRINT_DEFAULTS.holeDiameterMm,
@@ -235,14 +266,24 @@ export function DesignPreview2d({
     return () => {
       cancelled = true;
     };
-  }, [imageUrl, shapeProp, cornerRoundness, holePlacement]);
+  }, [imageUrl, bakedPlateUrl, shapeProp, cornerRoundness, holePlacement]);
+
+  const showCanvas = Boolean(bakedPlateUrl || imageUrl);
+  const footer =
+    contourStatus === "generating"
+      ? "Building Contour with AI… (a few seconds)"
+      : status === "drawing"
+        ? "Drawing plate + loop…"
+        : contourStatus === "fallback" && contourNote
+          ? contourNote
+          : "Transparent PNG · hole cutout · MakerWorld-ready";
 
   return (
     <div
       className={`overflow-hidden rounded-2xl border border-border ${className ?? ""}`}
     >
       <div
-        className="flex aspect-square items-center justify-center p-4 sm:p-6"
+        className="relative flex aspect-square items-center justify-center p-4 sm:p-6"
         style={{
           // High-contrast checkerboard so PNG transparency stays obvious on dark UI.
           backgroundColor: "#c8c5be",
@@ -252,7 +293,7 @@ export function DesignPreview2d({
           backgroundPosition: "0 0, 0 8px, 8px -8px, -8px 0",
         }}
       >
-        {imageUrl ? (
+        {showCanvas ? (
           <canvas
             ref={canvasRef}
             className="max-h-full max-w-full object-contain drop-shadow-sm"
@@ -269,11 +310,20 @@ export function DesignPreview2d({
             </p>
           </div>
         )}
+        {contourStatus === "generating" ? (
+          <div
+            className="absolute inset-0 flex items-center justify-center bg-background/55 backdrop-blur-[2px]"
+            role="status"
+            aria-live="polite"
+          >
+            <p className="mx-4 max-w-[14rem] rounded-xl bg-background-elevated/95 px-3 py-2 text-center text-sm font-medium text-charcoal shadow-sm">
+              Generating Contour…
+            </p>
+          </div>
+        ) : null}
       </div>
-      <p className="border-t border-border bg-background-elevated px-3 py-2 text-center text-[11px] font-semibold uppercase tracking-wider text-soft-gray">
-        {status === "drawing"
-          ? "Drawing plate + loop…"
-          : "Transparent PNG · hole cutout · MakerWorld-ready"}
+      <p className="border-t border-border bg-background-elevated px-3 py-2 text-center text-[11px] font-medium tracking-wide text-soft-gray normal-case">
+        {footer}
       </p>
     </div>
   );
