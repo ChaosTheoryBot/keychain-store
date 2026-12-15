@@ -209,8 +209,8 @@ export function OrdersAdminClient({ orders }: { orders: AdminOrderRow[] }) {
                 onClick={() => setFilter(value)}
                 className={`rounded-full px-3 py-1.5 text-xs font-semibold ${
                   filter === value
-                    ? "bg-charcoal text-white"
-                    : "border border-border bg-background text-charcoal"
+                    ? "bg-foreground text-background"
+                    : "border border-border bg-background text-foreground"
                 }`}
               >
                 {label}
@@ -287,7 +287,7 @@ export function OrdersAdminClient({ orders }: { orders: AdminOrderRow[] }) {
               type="button"
               disabled={pending}
               onClick={createTestOrder}
-              className="w-full rounded-full bg-charcoal px-4 py-2.5 text-sm font-semibold text-white sm:w-auto"
+              className="w-full rounded-full bg-accent px-4 py-2.5 text-sm font-semibold text-accent-foreground sm:w-auto"
             >
               {pending ? "Working…" : "Create test order"}
             </button>
