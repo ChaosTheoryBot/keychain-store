@@ -9,9 +9,14 @@ import {
 } from "@/lib/admin/test-orders";
 import { getPublicSupabaseEnv } from "@/lib/env";
 import { createServiceRoleClient } from "@/lib/supabase/admin";
-import { getSessionUser } from "@/lib/supabase/server";
+import { createClient, getSessionUser } from "@/lib/supabase/server";
 
 export const dynamic = "force-dynamic";
+
+/** Prefer service role; fall back to the owner session (RLS allows owner insert + TEST delete). */
+async function writerClient() {
+  return createServiceRoleClient() ?? (await createClient());
+}
 
 const shippingSchema = z.object({
   name: z.string().min(1).max(120),
@@ -66,14 +71,10 @@ export async function POST(request: Request) {
     );
   }
 
-  const service = createServiceRoleClient();
-  if (!service) {
+  const writer = await writerClient();
+  if (!writer) {
     return NextResponse.json(
-      {
-        error:
-          "Server is missing SUPABASE_SERVICE_ROLE_KEY required for test orders.",
-        code: "service_role_missing",
-      },
+      { error: "Database client unavailable.", code: "db_unavailable" },
       { status: 503 },
     );
   }
@@ -84,7 +85,7 @@ export async function POST(request: Request) {
       ? FAKE_SHIPPING_ADDRESSES[parsed.addressIndex]
       : undefined);
 
-  const result = await createTestOrder(service, {
+  const result = await createTestOrder(writer, {
     preset: parsed.preset,
     actorId: authz.user.id,
     shippingAddress: shipping,
@@ -141,14 +142,10 @@ export async function DELETE(request: Request) {
     );
   }
 
-  const service = createServiceRoleClient();
-  if (!service) {
+  const writer = await writerClient();
+  if (!writer) {
     return NextResponse.json(
-      {
-        error:
-          "Server is missing SUPABASE_SERVICE_ROLE_KEY required for test orders.",
-        code: "service_role_missing",
-      },
+      { error: "Database client unavailable.", code: "db_unavailable" },
       { status: 503 },
     );
   }
@@ -163,7 +160,7 @@ export async function DELETE(request: Request) {
     );
   }
 
-  const result = await deleteTestOrders(service, {
+  const result = await deleteTestOrders(writer, {
     actorId: authz.user.id,
     orderId: parsed.deleteAll ? null : parsed.orderId,
   });
