@@ -110,7 +110,7 @@ export async function loadAdminOrderDetail(
   const { data: order, error } = await supabase
     .from("orders")
     .select(
-      "id, email, status, currency, subtotal_cents, shipping_cents, tax_cents, total_cents, shipping_address, notes, created_at, updated_at, user_id, public_token, stripe_checkout_session_id, stripe_payment_intent_id",
+      "id, email, status, currency, subtotal_cents, shipping_cents, tax_cents, total_cents, shipping_address, notes, created_at, updated_at, user_id, public_token, stripe_checkout_session_id, stripe_payment_intent_id, is_test",
     )
     .eq("id", orderId)
     .maybeSingle();

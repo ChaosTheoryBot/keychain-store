@@ -22,13 +22,17 @@ export default async function ShippingLabelsPage() {
     .order("created_at", { ascending: false })
     .limit(50);
 
-  const labels = (orders ?? []).map((o) => ({
-    orderId: o.id as string,
-    email: o.email as string,
-    to: (o.shipping_address ?? {}) as Record<string, string>,
-    from: FROM_ADDRESS,
-    status: o.status as string,
-  }));
+  const labels = (orders ?? []).map((o) => {
+    const notes = String(o.notes ?? "");
+    const isTest = notes.includes("[TEST ORDER]");
+    return {
+      orderId: o.id as string,
+      email: isTest ? `TEST · ${o.email}` : (o.email as string),
+      to: (o.shipping_address ?? {}) as Record<string, string>,
+      from: FROM_ADDRESS,
+      status: o.status as string,
+    };
+  });
 
   return <ShippingLabelsPrint labels={labels} />;
 }

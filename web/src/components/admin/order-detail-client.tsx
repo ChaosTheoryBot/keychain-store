@@ -6,6 +6,7 @@ import {
   classifyProductionFile,
   type DownloadKind,
 } from "@/lib/admin/downloads";
+import { isTestOrderRow } from "@/lib/admin/test-orders";
 import {
   jobStatusLabel,
   type ManufacturingJobStatus,
@@ -50,6 +51,31 @@ export function OrderDetailClient({ detail }: Props) {
   const [carrier, setCarrier] = useState("");
   const order = detail.order;
   const orderId = String(order.id);
+  const isTest = isTestOrderRow({
+    is_test: order.is_test as boolean | null | undefined,
+    notes: (order.notes as string | null | undefined) ?? null,
+  });
+
+  function deleteTestOrder() {
+    if (!window.confirm("Delete this TEST order? This cannot be undone.")) {
+      return;
+    }
+    setError(null);
+    startTransition(async () => {
+      const res = await fetch("/api/admin/orders/test", {
+        method: "DELETE",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ orderId }),
+      });
+      const body = await res.json().catch(() => ({}));
+      if (!res.ok) {
+        setError(body.error ?? `Delete failed (${res.status})`);
+        return;
+      }
+      router.push("/admin/orders");
+      router.refresh();
+    });
+  }
 
   function runOrderAction(action: string) {
     setError(null);
@@ -141,6 +167,11 @@ export function OrderDetailClient({ detail }: Props) {
           <h2 className="font-display text-2xl font-semibold text-charcoal">
             {orderId.slice(0, 8)}… ·{" "}
             {orderStatusLabel(order.status as OrderStatus)}
+            {isTest ? (
+              <span className="ml-2 align-middle rounded-full bg-violet-100 px-2 py-0.5 text-xs font-semibold text-violet-900">
+                TEST
+              </span>
+            ) : null}
           </h2>
           <p className="mt-2 text-sm text-muted">
             {String(order.email)} ·{" "}
@@ -148,6 +179,11 @@ export function OrderDetailClient({ detail }: Props) {
           </p>
         </div>
         <div className="flex flex-wrap gap-2">
+          {isTest ? (
+            <ActionButton disabled={pending} onClick={deleteTestOrder}>
+              Delete TEST order
+            </ActionButton>
+          ) : null}
           <ActionButton
             disabled={pending}
             onClick={() => runOrderAction("approve_for_printing")}
