@@ -100,11 +100,75 @@ body {
 }
 
 .hero-wash {
+  /*
+   * Deep mid wash (~banner blacks) so edge dissolves don't reveal a lighter
+   * slate rectangle. Soft sky blooms continue the banner's corner lights onto
+   * the page so the glow doesn't hard-cut at the asset edge.
+   */
   background:
-    radial-gradient(ellipse 80% 55% at 50% -10%, rgba(56, 189, 248, 0.16), transparent 55%),
-    linear-gradient(165deg, #0c1017 0%, #121826 45%, #0f1a24 100%);
-  background-size: 100% 100%, 200% 200%;
-  animation: wash-shift 18s ease-in-out infinite alternate;
+    radial-gradient(ellipse 42% 38% at 82% 20%, rgba(56, 189, 248, 0.2), transparent 72%),
+    radial-gradient(ellipse 38% 34% at 18% 16%, rgba(56, 189, 248, 0.14), transparent 70%),
+    radial-gradient(ellipse 85% 70% at 50% 30%, #07090d 0%, #07090d 30%, transparent 68%),
+    linear-gradient(180deg, #0c1017 0%, #0a0d12 38%, #0c1017 100%);
+  background-size: 100% 100%, 100% 100%, 100% 100%, 100% 100%;
+}
+
+/**
+ * Soft-edge hero banner: no card border/shadow.
+ * Dual-axis + corner-friendly mask fades image pixels into the deep wash.
+ * Image content itself is not altered.
+ */
+.hero-banner-blend {
+  position: relative;
+  /* No border / shadow / hard clip — soft mask only */
+}
+
+.hero-banner-image {
+  display: block;
+  width: 100%;
+  height: auto;
+  /* Long feather so corners dissolve (intersect of H+V masks) */
+  -webkit-mask-image:
+    linear-gradient(
+      to right,
+      transparent 0%,
+      rgba(0, 0, 0, 0.35) 6%,
+      #000 16%,
+      #000 84%,
+      rgba(0, 0, 0, 0.35) 94%,
+      transparent 100%
+    ),
+    linear-gradient(
+      to bottom,
+      transparent 0%,
+      rgba(0, 0, 0, 0.4) 6%,
+      #000 14%,
+      #000 80%,
+      rgba(0, 0, 0, 0.4) 91%,
+      transparent 100%
+    );
+  -webkit-mask-composite: source-in;
+  mask-image:
+    linear-gradient(
+      to right,
+      transparent 0%,
+      rgba(0, 0, 0, 0.35) 6%,
+      #000 16%,
+      #000 84%,
+      rgba(0, 0, 0, 0.35) 94%,
+      transparent 100%
+    ),
+    linear-gradient(
+      to bottom,
+      transparent 0%,
+      rgba(0, 0, 0, 0.4) 6%,
+      #000 14%,
+      #000 80%,
+      rgba(0, 0, 0, 0.4) 91%,
+      transparent 100%
+    );
+  mask-composite: intersect;
+  mask-mode: alpha;
 }
 
 /* Forms stay readable on dark */
