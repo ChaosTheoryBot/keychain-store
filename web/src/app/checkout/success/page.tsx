@@ -1,4 +1,5 @@
 import Link from "next/link";
+import { ClearCartOnMount } from "@/components/cart/clear-cart-on-mount";
 import { brand } from "@/config/brand";
 
 export const dynamic = "force-dynamic";
@@ -10,9 +11,8 @@ type SearchParams = Promise<{
 }>;
 
 /**
- * Client success page — confirmation UI only.
- * Does NOT mark orders paid or queue manufacturing. That happens via
- * signed Stripe webhooks on the server.
+ * Confirmation UI only.
+ * Does NOT mark orders paid. That happens via signed Stripe webhooks.
  */
 export default async function CheckoutSuccessPage({
   searchParams,
@@ -31,6 +31,7 @@ export default async function CheckoutSuccessPage({
 
   return (
     <div className="mx-auto max-w-xl px-4 py-20 text-center sm:px-6">
+      <ClearCartOnMount />
       <p className="font-display text-sm font-semibold uppercase tracking-[0.16em] text-accent">
         {brand.name}
       </p>
@@ -38,8 +39,9 @@ export default async function CheckoutSuccessPage({
         Thanks — payment submitted
       </h1>
       <p className="mt-4 text-muted">
-        Stripe is confirming your payment on our servers. Production starts only
-        after that webhook succeeds — this page never fulfills an order by itself.
+        We are confirming your payment on our servers. Production starts only
+        after that confirmation succeeds — this page never marks an order paid
+        by itself.
       </p>
       {orderId ? (
         <p className="mt-4 font-mono text-xs text-soft-gray">Order {orderId}</p>

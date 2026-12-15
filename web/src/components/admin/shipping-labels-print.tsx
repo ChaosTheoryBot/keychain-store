@@ -9,11 +9,12 @@ type Label = {
 };
 
 function block(a: Record<string, string>) {
+  const postal = a.postal || a.postal_code || "";
   return [
     a.name,
-    a.line1,
-    a.line2,
-    [a.city, a.state, a.postal].filter(Boolean).join(", "),
+    a.line1 || a.address1 || "",
+    a.line2 || a.address2 || "",
+    [a.city, a.state, postal].filter(Boolean).join(", "),
     a.country,
   ]
     .filter(Boolean)

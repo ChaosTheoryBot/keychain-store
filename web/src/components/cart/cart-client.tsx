@@ -28,7 +28,7 @@ export function CartClient({
   stripeConfigured,
   canceled,
 }: Props) {
-  const { lines, updateLine, removeLine, clearCart, ready } = useCart();
+  const { lines, updateLine, removeLine, ready } = useCart();
   const [step, setStep] = useState<"cart" | "ship" | "pay">("cart");
   const [email, setEmail] = useState(userEmail ?? "");
   const [shipName, setShipName] = useState("");
@@ -221,7 +221,7 @@ export function CartClient({
             if (data.issues) setIssues(data.issues as Issue[]);
             return;
           }
-          clearCart();
+          // Keep cart until success page so cancel restores the same lines.
           window.location.href = data.checkoutUrl as string;
         } catch {
           setError("Network error starting checkout.");

@@ -8,6 +8,7 @@ import {
 const KEYS = [
   "STRIPE_SECRET_KEY",
   "STRIPE_WEBHOOK_SECRET",
+  "STRIPE_PUBLISHABLE_KEY",
   "NEXT_PUBLIC_STRIPE_PUBLISHABLE_KEY",
 ] as const;
 
@@ -34,6 +35,7 @@ describe("Stripe env / test-mode guards", () => {
   it("reports unset when keys missing (never invents credentials)", () => {
     setEnv({
       STRIPE_SECRET_KEY: "",
+      STRIPE_PUBLISHABLE_KEY: "",
       NEXT_PUBLIC_STRIPE_PUBLISHABLE_KEY: "",
     });
     const env = getStripeEnv();
@@ -42,13 +44,24 @@ describe("Stripe env / test-mode guards", () => {
     expect(assertStripeSafeForEnvironment().ok).toBe(false);
   });
 
-  it("detects test mode keys", () => {
+  it("detects test mode keys with secret alone (hosted Checkout)", () => {
     setEnv({
       STRIPE_SECRET_KEY: "sk_test_placeholder_not_real",
-      NEXT_PUBLIC_STRIPE_PUBLISHABLE_KEY: "pk_test_placeholder_not_real",
+      STRIPE_PUBLISHABLE_KEY: "",
+      NEXT_PUBLIC_STRIPE_PUBLISHABLE_KEY: "",
     });
+    expect(getStripeEnv().configured).toBe(true);
     expect(getStripeEnv().mode).toBe("test");
     expect(isStripeTestMode()).toBe(true);
     expect(assertStripeSafeForEnvironment().ok).toBe(true);
+  });
+
+  it("reads STRIPE_PUBLISHABLE_KEY App Secret alias", () => {
+    setEnv({
+      STRIPE_SECRET_KEY: "sk_test_placeholder_not_real",
+      STRIPE_PUBLISHABLE_KEY: "pk_test_alias_not_real",
+      NEXT_PUBLIC_STRIPE_PUBLISHABLE_KEY: "",
+    });
+    expect(getStripeEnv().publishableKey).toBe("pk_test_alias_not_real");
   });
 });

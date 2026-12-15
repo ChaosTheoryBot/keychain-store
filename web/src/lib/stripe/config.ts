@@ -1,5 +1,9 @@
 /**
  * Stripe env helpers. Never invent keys. Test-mode only until owner supplies live keys.
+ *
+ * Hosted Checkout Sessions only need STRIPE_SECRET_KEY server-side.
+ * Publishable key is optional (Elements / future client SDK). Cursor Apps
+ * cannot bind NEXT_PUBLIC_* — use STRIPE_PUBLISHABLE_KEY there.
  */
 
 export type StripeEnv = {
@@ -10,11 +14,19 @@ export type StripeEnv = {
   mode: "test" | "live" | "unset";
 };
 
+function clean(raw: string | undefined): string | null {
+  if (!raw) return null;
+  const value = raw.trim().replace(/^['"]|['"]$/g, "").trim();
+  return value || null;
+}
+
 export function getStripeEnv(): StripeEnv {
-  const secretKey = process.env.STRIPE_SECRET_KEY?.trim() || null;
-  const webhookSecret = process.env.STRIPE_WEBHOOK_SECRET?.trim() || null;
+  const secretKey = clean(process.env.STRIPE_SECRET_KEY);
+  const webhookSecret = clean(process.env.STRIPE_WEBHOOK_SECRET);
+  // Prefer bindable App Secret alias, then local NEXT_PUBLIC_ for Next.js.
   const publishableKey =
-    process.env.NEXT_PUBLIC_STRIPE_PUBLISHABLE_KEY?.trim() || null;
+    clean(process.env.STRIPE_PUBLISHABLE_KEY) ||
+    clean(process.env.NEXT_PUBLIC_STRIPE_PUBLISHABLE_KEY);
 
   let mode: StripeEnv["mode"] = "unset";
   if (secretKey?.startsWith("sk_live_")) mode = "live";
@@ -25,7 +37,8 @@ export function getStripeEnv(): StripeEnv {
     secretKey,
     webhookSecret,
     publishableKey,
-    configured: Boolean(secretKey && publishableKey),
+    // Hosted Checkout needs the secret key only.
+    configured: Boolean(secretKey),
     mode: secretKey ? mode : "unset",
   };
 }
@@ -45,7 +58,7 @@ export function assertStripeSafeForEnvironment(): {
     return {
       ok: false,
       error:
-        "Stripe is not configured. Set STRIPE_SECRET_KEY and NEXT_PUBLIC_STRIPE_PUBLISHABLE_KEY (test mode).",
+        "Stripe is not configured. Set STRIPE_SECRET_KEY (test mode: sk_test_…). Optional: STRIPE_PUBLISHABLE_KEY / NEXT_PUBLIC_STRIPE_PUBLISHABLE_KEY.",
     };
   }
   if (env.mode === "unset") {

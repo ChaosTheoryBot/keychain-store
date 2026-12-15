@@ -23,10 +23,13 @@ export function Extras() {
             Bulk ordering
           </h2>
           <p className="mt-3 text-muted">
-            Quantity pricing starts from ${brand.pricing.startingFromUsd} for a
-            single keychain, with tiers for packs and bulk (2–4, 5–9, 10–24,
-            25+). Exact unit prices live in the database pricing table — not
-            hardcoded in the UI.
+            Quantity pricing starts from ${brand.pricing.startingFromUsd} per
+            keychain (1–4), then steps down through 5–9, 10–24, 25–49, and
+            50–99. Orders of 100+ on a line need a custom quote. See our{" "}
+            <a href="/pricing" className="text-accent underline-offset-2 hover:underline">
+              Pricing
+            </a>{" "}
+            page for the full table.
           </p>
         </div>
       </div>

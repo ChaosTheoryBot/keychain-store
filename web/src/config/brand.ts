@@ -47,6 +47,19 @@ export const brand = {
   accentForeground: "#0B1220",
   accentMuted: "#0C4A6E",
   supportEmail: "hello@customkeyworks.com",
+  /**
+   * Public business contact for Stripe / storefront review.
+   * Replace PLACEHOLDER lines with real facts before treating the site as
+   * legally complete — never invent a street address.
+   */
+  business: {
+    legalName: "Custom Keyworks",
+    /** PLACEHOLDER — owner must supply a real mailing / business address. */
+    addressLine1: "[PLACEHOLDER: business street address]",
+    addressLine2: "",
+    cityStatePostal: "[PLACEHOLDER: city, state, ZIP]",
+    country: "United States",
+  },
   /** Public product claims — advertise only options we actually support. */
   supported: {
     maxFilamentColors: 4,

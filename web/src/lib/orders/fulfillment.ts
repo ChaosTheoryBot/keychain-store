@@ -73,6 +73,30 @@ export async function fulfillPaidCheckout(
     };
   }
 
+  // Never trust a paid amount that does not match the server-quoted order total.
+  if (
+    typeof order.total_cents === "number" &&
+    opts.amountTotalCents !== order.total_cents
+  ) {
+    await supabase.from("audit_logs").insert({
+      actor_id: null,
+      action: "order.payment_amount_mismatch",
+      entity_type: "order",
+      entity_id: order.id,
+      metadata: {
+        expectedCents: order.total_cents,
+        stripeCents: opts.amountTotalCents,
+        checkoutSessionId: opts.checkoutSessionId,
+        stripeEventId: opts.stripeEventId,
+      },
+    });
+    return {
+      ok: false,
+      error: "Paid amount does not match order total",
+      code: "amount_mismatch",
+    };
+  }
+
   const currentStatus = order.status as OrderStatus;
 
   // Already paid / further along — record event and skip re-queue.
