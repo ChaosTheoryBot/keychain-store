@@ -533,6 +533,14 @@ export async function createCheckoutSession(
         phone_number_collection: { enabled: true },
         // Collects tax only in jurisdictions with an active Stripe Tax registration.
         automatic_tax: { enabled: true },
+        // Informational only — do not set consent_collection.terms_of_service
+        // (that path needs a Dashboard Terms URL). custom_text.submit is enough.
+        custom_text: {
+          submit: {
+            message:
+              "Custom made, all sales final. Items are made to order and non-returnable. Review your design preview and NFC URL before paying.",
+          },
+        },
         line_items: stripeLineItems,
         metadata: {
           order_id: order.id,

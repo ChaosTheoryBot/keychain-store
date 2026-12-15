@@ -73,9 +73,11 @@ export default function ShippingPage() {
         </p>
       </section>
       <section>
-        <h2>Ship-from / return address</h2>
+        <h2>Ship-from / mailing address</h2>
         <p>
-          Packages ship from our production location. Public mailing details:
+          Packages ship from our production location. Public mailing details
+          (for correspondence and carrier labels — not a product-return
+          program):
         </p>
         <p className="rounded-xl border border-border bg-warm-wash px-4 py-3 text-sm text-charcoal">
           {brand.business.legalName}

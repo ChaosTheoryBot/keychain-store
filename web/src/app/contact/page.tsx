@@ -17,7 +17,12 @@ export default function ContactPage() {
       </h1>
       <p className="mt-4 text-muted">
         We make custom keychains from designs you create or upload. Reach us for
-        order help, bulk quotes (100+), or general questions.
+        order help, bulk quotes (100+), or general questions. Products are made
+        to order — all sales are final (see{" "}
+        <Link href="/refunds" className="text-accent underline-offset-2 hover:underline">
+          Returns &amp; Refunds
+        </Link>
+        ).
       </p>
 
       <div className="mt-10 space-y-8">
@@ -81,7 +86,7 @@ export default function ContactPage() {
             </li>
             <li>
               <Link href="/refunds" className="hover:text-charcoal">
-                Refunds &amp; returns
+                Returns &amp; Refunds
               </Link>
             </li>
             <li>

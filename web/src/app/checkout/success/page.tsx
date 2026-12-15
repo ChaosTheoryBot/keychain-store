@@ -1,5 +1,6 @@
 import Link from "next/link";
 import { ClearCartOnMount } from "@/components/cart/clear-cart-on-mount";
+import { AllSalesFinalNotice } from "@/components/legal/all-sales-final-notice";
 import { brand } from "@/config/brand";
 
 export const dynamic = "force-dynamic";
@@ -49,6 +50,7 @@ export default async function CheckoutSuccessPage({
       <p className="mt-2 text-sm text-muted">
         Your receipt will come from Stripe when payment succeeds.
       </p>
+      <AllSalesFinalNotice compact className="mx-auto mt-6 max-w-md text-left" />
       <div className="mt-10 flex flex-wrap items-center justify-center gap-3">
         <Link
           href={statusHref}

@@ -7,42 +7,70 @@ import {
 import { brand } from "@/config/brand";
 
 export const metadata: Metadata = {
-  title: "Refund & Returns Policy",
+  title: "Returns & Refunds — All Sales Final",
+  description:
+    "Custom Keyworks products are made to order. All sales are final; items are non-returnable.",
 };
 
 export default function RefundsPage() {
   return (
     <LegalDoc
-      title="Refund & Returns Policy"
+      title="Returns & Refunds"
       updated="December 14, 2026"
       banner={
         <LegalDraftBanner>
-          <strong>Draft — needs legal review.</strong> Made-to-order products
-          have limited return options. Confirm these rules with counsel before
-          launch.
+          <strong>Draft — needs legal review.</strong> This policy reflects our
+          made-to-order, all-sales-final practice. Have counsel review before
+          treating it as final for launch.
         </LegalDraftBanner>
       }
     >
       <section>
-        <h2>Made-to-order products</h2>
+        <h2>All sales are final</h2>
         <p>
-          Every {brand.name} keychain is custom-made from artwork you approve.
-          Because items are produced for a specific order, we generally do not
-          accept returns for change-of-mind, wrong size preference after
-          approval, or designs you later decide you dislike.
+          Every {brand.name} keychain is a custom product, made to order from
+          artwork and options you approve. Because each item is produced for a
+          specific order,{" "}
+          <strong className="text-charcoal">
+            there are no returns or refunds, and all sales are final
+          </strong>
+          . We do not accept returns, exchanges, or refunds for change of mind,
+          preference after approval, or designs you later decide you dislike.
         </p>
       </section>
       <section>
-        <h2>When we will make it right</h2>
-        <p>Contact us if:</p>
+        <h2>Made to order and non-returnable</h2>
+        <p>
+          Items are manufactured after payment is confirmed. Custom-made goods
+          are non-returnable. Please review your design preview, quantity,
+          shipping address, and any NFC destination URL carefully before you pay.
+        </p>
+      </section>
+      <section>
+        <h2>Order accuracy is your responsibility</h2>
+        <p>
+          You are responsible for confirming that your order is correct before
+          checkout, including:
+        </p>
         <ul>
-          <li>Your order arrives damaged in transit</li>
-          <li>You receive the wrong item relative to your paid order</li>
-          <li>
-            There is a clear manufacturing defect (for example, broken parts out
-            of the package, severe print failure)
-          </li>
+          <li>Design artwork and preview</li>
+          <li>Quantity and product options</li>
+          <li>NFC URL (when enabled) — must be the https:// link you intend</li>
+          <li>Shipping name and address</li>
         </ul>
+        <p>
+          We produce what you approved and paid for. We are not responsible for
+          mistakes in customer-supplied design choices, NFC links, or addresses.
+        </p>
+      </section>
+      <section>
+        <h2>Contact us about order issues</h2>
+        <p>
+          If something goes wrong on our side — for example, an item arrives
+          damaged in transit, or the shipment does not match the order you paid
+          for — email us. Contacting us does not create a right to a refund,
+          remake, or exchange; we will review the facts and respond.
+        </p>
         <p>
           Email{" "}
           <a
@@ -51,35 +79,32 @@ export default function RefundsPage() {
           >
             {brand.supportEmail}
           </a>{" "}
-          within 14 days of delivery with your order ID, photos of the issue,
-          and a short description. We may offer a remake, partial refund, or
-          full refund at our discretion based on the facts.
-        </p>
-      </section>
-      <section>
-        <h2>Cancellations</h2>
-        <p>
-          If you cancel before we start production, we will refund the paid
-          amount (minus any non-recoverable processor fees when applicable).
-          Once production has started, cancellations may not be available.
-        </p>
-      </section>
-      <section>
-        <h2>How refunds are issued</h2>
-        <p>
-          Approved refunds are returned to the original payment method through
-          Stripe. Timing depends on your bank or card issuer.
+          with your order ID, a short description, and photos when relevant.
+          See also our{" "}
+          <Link
+            href="/contact"
+            className="text-accent underline-offset-2 hover:underline"
+          >
+            Contact
+          </Link>{" "}
+          page.
         </p>
       </section>
       <section>
         <h2>Related policies</h2>
         <p>
           See also our{" "}
-          <Link href="/shipping" className="text-accent underline-offset-2 hover:underline">
+          <Link
+            href="/shipping"
+            className="text-accent underline-offset-2 hover:underline"
+          >
             Shipping Policy
           </Link>{" "}
           and{" "}
-          <Link href="/terms" className="text-accent underline-offset-2 hover:underline">
+          <Link
+            href="/terms"
+            className="text-accent underline-offset-2 hover:underline"
+          >
             Terms of Service
           </Link>
           .

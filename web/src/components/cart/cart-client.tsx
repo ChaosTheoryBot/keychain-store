@@ -9,6 +9,7 @@ import {
 } from "@/config/pricing-2d";
 import { DesignPreview2d } from "@/components/studio/design-preview-2d";
 import { useCart } from "@/components/cart/cart-provider";
+import { AllSalesFinalNotice } from "@/components/legal/all-sales-final-notice";
 import { quoteCart } from "@/lib/cart/quote-lines";
 import { QuantityChooser } from "@/components/ui/quantity-chooser";
 import { PricingSummary } from "@/components/ui/pricing-summary";
@@ -543,6 +544,8 @@ export function CartClient({
               them — 100+ quote requests still work.
             </p>
           ) : null}
+
+          <AllSalesFinalNotice />
 
           <div className="flex flex-wrap gap-3">
             <button

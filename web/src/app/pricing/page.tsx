@@ -94,6 +94,24 @@ export default function PricingPage() {
         </p>
       </section>
 
+      <section className="mt-10">
+        <h2 className="font-display text-xl font-semibold text-charcoal">
+          Custom made, all sales final
+        </h2>
+        <p className="mt-2 text-muted">
+          Every keychain is made to order and non-returnable. There are no
+          returns or refunds; all sales are final. Review your design preview
+          and NFC URL before paying. Full policy:{" "}
+          <Link
+            href="/refunds"
+            className="text-accent underline-offset-2 hover:underline"
+          >
+            Returns &amp; Refunds
+          </Link>
+          .
+        </p>
+      </section>
+
       <div className="mt-12 flex flex-wrap gap-3">
         <Link
           href="/studio"
