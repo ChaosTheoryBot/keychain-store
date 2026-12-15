@@ -21,17 +21,22 @@ export function BrandLogo({
 }: Props) {
   void _onDark;
   const src = variant === "full" ? brand.logo.full : brand.logo.header;
+  // Match public/brand asset aspect so Next/Image does not crop.
+  const size =
+    variant === "full"
+      ? { width: 1600, height: 552 }
+      : { width: 900, height: 331 };
 
   const image = (
     <Image
       src={src}
       alt={brand.logo.alt}
-      width={variant === "full" ? 640 : 480}
-      height={variant === "full" ? 300 : 150}
-      className={`w-auto ${
+      width={size.width}
+      height={size.height}
+      className={`w-auto max-w-none shrink-0 overflow-visible object-contain object-left ${
         variant === "header"
-          ? // Keep wordmark readable at 375px without overlapping nav.
-            "h-12 max-h-12 max-w-[9.5rem] object-contain object-left sm:h-[3.75rem] sm:max-h-[3.75rem] sm:max-w-none"
+          ? // Height-driven; leave width free so hex + wordmark stay unclipped.
+            "h-12 sm:h-14 md:h-16"
           : "h-16 sm:h-20"
       } ${className}`}
       priority={priority}
@@ -43,7 +48,7 @@ export function BrandLogo({
   return (
     <Link
       href="/"
-      className="inline-flex shrink-0 items-center focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent"
+      className="inline-flex shrink-0 items-center overflow-visible focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent"
       aria-label={brand.name}
     >
       {image}

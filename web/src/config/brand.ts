@@ -15,10 +15,10 @@ export const brand = {
      * used site-wide (header compact omits tiny tagline).
      */
     full: "/brand/custom-keyworks-logo.png",
-    header: "/brand/custom-keyworks-logo-header.png",
+    header: "/brand/custom-keyworks-logo-header-v2.png",
     /** Aliases — same sky lockup (dark-theme primary). */
     fullOnDark: "/brand/custom-keyworks-logo.png",
-    headerOnDark: "/brand/custom-keyworks-logo-header.png",
+    headerOnDark: "/brand/custom-keyworks-logo-header-v2.png",
     alt: "Custom Keyworks — Designed by you. Made by us.",
   },
   /**
