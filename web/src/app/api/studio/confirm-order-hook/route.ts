@@ -16,7 +16,7 @@ const bodySchema = z.object({
  * Creates/updates an open message so the Orders/Messages views show activity.
  */
 export async function POST(request: Request) {
-  const { user: session } = await resolveStudioSession();
+  const { user: session, mode } = await resolveStudioSession();
   const authz = requireStudioUser(session);
   if (!authz.ok) {
     return NextResponse.json(
@@ -26,19 +26,29 @@ export async function POST(request: Request) {
   }
 
   const raw = await request.json().catch(() => null);
-  let parsed: z.infer<typeof bodySchema>;
+  let parsed: z.infer<typeof bodySchema> | null = null;
   try {
     parsed = bodySchema.parse(raw);
   } catch {
+    // DEV_ONLY local design ids are not UUIDs.
+    if (mode !== "dev_only_local" || !raw || typeof raw !== "object") {
+      return NextResponse.json(
+        { error: "Invalid body", code: "invalid_body" },
+        { status: 400 },
+      );
+    }
+  }
+
+  const { configured } = getPublicSupabaseEnv();
+  if (!configured || mode === "dev_only_local") {
+    return NextResponse.json({ ok: true, mode: "dev_only_local" });
+  }
+
+  if (!parsed) {
     return NextResponse.json(
       { error: "Invalid body", code: "invalid_body" },
       { status: 400 },
     );
-  }
-
-  const { configured } = getPublicSupabaseEnv();
-  if (!configured) {
-    return NextResponse.json({ ok: true, mode: "dev_only_local" });
   }
 
   const supabase = await createClient();

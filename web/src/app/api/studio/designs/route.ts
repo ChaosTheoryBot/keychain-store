@@ -9,7 +9,7 @@ import { createClient } from "@/lib/supabase/server";
 export const dynamic = "force-dynamic";
 
 export async function GET() {
-  const { user: session } = await resolveStudioSession();
+  const { user: session, mode } = await resolveStudioSession();
   const authz = requireStudioUser(session);
   if (!authz.ok) {
     return NextResponse.json(
@@ -19,7 +19,7 @@ export async function GET() {
   }
 
   const { configured } = getPublicSupabaseEnv();
-  if (!configured) {
+  if (!configured || mode === "dev_only_local") {
     return NextResponse.json({ designs: [], storageConfigured: false });
   }
 
