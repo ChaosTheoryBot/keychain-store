@@ -3,6 +3,7 @@ import type Stripe from "stripe";
 import { PRINT_DEFAULTS } from "@/config/print-defaults";
 import { DEFAULT_PRODUCT_ID } from "@/config/product";
 import { CUSTOM_QUOTE_MIN_QTY } from "@/config/pricing-2d";
+import { getCheckoutShippingOptions } from "@/config/shipping-rates";
 import {
   configurationInputSchema,
   stripPersonalizationFields,
@@ -483,6 +484,8 @@ export async function createCheckoutSession(
         price_data: {
           currency: "usd",
           unit_amount: lineTotal,
+          // Exclusive: Stripe Tax adds tax on top when registrations exist.
+          tax_behavior: "exclusive",
           product_data: {
             name: `${line.productName}${nfcBit}`,
             description: `Qty ${line.config.quantity} · ${line.quote.tierName}`,
@@ -496,30 +499,58 @@ export async function createCheckoutSession(
       };
     });
 
+  const shippingOptions: Stripe.Checkout.SessionCreateParams.ShippingOption[] =
+    getCheckoutShippingOptions().map((opt) => ({
+      shipping_rate_data: {
+        type: "fixed_amount",
+        fixed_amount: {
+          amount: opt.amountCents,
+          currency: "usd",
+        },
+        display_name: opt.displayName,
+        delivery_estimate: {
+          minimum: { unit: "business_day", value: opt.minBusinessDays },
+          maximum: { unit: "business_day", value: opt.maxBusinessDays },
+        },
+        metadata: { shipping_option_id: opt.id },
+      },
+    }));
+
   let session: Stripe.Checkout.Session;
   try {
-    session = await stripe.checkout.sessions.create({
-      mode: "payment",
-      customer_email: email,
-      client_reference_id: order.id,
-      success_url: successUrl,
-      cancel_url: cancelUrl,
-      shipping_address_collection: {
-        allowed_countries: ["US", "CA"],
-      },
-      phone_number_collection: { enabled: true },
-      line_items: stripeLineItems,
-      metadata: {
-        order_id: order.id,
-        public_token: order.public_token,
-        line_count: String(prepared.length),
-      },
-      payment_intent_data: {
+    // Omit payment_method_types so Dashboard dynamic payment methods apply.
+    session = await stripe.checkout.sessions.create(
+      {
+        mode: "payment",
+        customer_email: email,
+        client_reference_id: order.id,
+        success_url: successUrl,
+        cancel_url: cancelUrl,
+        shipping_address_collection: {
+          allowed_countries: ["US", "CA"],
+        },
+        shipping_options: shippingOptions,
+        phone_number_collection: { enabled: true },
+        // Collects tax only in jurisdictions with an active Stripe Tax registration.
+        automatic_tax: { enabled: true },
+        line_items: stripeLineItems,
         metadata: {
           order_id: order.id,
+          public_token: order.public_token,
+          line_count: String(prepared.length),
+        },
+        payment_intent_data: {
+          receipt_email: email,
+          metadata: {
+            order_id: order.id,
+          },
         },
       },
-    });
+      {
+        // Retries / double-clicks must not create duplicate Checkout Sessions.
+        idempotencyKey: `checkout_order_${order.id}`,
+      },
+    );
   } catch (err) {
     await writer.from("orders").delete().eq("id", order.id);
     const message = err instanceof Error ? err.message : "Stripe session failed";

@@ -32,9 +32,13 @@ Domain: **customkeyworks.com** · Support mailbox: **hello@customkeyworks.com**
 - [ ] Set `STRIPE_SECRET_KEY=sk_test_…` (required). Optional publishable: `STRIPE_PUBLISHABLE_KEY` (Cursor Apps) or `NEXT_PUBLIC_STRIPE_PUBLISHABLE_KEY` (local Next)
 - [ ] Webhook endpoint (until custom domain is live) → `https://custom-keyworks.apps.grok.bot/api/webhooks/stripe`  
   After DNS: `https://customkeyworks.com/api/webhooks/stripe`  
-  Event: at least `checkout.session.completed`
+  Events: `checkout.session.completed`, `checkout.session.async_payment_succeeded`,
+  `checkout.session.async_payment_failed`, `checkout.session.expired`, `charge.refunded`
 - [ ] Copy signing secret → `STRIPE_WEBHOOK_SECRET=whsec_…`
 - [ ] Place a real test Checkout order; confirm order → `paid` on Admin → Orders **only** after the webhook (not from `/checkout/success`). 2D pivot does not enqueue manufacturing jobs.
+- [ ] Stripe Tax: set head office in Dashboard → Tax → Settings; add registrations where you collect; code already sends `automatic_tax.enabled` (no tax collected without an active registration)
+- [ ] Confirm shipping amounts (`SHIPPING_US_CENTS` / `SHIPPING_CA_CENTS` or defaults) match real postage
+- [ ] Enable Stripe customer emails / receipts in Dashboard
 - [ ] Site must be **public** (not private Grok Build access) for Stripe business/website review; footer must show Pricing, Shipping, Refunds, Privacy, Terms, Contact
 
 ### Live mode (launch day)
