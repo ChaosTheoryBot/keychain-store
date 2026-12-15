@@ -1,5 +1,6 @@
 import Link from "next/link";
 import { createClient } from "@/lib/supabase/server";
+import { isTestOrderRow } from "@/lib/admin/test-orders";
 import { orderStatusLabel, type OrderStatus } from "@/lib/orders/status";
 import { OrdersAdminClient } from "@/components/admin/orders-admin-client";
 import { createSignedUrl } from "@/lib/storage/signed-url";
@@ -19,7 +20,7 @@ export default async function AdminOrdersPage() {
   const { data: orders } = await supabase
     .from("orders")
     .select(
-      "id, email, status, total_cents, currency, shipping_address, notes, created_at, public_token",
+      "id, email, status, total_cents, currency, shipping_address, notes, created_at, public_token, is_test",
     )
     .order("created_at", { ascending: false })
     .limit(100);
@@ -88,6 +89,10 @@ export default async function AdminOrdersPage() {
     const isQuote =
       String(o.notes ?? "").includes("[QUOTE REQUEST]") ||
       lines.some((l) => l.isQuote);
+    const isTest = isTestOrderRow({
+      is_test: (o as { is_test?: boolean | null }).is_test,
+      notes: (o.notes as string) ?? null,
+    });
     const totalQty = lines.reduce((sum, l) => sum + l.quantity, 0);
 
     enriched.push({
@@ -103,6 +108,7 @@ export default async function AdminOrdersPage() {
       notes: (o.notes as string) ?? null,
       createdAt: o.created_at as string,
       isQuote,
+      isTest,
       isNew: o.status === "paid" || isQuote,
       previewUrl: first?.previewUrl ?? null,
       designId: first?.designId ?? null,

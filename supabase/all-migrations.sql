@@ -1350,3 +1350,14 @@ alter table public.studio_settings
 
 comment on column public.studio_settings.allow_extra_filament_colors is
   'When true, customers may keep every artwork colour plus contrasting backing (5+ filaments via AMS/manual swaps). When false, closest CIELAB pairs merge to fit the default AMS budget.';
+
+-- ========== 20261214220000_orders_is_test.sql ==========
+alter table public.orders
+  add column if not exists is_test boolean not null default false;
+
+create index if not exists orders_is_test_idx
+  on public.orders (is_test)
+  where is_test = true;
+
+comment on column public.orders.is_test is
+  'When true, order was created by the owner test-order tool. Never touches Stripe or real customers.';
