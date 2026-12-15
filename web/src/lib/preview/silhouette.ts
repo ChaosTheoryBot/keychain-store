@@ -10,9 +10,13 @@
 import { buildFilledSubjectMask } from "@/lib/image-pipeline/subject-mask";
 import {
   DEFAULT_CHORD_TOLERANCE_MM,
+  LETTER_GAP_MORPH_CLOSE_FRAC,
+  bridgeShallowConcavities,
   densifyMaxEdge,
   prepareMaskSupersampled,
+  shallowConcaveDepthLimit,
   smoothContourFromMask,
+  snapCollinearRuns,
   type Point2 as ContourPoint,
 } from "@/lib/preview/contour-smooth";
 import {
@@ -351,7 +355,12 @@ export function unifySubjectMaskForContour(
   const maxMorph = Math.max(2, Math.floor(short / 4));
   const clampR = (r: number) => Math.max(1, Math.min(maxMorph, Math.round(r)));
   // Bounded letter-gap close only — not global blur / exterior round.
-  const closeR = clampR(Math.max(marginPx * 0.5, bridgePx * 0.35));
+  // Size-relative bump (LETTER_GAP_MORPH_CLOSE_FRAC) helps seal shallow
+  // openings like a hex "G" mouth; deep gaps still rely on hull-bay bridge.
+  const letterClose = short * LETTER_GAP_MORPH_CLOSE_FRAC;
+  const closeR = clampR(
+    Math.max(marginPx * 0.5, bridgePx * 0.35, letterClose),
+  );
   unified = dilateMask(unified, width, height, closeR);
   unified = erodeMask(unified, width, height, closeR);
   // Constant-distance plate margin (circular SE) — preserves straight sides;
@@ -427,6 +436,7 @@ function traceLargestContour(
   width: number,
   height: number,
   targetWidthMm: number,
+  bridgeShallowGaps = true,
 ): { exterior: Point2[]; holes: Point2[][] } | null {
   const prepared = prepareMaskSupersampled(mask, width, height, {
     targetMinPx: 640,
@@ -443,7 +453,7 @@ function traceLargestContour(
     prepared.width,
     prepared.height,
     chordTolPx,
-    { alreadySoftened: true },
+    { alreadySoftened: true, bridgeShallowGaps },
   );
   if (!exteriorHi || exteriorHi.length < 12) return null;
   const scale = prepared.scale || 1;
@@ -494,7 +504,9 @@ export function extractSilhouetteFromRgba(
   borderMm = 3,
   ringWallMm = 3,
   holePlacement: HolePlacement = "top",
+  opts?: { bridgeShallowGaps?: boolean },
 ): SilhouettePath | null {
+  const bridgeShallowGaps = opts?.bridgeShallowGaps !== false;
   // Light opaque backgrounds (AI gray) must be stripped before alpha-only mask.
   const bytes = new Uint8Array(rgba);
   const { mask } = buildFilledSubjectMask(bytes, width, height);
@@ -519,7 +531,13 @@ export function extractSilhouetteFromRgba(
   if (opaque < 16) return null;
 
   const framed = clearMaskBorder(cleaned, width, height);
-  const traced = traceLargestContour(framed, width, height, targetWidthMm);
+  const traced = traceLargestContour(
+    framed,
+    width,
+    height,
+    targetWidthMm,
+    bridgeShallowGaps,
+  );
   if (!traced) return null;
 
   // Already densified to ~0.035 mm in pixel space — do NOT coarse-simplify.
@@ -536,6 +554,16 @@ export function extractSilhouetteFromRgba(
   const holes = traced.holes
     .map((h) => toCenteredMm(h, width, height, targetWidthMm, targetHeightMm))
     .filter((h) => h.length >= 6);
+
+  // Mm-space safety: bridge any remaining shallow letter openings, then
+  // snap so the new chord is a true straight (hex "G" right side).
+  if (bridgeShallowGaps) {
+    exterior = bridgeShallowConcavities(
+      exterior,
+      shallowConcaveDepthLimit(exterior),
+    );
+    exterior = snapCollinearRuns(exterior, 10, 3);
+  }
 
   // Linear densify only — chord/circle densify bows snapped straight sides.
   const bordered = densifyMaxEdge(exterior, 0.8);
