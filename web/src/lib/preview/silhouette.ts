@@ -13,6 +13,7 @@ import {
   LETTER_GAP_MORPH_CLOSE_FRAC,
   bridgeShallowConcavities,
   densifyMaxEdge,
+  maxUnbridgedShallowBayDepth,
   prepareMaskSupersampled,
   shallowConcaveDepthLimit,
   smoothContourFromMask,
@@ -78,33 +79,76 @@ function dropTinyComponents(
   return out;
 }
 
+/** Felzenszwalb 1D squared Euclidean distance transform. */
+function edt1d(f: Float64Array, n: number, d: Float64Array, v: Int32Array, z: Float64Array) {
+  let k = 0;
+  v[0] = 0;
+  z[0] = -Infinity;
+  z[1] = Infinity;
+  for (let q = 1; q < n; q++) {
+    let s =
+      (f[q]! + q * q - (f[v[k]!]! + v[k]! * v[k]!)) / (2 * q - 2 * v[k]!);
+    while (s <= z[k]!) {
+      k--;
+      s = (f[q]! + q * q - (f[v[k]!]! + v[k]! * v[k]!)) / (2 * q - 2 * v[k]!);
+    }
+    k++;
+    v[k] = q;
+    z[k] = s;
+    z[k + 1] = Infinity;
+  }
+  k = 0;
+  for (let q = 0; q < n; q++) {
+    while (z[k + 1]! < q) k++;
+    const dx = q - v[k]!;
+    d[q] = dx * dx + f[v[k]!]!;
+  }
+}
+
+/** Squared distance to nearest seed pixel (mask==1). OOB is not a seed. */
+function squaredDistanceToMask(
+  mask: Uint8Array,
+  width: number,
+  height: number,
+  seedOn: boolean,
+): Float64Array {
+  const n = width * height;
+  const inf = 1e20;
+  const grid = new Float64Array(n);
+  for (let i = 0; i < n; i++) {
+    const on = Boolean(mask[i]);
+    grid[i] = on === seedOn ? 0 : inf;
+  }
+  const maxDim = Math.max(width, height);
+  const f = new Float64Array(maxDim);
+  const d = new Float64Array(maxDim);
+  const v = new Int32Array(maxDim);
+  const z = new Float64Array(maxDim + 1);
+  for (let x = 0; x < width; x++) {
+    for (let y = 0; y < height; y++) f[y] = grid[y * width + x]!;
+    edt1d(f, height, d, v, z);
+    for (let y = 0; y < height; y++) grid[y * width + x] = d[y]!;
+  }
+  for (let y = 0; y < height; y++) {
+    for (let x = 0; x < width; x++) f[x] = grid[y * width + x]!;
+    edt1d(f, width, d, v, z);
+    for (let x = 0; x < width; x++) grid[y * width + x] = d[x]!;
+  }
+  return grid;
+}
+
 function dilateMask(
   mask: Uint8Array,
   width: number,
   height: number,
   radius: number,
 ): Uint8Array {
-  const out = new Uint8Array(mask.length);
   const r = Math.max(0, Math.round(radius));
   if (r <= 0) return mask.slice();
-  for (let y = 0; y < height; y++) {
-    for (let x = 0; x < width; x++) {
-      let on = 0;
-      for (let dy = -r; dy <= r && !on; dy++) {
-        for (let dx = -r; dx <= r; dx++) {
-          if (dx * dx + dy * dy > r * r) continue;
-          const xx = x + dx;
-          const yy = y + dy;
-          if (xx < 0 || yy < 0 || xx >= width || yy >= height) continue;
-          if (mask[yy * width + xx]) {
-            on = 1;
-            break;
-          }
-        }
-      }
-      out[y * width + x] = on;
-    }
-  }
+  const dist = squaredDistanceToMask(mask, width, height, true);
+  const out = new Uint8Array(mask.length);
+  const r2 = r * r;
+  for (let i = 0; i < out.length; i++) out[i] = dist[i]! <= r2 ? 1 : 0;
   return out;
 }
 
@@ -114,28 +158,22 @@ function erodeMask(
   height: number,
   radius: number,
 ): Uint8Array {
-  const out = new Uint8Array(mask.length);
   const r = Math.max(0, Math.round(radius));
   if (r <= 0) return mask.slice();
+  // OOB counts as empty: pad with zeros, EDT to background, crop back.
+  const pw = width + 2;
+  const ph = height + 2;
+  const padded = new Uint8Array(pw * ph);
+  for (let y = 0; y < height; y++) {
+    padded.set(mask.subarray(y * width, y * width + width), (y + 1) * pw + 1);
+  }
+  const dist = squaredDistanceToMask(padded, pw, ph, false);
+  const out = new Uint8Array(mask.length);
+  const r2 = r * r;
   for (let y = 0; y < height; y++) {
     for (let x = 0; x < width; x++) {
-      let on = 1;
-      for (let dy = -r; dy <= r && on; dy++) {
-        for (let dx = -r; dx <= r; dx++) {
-          if (dx * dx + dy * dy > r * r) continue;
-          const xx = x + dx;
-          const yy = y + dy;
-          if (xx < 0 || yy < 0 || xx >= width || yy >= height) {
-            on = 0;
-            break;
-          }
-          if (!mask[yy * width + xx]) {
-            on = 0;
-            break;
-          }
-        }
-      }
-      out[y * width + x] = on;
+      out[y * width + x] =
+        mask[y * width + x] && dist[(y + 1) * pw + (x + 1)]! > r2 ? 1 : 0;
     }
   }
   return out;
@@ -519,10 +557,31 @@ export function extractSilhouetteFromRgba(
   const marginPx = marginMm * pxPerMm;
   // Match manufacturing: ≥5 mm stadium bridges between distant islands.
   const bridgePx = Math.max(marginPx, 5 * pxPerMm);
+
+  // Pad so morph-close + margin dilation are not clipped when artwork sits
+  // on the canvas edge (hex-G KEYS flush right). Mapping stays in the
+  // original pixel frame; plate coords may extend past 0..width.
+  const short = Math.max(8, Math.min(width, height));
+  const closeGuess = Math.max(
+    marginPx * 0.5,
+    bridgePx * 0.35,
+    short * LETTER_GAP_MORPH_CLOSE_FRAC,
+  );
+  const pad = Math.max(2, Math.ceil(closeGuess + marginPx + 3));
+  const paddedW = width + pad * 2;
+  const paddedH = height + pad * 2;
+  const paddedMask = new Uint8Array(paddedW * paddedH);
+  for (let y = 0; y < height; y++) {
+    paddedMask.set(
+      mask.subarray(y * width, y * width + width),
+      (y + pad) * paddedW + pad,
+    );
+  }
+
   const cleaned = unifySubjectMaskForContour(
-    mask,
-    width,
-    height,
+    paddedMask,
+    paddedW,
+    paddedH,
     marginPx,
     bridgePx,
   );
@@ -530,20 +589,23 @@ export function extractSilhouetteFromRgba(
   for (let i = 0; i < cleaned.length; i++) if (cleaned[i]) opaque++;
   if (opaque < 16) return null;
 
-  const framed = clearMaskBorder(cleaned, width, height);
+  const framed = clearMaskBorder(cleaned, paddedW, paddedH);
   const traced = traceLargestContour(
     framed,
-    width,
-    height,
-    targetWidthMm,
+    paddedW,
+    paddedH,
+    targetWidthMm * (paddedW / Math.max(width, 1)),
     bridgeShallowGaps,
   );
   if (!traced) return null;
 
+  const unpad = (pts: Point2[]) =>
+    pts.map((p) => ({ x: p.x - pad, y: p.y - pad }));
+
   // Already densified to ~0.035 mm in pixel space — do NOT coarse-simplify.
   // Margin is the circular dilation in unifySubjectMaskForContour.
   let exterior = toCenteredMm(
-    traced.exterior,
+    unpad(traced.exterior),
     width,
     height,
     targetWidthMm,
@@ -552,18 +614,10 @@ export function extractSilhouetteFromRgba(
   if (exterior.length < 6) return null;
 
   const holes = traced.holes
-    .map((h) => toCenteredMm(h, width, height, targetWidthMm, targetHeightMm))
+    .map((h) =>
+      toCenteredMm(unpad(h), width, height, targetWidthMm, targetHeightMm),
+    )
     .filter((h) => h.length >= 6);
-
-  // Mm-space safety: bridge any remaining shallow letter openings, then
-  // snap so the new chord is a true straight (hex "G" right side).
-  if (bridgeShallowGaps) {
-    exterior = bridgeShallowConcavities(
-      exterior,
-      shallowConcaveDepthLimit(exterior),
-    );
-    exterior = snapCollinearRuns(exterior, 10, 3);
-  }
 
   // Linear densify only — chord/circle densify bows snapped straight sides.
   const bordered = densifyMaxEdge(exterior, 0.8);
@@ -578,13 +632,25 @@ export function extractSilhouetteFromRgba(
     minY = Math.min(minY, p.y);
     maxY = Math.max(maxY, p.y);
   }
-  const w = maxX - minX;
-  const h = maxY - minY;
   const ox = -(minX + maxX) / 2;
   const oy = -(minY + maxY) / 2;
   const shift = (pts: Point2[]) => pts.map((p) => ({ x: p.x + ox, y: p.y + oy }));
-  const body = shift(bordered);
+  let body = shift(bordered);
   const bodyHoles = holes.map(shift);
+
+  // Bridge after densify/recenter so letter-opening chords stay straight
+  // (hex "G" mouth). Do this before the loop so the tab crotch is untouched.
+  if (bridgeShallowGaps) {
+    const limit = shallowConcaveDepthLimit(body);
+    const beforeDepth = maxUnbridgedShallowBayDepth(body, limit);
+    let bridged = bridgeShallowConcavities(body, limit);
+    bridged = snapCollinearRuns(bridged, 10, 3);
+    bridged = densifyMaxEdge(bridged, 0.8);
+    const afterDepth = maxUnbridgedShallowBayDepth(bridged, limit);
+    // Keep the densified body when bridging would deepen a remaining bay
+    // (e.g. Baymont house↔wordmark). Hex G mouths should still close.
+    body = afterDepth <= beforeDepth + 0.2 ? bridged : body;
+  }
 
   // Integrated ring tab on the chosen loop side (never a floating hole).
   const attached = attachIntegratedRing(

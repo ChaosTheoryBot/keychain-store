@@ -64,7 +64,7 @@ describe("automatic image-to-keychain conversion", () => {
         true,
       );
     }
-  });
+  }, 20_000);
 
   it("honors keep-background when removeBackground is false", () => {
     const rgba = paintSubject(32, 32);

@@ -19,6 +19,13 @@ import {
   type LoopSide,
   type Point2,
 } from "@/lib/preview/plate-geometry";
+import {
+  cropRgba,
+  subjectBounds,
+  measureMaskSideInsetsPx,
+  resizeRgbaNearest,
+  unionLogoIntoMask,
+} from "@/lib/preview/contour-margin";
 import { extractSilhouetteFromRgba } from "@/lib/preview/silhouette";
 
 export type MaskCompositeInput = {
@@ -146,38 +153,89 @@ export function compositeAiContourPlate(
     MANUFACTURING_TOLERANCE_MM,
   );
 
-  const maskNorm = normalizePlateMask(
+  const maskResized = resizeRgbaNearest(
     input.maskRgba,
     input.maskWidth,
     input.maskHeight,
+    input.logoWidth,
+    input.logoHeight,
+  );
+  const maskNormFull = normalizePlateMask(
+    maskResized,
+    input.logoWidth,
+    input.logoHeight,
   );
 
-  // Trace exterior from the AI mask (already includes visual margin).
-  // Pass borderMm≈0 so we don't grow another geometric margin on top.
-  const artSized = sizeArtMmForPlate(input.logoWidth, input.logoHeight, {
+  // Crop to the logo content frame so canvas padding cannot fake a margin
+  // on one side (hex-G KEYS flush to the right edge).
+  const bounds = subjectBounds(input.logoRgba, input.logoWidth, input.logoHeight);
+  const logoCrop = cropRgba(input.logoRgba, input.logoWidth, bounds);
+  const maskCrop = cropRgba(
+    Uint8Array.from(maskNormFull),
+    input.logoWidth,
+    bounds,
+  );
+  const maskUnion = unionLogoIntoMask(
+    logoCrop,
+    maskCrop,
+    bounds.w,
+    bounds.h,
+  );
+
+  const artSized = sizeArtMmForPlate(bounds.w, bounds.h, {
     maxBodyMm: PRINT_DEFAULTS.widthMm,
     marginMm,
     roundness: 0.35,
     mode: "contour",
   });
+  const pxPerMm =
+    (bounds.w / Math.max(artSized.artWidthMm, 1) +
+      bounds.h / Math.max(artSized.artHeightMm, 1)) /
+    2;
+  const insets = measureMaskSideInsetsPx(
+    logoCrop,
+    maskUnion,
+    bounds.w,
+    bounds.h,
+    Math.max(8, marginMm * pxPerMm * 2),
+  );
+  const minNeedPx = marginMm * pxPerMm * 0.7;
+  const maskHasUniformMargin =
+    !insets.clipped &&
+    insets.minPx >= minNeedPx &&
+    Math.max(insets.sides.left, insets.sides.right, insets.sides.top, insets.sides.bottom) -
+      insets.minPx <=
+      marginMm * pxPerMm * 0.55;
+
+  // If the AI mask already holds a uniform inset, keep it (tiny residual only).
+  // Otherwise grow a full geometric margin so no side stays tight or clipped.
+  const extractBorderMm = maskHasUniformMargin
+    ? Math.max(MANUFACTURING_TOLERANCE_MM, 0.4)
+    : marginMm;
+  const extractWmm = maskHasUniformMargin
+    ? artSized.artWidthMm + 2 * marginMm
+    : artSized.artWidthMm;
+  const extractHmm = maskHasUniformMargin
+    ? artSized.artHeightMm + 2 * marginMm
+    : artSized.artHeightMm;
+
   const sil = extractSilhouetteFromRgba(
-    maskNorm,
-    input.maskWidth,
-    input.maskHeight,
-    artSized.artWidthMm + 2 * marginMm,
-    artSized.artHeightMm + 2 * marginMm,
+    maskUnion,
+    bounds.w,
+    bounds.h,
+    extractWmm,
+    extractHmm,
     holeDiameterMm,
-    // Small residual border only — mask already hugs; keep ≥0.4 mm floor.
-    Math.max(MANUFACTURING_TOLERANCE_MM, 0.4),
+    extractBorderMm,
     wallMm,
     holePlacement,
   );
   if (!sil || !isValidSimpleExterior(sil.exterior)) {
     // Fallback: attach ring to a traced body with normal margin from the logo.
     const logoSil = extractSilhouetteFromRgba(
-      input.logoRgba,
-      input.logoWidth,
-      input.logoHeight,
+      logoCrop,
+      bounds.w,
+      bounds.h,
       artSized.artWidthMm,
       artSized.artHeightMm,
       holeDiameterMm,
@@ -194,9 +252,9 @@ export function compositeAiContourPlate(
       artCenter: logoSil.artCenter,
       artHalfW: artSized.artWidthMm / 2,
       artHalfH: artSized.artHeightMm / 2,
-      logoRgba: input.logoRgba,
-      logoWidth: input.logoWidth,
-      logoHeight: input.logoHeight,
+      logoRgba: logoCrop,
+      logoWidth: bounds.w,
+      logoHeight: bounds.h,
       holePlacement,
       marginMm,
       outSizePx: input.outSizePx ?? 768,
@@ -233,9 +291,9 @@ export function compositeAiContourPlate(
     artCenter,
     artHalfW: artSized.artWidthMm / 2,
     artHalfH: artSized.artHeightMm / 2,
-    logoRgba: input.logoRgba,
-    logoWidth: input.logoWidth,
-    logoHeight: input.logoHeight,
+    logoRgba: logoCrop,
+    logoWidth: bounds.w,
+    logoHeight: bounds.h,
     holePlacement,
     marginMm,
     outSizePx: input.outSizePx ?? 768,
