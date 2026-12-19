@@ -23,6 +23,7 @@ import {
   type Point2,
   type ShapeMode,
 } from "@/lib/preview/plate-geometry";
+import { alphaBounds, cropRgba, subjectBounds } from "@/lib/preview/contour-margin";
 import { extractSilhouetteFromRgba } from "@/lib/preview/silhouette";
 
 export { sizePlateFromArtAspect };
@@ -65,34 +66,15 @@ function pointInPoly(pt: Point2, poly: Point2[]): boolean {
   return inside;
 }
 
-function artBounds(rgba: Uint8Array, width: number, height: number) {
-  let minX = width;
-  let minY = height;
-  let maxX = 0;
-  let maxY = 0;
-  let found = false;
-  for (let y = 0; y < height; y++) {
-    for (let x = 0; x < width; x++) {
-      const a = rgba[(y * width + x) * 4 + 3] ?? 0;
-      if (a < 16) continue;
-      found = true;
-      minX = Math.min(minX, x);
-      minY = Math.min(minY, y);
-      maxX = Math.max(maxX, x);
-      maxY = Math.max(maxY, y);
-    }
-  }
-  if (!found) {
-    return { minX: 0, minY: 0, maxX: width - 1, maxY: height - 1, w: width, h: height };
-  }
-  return {
-    minX,
-    minY,
-    maxX,
-    maxY,
-    w: Math.max(1, maxX - minX + 1),
-    h: Math.max(1, maxY - minY + 1),
-  };
+function artBounds(
+  rgba: Uint8Array,
+  width: number,
+  height: number,
+  mode: "alpha" | "subject",
+) {
+  return mode === "subject"
+    ? subjectBounds(rgba, width, height)
+    : alphaBounds(rgba, width, height);
 }
 
 function sampleArt(
@@ -144,7 +126,12 @@ export function bakeKeychainPlatePng(input: BakePlateInput): BakePlateResult {
     1,
     Math.max(0, input.cornerRoundness ?? 0.35),
   );
-  const bounds = artBounds(input.rgba, input.width, input.height);
+  const bounds = artBounds(
+    input.rgba,
+    input.width,
+    input.height,
+    shape === "contour" ? "subject" : "alpha",
+  );
   const marginMm = clampPlateMarginMm(PRINT_DEFAULTS.borderMm);
   const artSized = sizeArtMmForPlate(bounds.w, bounds.h, {
     maxBodyMm: PRINT_DEFAULTS.widthMm,
@@ -190,10 +177,13 @@ export function bakeKeychainPlatePng(input: BakePlateInput): BakePlateResult {
     artSafeHalfH = plate.artSafeHalfH;
     artCenter = plate.artCenter;
   } else {
+    // Crop to the opaque art frame so silhouette mm-mapping matches logo paint.
+    // Transparent canvas padding must not become extra plate on one side.
+    const cropped = cropRgba(input.rgba, input.width, bounds);
     const sil = extractSilhouetteFromRgba(
-      input.rgba,
-      input.width,
-      input.height,
+      cropped,
+      bounds.w,
+      bounds.h,
       artSized.artWidthMm,
       artSized.artHeightMm,
       holeDiameterMm,

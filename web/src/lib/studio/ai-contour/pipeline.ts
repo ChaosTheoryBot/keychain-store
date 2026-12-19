@@ -155,6 +155,7 @@ export async function runAiContourPipeline(
         artCenter: composited.artCenter,
         artHalfW: composited.artHalfW,
         artHalfH: composited.artHalfH,
+        marginMm: composited.marginMm,
       });
 
       const plateDecoded = PNG.sync.read(composited.png);
@@ -230,7 +231,9 @@ export async function runAiContourPipeline(
 
       priorIssues = combinedIssues.length
         ? combinedIssues
-        : ["Tighten margin; keep straights straight; ensure loop hole."];
+        : [
+            "Keep a uniform margin on every side; do not clip artwork; keep straights straight; ensure loop hole.",
+          ];
     }
   }
 
