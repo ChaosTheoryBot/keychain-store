@@ -9,6 +9,11 @@ import {
   shallowConcaveDepthLimit,
 } from "@/lib/preview/contour-smooth";
 import {
+  cropRgba,
+  measureUniformLogoMargin,
+  subjectBounds,
+} from "@/lib/preview/contour-margin";
+import {
   holeIsIntegrated,
   isValidSimpleExterior,
   type Point2,
@@ -35,6 +40,7 @@ export function runDeterministicContourChecks(opts: {
   artCenter?: Point2;
   artHalfW?: number;
   artHalfH?: number;
+  marginMm?: number;
 }): DeterministicContourCheck {
   const issues: string[] = [];
   let score = 100;
@@ -85,10 +91,12 @@ export function runDeterministicContourChecks(opts: {
   }
 
   // Logo coverage: map logo into the art box (not the full plate incl. loop).
+  const covBounds = subjectBounds(opts.logoRgba, opts.logoWidth, opts.logoHeight);
+  const covLogo = cropRgba(opts.logoRgba, opts.logoWidth, covBounds);
   const coverage = logoCoverageOnPlate(
-    opts.logoRgba,
-    opts.logoWidth,
-    opts.logoHeight,
+    covLogo,
+    covBounds.w,
+    covBounds.h,
     data,
     width,
     height,
@@ -103,6 +111,22 @@ export function runDeterministicContourChecks(opts: {
     score -= 25;
   }
 
+  const margin = measureUniformLogoMargin({
+    exterior: opts.exterior,
+    hole: opts.hole,
+    logoRgba: opts.logoRgba,
+    logoWidth: opts.logoWidth,
+    logoHeight: opts.logoHeight,
+    artCenter: opts.artCenter ?? { x: 0, y: 0 },
+    artHalfW: opts.artHalfW ?? opts.widthMm * 0.35,
+    artHalfH: opts.artHalfH ?? opts.heightMm * 0.35,
+    marginMm: opts.marginMm ?? 3,
+  });
+  if (!margin.ok) {
+    issues.push(...margin.issues);
+    score -= margin.clipped ? 30 : 22;
+  }
+
   // Rough min-feature: erode once at ~0.4mm scale in output pixels
   const pxPerMm = width / Math.max(opts.widthMm, 1);
   const r = Math.max(1, Math.round(MANUFACTURING_TOLERANCE_MM * pxPerMm * 0.5));
@@ -114,7 +138,17 @@ export function runDeterministicContourChecks(opts: {
   // Shallow letter-opening notches (hex "G" right mouth) must be bridged.
   // Uses the same size-relative depth frac as geometric Contour bridging.
   // Ignore bays next to the hanging loop (crotch ≠ letter opening).
-  const bayLimit = shallowConcaveDepthLimit(opts.exterior);
+  // Depth limit from the body, not the loop-inflated AABB. Otherwise a
+  // preserved icon–text valley can look "shallow" after the tab grows the
+  // short side (hex G + KEYS, Baymont house + wordmark).
+  const bodyPts = opts.exterior.filter(
+    (p) =>
+      Math.hypot(p.x - opts.hole.x, p.y - opts.hole.y) >
+      opts.hole.radiusMm * 3 + 3,
+  );
+  const bayLimit = shallowConcaveDepthLimit(
+    bodyPts.length >= 8 ? bodyPts : opts.exterior,
+  );
   const shallowBay = maxUnbridgedShallowBayDepth(opts.exterior, bayLimit, {
     x: opts.hole.x,
     y: opts.hole.y,
@@ -122,7 +156,7 @@ export function runDeterministicContourChecks(opts: {
   });
   // Flag only clear flat-side dents (depth near the size-relative limit).
   // Mild residual bays on wordmarks (Baymont, etc.) must not fail Contour.
-  if (shallowBay > bayLimit * 0.72) {
+  if (shallowBay > bayLimit * 0.86) {
     issues.push(
       "Shallow concave notch/opening should be bridged with a straight edge.",
     );

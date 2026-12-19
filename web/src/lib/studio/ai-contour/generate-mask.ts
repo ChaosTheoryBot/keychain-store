@@ -14,6 +14,7 @@ import {
 } from "@/lib/ai/openai-image-models";
 import { getOpenAIApiKey } from "@/lib/ai/provider";
 import { contourMaskPrompt } from "@/lib/studio/ai-contour/prompts";
+import { cropRgba, resizeRgbaNearest } from "@/lib/preview/contour-margin";
 
 export type ContourMaskGeneration = {
   ok: true;
@@ -74,11 +75,27 @@ export async function generateContourMask(opts: {
     prompt += `\n\nFix these issues from the previous attempt:\n- ${opts.feedbackIssues.join("\n- ")}`;
   }
 
-  const sourcePng = logoBytesForMaskEdit(
-    opts.logoRgba,
-    opts.logoWidth,
-    opts.logoHeight,
+  // Equal transparent pad so the model can draw margin even when artwork
+  // is flush with the source canvas (hex-G KEYS on the right edge).
+  const padPx = Math.max(
+    16,
+    Math.round(Math.min(opts.logoWidth, opts.logoHeight) * 0.1),
   );
+  const paddedW = opts.logoWidth + padPx * 2;
+  const paddedH = opts.logoHeight + padPx * 2;
+  const paddedRgba = new Uint8Array(paddedW * paddedH * 4);
+  for (let y = 0; y < opts.logoHeight; y++) {
+    for (let x = 0; x < opts.logoWidth; x++) {
+      const si = (y * opts.logoWidth + x) * 4;
+      const di = ((y + padPx) * paddedW + (x + padPx)) * 4;
+      paddedRgba[di] = opts.logoRgba[si] ?? 0;
+      paddedRgba[di + 1] = opts.logoRgba[si + 1] ?? 0;
+      paddedRgba[di + 2] = opts.logoRgba[si + 2] ?? 0;
+      paddedRgba[di + 3] = opts.logoRgba[si + 3] ?? 0;
+    }
+  }
+
+  const sourcePng = logoBytesForMaskEdit(paddedRgba, paddedW, paddedH);
   const file = new File([Uint8Array.from(sourcePng)], "logo.png", {
     type: "image/png",
   });
@@ -124,6 +141,35 @@ export async function generateContourMask(opts: {
         bytes = new Uint8Array(await res.arrayBuffer());
       }
       if (!bytes?.length) throw new Error("OpenAI returned no mask image");
+
+      // Scale back to the padded canvas, then crop to the original logo frame.
+      // Geometric extract re-applies a uniform margin even if the model inset
+      // lived only in the pad ring.
+      try {
+        const decoded = PNG.sync.read(Buffer.from(bytes));
+        const scaled = resizeRgbaNearest(
+          Uint8Array.from(decoded.data),
+          decoded.width,
+          decoded.height,
+          paddedW,
+          paddedH,
+        );
+        const cropped = cropRgba(scaled, paddedW, {
+          minX: padPx,
+          minY: padPx,
+          w: opts.logoWidth,
+          h: opts.logoHeight,
+        });
+        const outPng = new PNG({
+          width: opts.logoWidth,
+          height: opts.logoHeight,
+          colorType: 6,
+        });
+        outPng.data = Buffer.from(cropped);
+        bytes = Uint8Array.from(PNG.sync.write(outPng));
+      } catch {
+        // Keep original bytes if decode fails; composite will resize.
+      }
 
       return {
         ok: true,
