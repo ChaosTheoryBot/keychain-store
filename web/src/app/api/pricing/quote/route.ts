@@ -6,7 +6,8 @@ import {
   type ProductConstraints,
 } from "@/lib/checkout/configuration";
 import { quotePrice, formatUsd } from "@/lib/pricing/engine";
-import { loadPricingDiscounts, loadPricingTiers } from "@/lib/pricing/load";
+import { loadPricingDiscounts } from "@/lib/pricing/load";
+import { catalogTierRows } from "@/config/pricing-2d";
 import { getPublicSupabaseEnv } from "@/lib/env";
 import { createClient } from "@/lib/supabase/server";
 import { DEFAULT_PRODUCT_ID } from "@/config/product";
@@ -16,34 +17,64 @@ import {
 } from "@/config/print-defaults";
 import { loadAvailableFilaments } from "@/lib/studio/load-filaments";
 import { uuidLike } from "@/lib/validation/uuid";
+import { quoteCart } from "@/lib/cart/quote-lines";
+import type { CartLine } from "@/lib/cart/types";
 
 export const dynamic = "force-dynamic";
 
-const bodySchema = z.object({
-  productId: uuidLike.optional(),
+const lineSchema = z.object({
+  id: z.string().max(80).optional(),
+  designId: z.string().max(80).optional().nullable(),
   quantity: z.number().int().positive(),
   nfcEnabled: z.boolean(),
+  shape: z.string().max(32).optional(),
+  cornerRoundness: z.number().min(0).max(1).optional(),
+  holePlacement: z.string().max(32).optional(),
+  unitPriceCents: z.number().optional(),
+  lineTotalCents: z.number().optional(),
+});
+
+const bodySchema = z.object({
+  productId: uuidLike.optional(),
+  quantity: z.number().int().positive().optional(),
+  nfcEnabled: z.boolean().optional(),
   complexity: z.boolean().optional(),
   discountCode: z.string().max(64).optional().nullable(),
   /** Optional full configuration — validated so unsupported combos block quoting. */
   configuration: configurationInputSchema.partial().optional(),
+  /** Cart lines. Client-submitted prices are ignored. */
+  lines: z.array(lineSchema).min(1).max(50).optional(),
 });
 
+function toCartLine(
+  line: z.infer<typeof lineSchema>,
+  index: number,
+): CartLine {
+  return {
+    id: line.id ?? `quote-${index}`,
+    designId: line.designId?.trim() || `quote-${index}`,
+    previewUrl: null,
+    quantity: line.quantity,
+    nfcEnabled: line.nfcEnabled,
+    nfcUrl: "",
+    notes: "",
+    shape: line.shape === "shape" ? "shape" : "contour",
+    cornerRoundness:
+      typeof line.cornerRoundness === "number" ? line.cornerRoundness : 0.35,
+    holePlacement:
+      line.holePlacement === "left" ||
+      line.holePlacement === "right" ||
+      line.holePlacement === "bottom"
+        ? line.holePlacement
+        : "top",
+    addedAt: "1970-01-01T00:00:00.000Z",
+  };
+}
+
 /**
- * Server-side price quote. Reads tiers from DB; never trusts client prices.
+ * Server-side price quote. Uses centralized catalog tiers; never trusts client prices.
  */
 export async function POST(request: Request) {
-  const { configured } = getPublicSupabaseEnv();
-  if (!configured) {
-    return NextResponse.json(
-      {
-        error: "Supabase is not configured; pricing cannot be loaded.",
-        code: "not_configured",
-      },
-      { status: 503 },
-    );
-  }
-
   let parsed: z.infer<typeof bodySchema>;
   try {
     parsed = bodySchema.parse(await request.json());
@@ -54,25 +85,36 @@ export async function POST(request: Request) {
     );
   }
 
-  const productId = parsed.productId ?? DEFAULT_PRODUCT_ID;
-  const supabase = await createClient();
+  if (parsed.lines && parsed.lines.length > 0) {
+    const cart = quoteCart(parsed.lines.map(toCartLine));
+    return NextResponse.json({
+      subtotalCents: cart.subtotalCents,
+      needsCustomQuote: cart.needsCustomQuote,
+      checkoutOk: cart.checkoutOk,
+      display: { total: formatUsd(cart.subtotalCents) },
+      lines: cart.lines.map(({ line, quote }) => ({
+        designId: line.designId,
+        quantity: line.quantity,
+        nfcEnabled: line.nfcEnabled,
+        quote,
+      })),
+    });
+  }
 
-  const { data: product } = await supabase
-    .from("products")
-    .select("id, is_active")
-    .eq("id", productId)
-    .maybeSingle();
-
-  if (!product?.is_active) {
+  if (parsed.quantity == null || parsed.nfcEnabled == null) {
     return NextResponse.json(
-      { error: "Product not found", code: "product_not_found" },
-      { status: 404 },
+      { error: "Invalid quote request", code: "invalid_body" },
+      { status: 400 },
     );
   }
 
+  const productId = parsed.productId ?? DEFAULT_PRODUCT_ID;
+  const { configured } = getPublicSupabaseEnv();
+
   // Multicolor (≤4 AMS) carries NO surcharge — never price by color count.
   const complexity = false;
-  if (parsed.configuration) {
+  if (parsed.configuration && configured) {
+    const supabase = await createClient();
     const { data: pc } = await supabase
       .from("product_configurations")
       .select("constraints")
@@ -127,10 +169,26 @@ export async function POST(request: Request) {
   }
 
   try {
-    const tiers = await loadPricingTiers(supabase, productId);
-    const discounts = await loadPricingDiscounts(supabase, productId);
+    let discounts: Awaited<ReturnType<typeof loadPricingDiscounts>> = [];
+    if (configured) {
+      const supabase = await createClient();
+      const { data: product } = await supabase
+        .from("products")
+        .select("id, is_active")
+        .eq("id", productId)
+        .maybeSingle();
+
+      if (product && !product.is_active) {
+        return NextResponse.json(
+          { error: "Product not found", code: "product_not_found" },
+          { status: 404 },
+        );
+      }
+      discounts = await loadPricingDiscounts(supabase, productId);
+    }
+
     const result = quotePrice(
-      tiers,
+      catalogTierRows(productId),
       {
         productId,
         quantity: parsed.quantity,

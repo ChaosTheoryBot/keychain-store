@@ -267,7 +267,7 @@ describe("NFC studio cart checkout session", () => {
     expect(result.ok).toBe(true);
     if (!result.ok) throw new Error(result.error);
     expect(result.checkoutUrl).toContain("https://checkout.stripe.com/");
-    expect(result.quoteTotalCents).toBe(1799);
+    expect(result.quoteTotalCents).toBe(1699);
     expect(sessionsCreate).toHaveBeenCalledOnce();
     expect(snapshots[0]?.size).toEqual({
       widthMm: 75,

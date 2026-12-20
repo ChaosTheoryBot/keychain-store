@@ -3,13 +3,12 @@
 import Link from "next/link";
 import { useMemo, useState, useTransition } from "react";
 import {
-  CUSTOM_QUOTE_MIN_QTY,
   NFC_SURCHARGE_CENTS,
   formatUsd,
 } from "@/config/pricing-2d";
 import { useCart } from "@/components/cart/cart-provider";
 import { AllSalesFinalNotice } from "@/components/legal/all-sales-final-notice";
-import { quoteCart } from "@/lib/cart/quote-lines";
+import { lineNeedsCustomQuote, quoteCart } from "@/lib/cart/quote-lines";
 import { QuantityChooser } from "@/components/ui/quantity-chooser";
 import { PricingSummary } from "@/components/ui/pricing-summary";
 
@@ -48,8 +47,8 @@ export function CartClient({
     () => quoteCart(lines, { ownerTest }),
     [lines, ownerTest],
   );
-  const quoteLines = lines.filter((l) => l.quantity >= CUSTOM_QUOTE_MIN_QTY);
-  const payLines = lines.filter((l) => l.quantity < CUSTOM_QUOTE_MIN_QTY);
+  const quoteLines = lines.filter((l) => lineNeedsCustomQuote(l, lines));
+  const payLines = lines.filter((l) => !lineNeedsCustomQuote(l, lines));
 
   function validateLinesNfc(): Issue[] {
     const out: Issue[] = [];
@@ -131,7 +130,7 @@ export function CartClient({
       country,
     };
 
-    // If any line is 100+, quote-request those lines (and only those).
+    // If any identical design is 250+, quote-request those lines (and only those).
     if (quoteLines.length > 0) {
       startTransition(() => {
         void (async () => {
@@ -178,7 +177,7 @@ export function CartClient({
 
     if (!stripeConfigured) {
       setError(
-        "Stripe test keys are not set yet. Checkout is disabled until we add them — you can still request 100+ quotes.",
+        "Stripe test keys are not set yet. Checkout is disabled until we add them — you can still request 250+ quotes.",
       );
       return;
     }
@@ -259,7 +258,8 @@ export function CartClient({
       </h1>
       <p className="mt-2 text-sm text-muted">
         One shipping address and one payment for the whole cart. Each line is
-        one design × quantity (identical keychains).
+        one design × quantity (identical keychains). Bulk prices use the
+        quantity of each identical design.
       </p>
 
       <div className="mt-6 flex gap-2 text-xs font-semibold">
@@ -365,6 +365,7 @@ export function CartClient({
                           quote={q}
                           compact
                           ownerTest={ownerTest}
+                          tierQuantity={q.ok ? q.tierQuantity : line.quantity}
                         />
                       ) : null}
                       <button
@@ -380,6 +381,12 @@ export function CartClient({
               );
             })
           )}
+
+          {priced.checkoutOk ? (
+            <p className="text-base font-semibold text-charcoal">
+              Order subtotal {formatUsd(priced.subtotalCents)}
+            </p>
+          ) : null}
 
           <div className="flex flex-wrap gap-3">
             <Link
@@ -535,12 +542,28 @@ export function CartClient({
               <li>{email}</li>
             </ul>
             {priced.checkoutOk ? (
-              <p className="mt-3 border-t border-border pt-3 font-semibold text-charcoal">
-                Cart total {formatUsd(priced.subtotalCents)}
-              </p>
+              <div className="mt-3 space-y-1 border-t border-border pt-3 text-charcoal">
+                {priced.lines.map(({ line, quote }) =>
+                  quote.ok && !quote.needsQuote ? (
+                    <p key={`break-${line.id}`} className="text-muted">
+                      {formatUsd(quote.unitPriceCents)} × {line.quantity}
+                      {quote.nfcSurchargeCents
+                        ? ` + NFC ${formatUsd(quote.nfcSurchargeCents)} × ${line.quantity}`
+                        : ""}
+                    </p>
+                  ) : null,
+                )}
+                <p className="font-semibold">
+                  Order subtotal {formatUsd(priced.subtotalCents)}
+                </p>
+                <p className="text-xs text-muted">
+                  Shipping and sales tax are calculated separately at checkout.
+                </p>
+              </div>
             ) : priced.needsCustomQuote ? (
               <p className="mt-3 border-t border-border pt-3 text-charcoal">
-                Includes 100+ line(s) — those submit as a custom quote
+                Includes a design with 250+ identical keychains — those submit
+                as a custom quote
                 {payLines.length
                   ? "; pay-eligible lines stay in cart after the quote request"
                   : ""}
@@ -552,7 +575,7 @@ export function CartClient({
           {!stripeConfigured && quoteLines.length === 0 ? (
             <p className="rounded-xl border border-amber-200 bg-amber-50 px-3 py-2 text-sm text-amber-900">
               Stripe test keys are not set. Checkout is disabled until we add
-              them — 100+ quote requests still work.
+              them — 250+ quote requests still work.
             </p>
           ) : null}
 

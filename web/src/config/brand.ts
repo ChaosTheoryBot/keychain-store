@@ -83,8 +83,8 @@ export const brand = {
   },
   pricing: {
     /**
-     * Display starting price ($14.99). Authoritative amounts live in DB
-     * `pricing_tiers.unit_price_cents` (seeded 1499 for Single).
+     * Display starting price ($14.99). Authoritative amounts live in the
+     * centralized catalog (`FALLBACK_2D_TIERS`).
      */
     startingFromUsd: 14.99,
     startingFromCents: 1499,

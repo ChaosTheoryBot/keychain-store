@@ -17,7 +17,7 @@ export default function ContactPage() {
       </h1>
       <p className="mt-4 text-muted">
         We make custom keychains from designs you create or upload. Reach us for
-        order help, bulk quotes (100+), or general questions. Products are made
+        order help, bulk quotes (250+ of one design), or general questions. Products are made
         to order — all sales are final (see{" "}
         <Link href="/refunds" className="text-accent underline-offset-2 hover:underline">
           Returns &amp; Refunds

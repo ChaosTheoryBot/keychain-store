@@ -47,7 +47,7 @@ export const PRINT_DEFAULTS = {
   /** Same as AMS_MAX_FILAMENT_COLORS — total slots, not artwork-only. */
   maxColors: AMS_MAX_FILAMENT_COLORS,
   removeBackground: true,
-  /** Owner decision: $14.99 base (1499¢). Authoritative value is DB pricing_tiers. */
+  /** Owner decision: $14.99 base (1499¢). Authoritative value is the centralized catalog. */
   basePriceCents: 1499,
 } as const;
 

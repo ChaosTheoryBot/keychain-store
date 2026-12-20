@@ -75,7 +75,7 @@ export const FALLBACK_CONSTRAINTS = {
   /** AMS hard limit — total filaments incl. base/body, border, artwork, text. */
   max_colors: 4,
   min_quantity: 1,
-  /** Allow 100+ for custom-quote requests; Stripe checkout caps at 99 via pricing. */
+  /** Allow 250+ for custom-quote requests; Stripe checkout caps below 250 via pricing. */
   max_quantity: 500,
   nfc_allowed: true,
   nfc_mount_types: ["surface", "recessed"] as const,
