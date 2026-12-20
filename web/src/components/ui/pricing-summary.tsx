@@ -14,6 +14,8 @@ type Props = {
   nfcEnabled: boolean;
   quote: LineQuote;
   compact?: boolean;
+  /** Owner test checkout: show the $0.50 order price, not catalog tiers. */
+  ownerTest?: boolean;
 };
 
 /** How many more units to reach the next cheaper tier (or 100+ quote). */
@@ -47,10 +49,32 @@ export function PricingSummary({
   nfcEnabled,
   quote,
   compact = false,
+  ownerTest = false,
 }: Props) {
   const active = pickFallbackTier(quantity);
   const nudge = nextTierNudge(quantity);
   const needsQuote = quantity >= CUSTOM_QUOTE_MIN_QTY;
+
+  if (ownerTest && quote.ok && !quote.needsQuote) {
+    return (
+      <div className={compact ? "space-y-3" : "space-y-4"}>
+        <div>
+          <p className="text-xs font-semibold uppercase tracking-wider text-soft-gray">
+            Price
+          </p>
+          <dl className="mt-2 space-y-1 text-sm text-charcoal">
+            <div className="flex justify-between gap-3 border-t border-border pt-2 text-base font-semibold">
+              <dt>Owner test order</dt>
+              <dd>{formatUsd(quote.lineTotalCents)}</dd>
+            </div>
+          </dl>
+          <p className="mt-2 text-xs text-muted">
+            Owner checkout totals $0.50. Customer prices are unchanged.
+          </p>
+        </div>
+      </div>
+    );
+  }
 
   return (
     <div className={compact ? "space-y-3" : "space-y-4"}>

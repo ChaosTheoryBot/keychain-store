@@ -1,6 +1,7 @@
 import { CartClient } from "@/components/cart/cart-client";
 import { getStripeEnv } from "@/lib/stripe/config";
 import { getPublicSupabaseEnv } from "@/lib/env";
+import { isOwnerTestCheckout } from "@/lib/pricing/owner-test-order";
 import { getSessionUser } from "@/lib/supabase/server";
 
 export const dynamic = "force-dynamic";
@@ -23,6 +24,7 @@ export default async function CartPage({
     <CartClient
       signedIn={Boolean(user)}
       userEmail={user?.email ?? null}
+      ownerTest={isOwnerTestCheckout(user?.role)}
       stripeConfigured={stripe.configured}
       canceled={Boolean(sp.canceled)}
     />
