@@ -24,6 +24,21 @@ export function guardAccount(
   return { ok: true, user };
 }
 
+/** Design Studio is signed-in only. After login, return the visitor to /studio. */
+export function guardStudio(
+  user: SessionUser | null,
+  loginPath = "/login",
+): GuardResult {
+  if (!user || !canAccessAccount(user.id)) {
+    return {
+      ok: false,
+      reason: "unauthenticated",
+      redirectTo: `${loginPath}?next=/studio`,
+    };
+  }
+  return { ok: true, user };
+}
+
 export function guardAdmin(
   user: SessionUser | null,
   loginPath = "/login",

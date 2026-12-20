@@ -8,6 +8,7 @@ type Props = {
 
 export default async function LoginPage({ searchParams }: Props) {
   const { next } = await searchParams;
+  const nextPath = safeRelativePath(next);
 
   return (
     <AuthForm
@@ -15,7 +16,7 @@ export default async function LoginPage({ searchParams }: Props) {
       subtitle="Welcome back. Your designs and orders stay private to your account."
       browserAction="login"
       submitLabel="Sign in"
-      hiddenFields={{ next: safeRelativePath(next) }}
+      hiddenFields={{ next: nextPath }}
       fields={[
         {
           name: "email",
@@ -36,7 +37,10 @@ export default async function LoginPage({ searchParams }: Props) {
             Forgot password?
           </Link>
           <span className="mx-2 text-soft-gray">·</span>
-          <Link href="/signup" className="text-accent hover:underline">
+          <Link
+            href={`/signup?next=${encodeURIComponent(nextPath)}`}
+            className="text-accent hover:underline"
+          >
             Create an account
           </Link>
         </>

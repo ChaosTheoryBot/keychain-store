@@ -60,10 +60,14 @@ async function runBrowserAuth(
         success: null,
       };
     }
+    const nextPath =
+      next.startsWith("/") && !next.startsWith("//") ? next : "/account";
     const { error } = await supabase.auth.signUp({
       email,
       password,
-      options: { emailRedirectTo: `${origin}/auth/callback` },
+      options: {
+        emailRedirectTo: `${origin}/auth/callback?next=${encodeURIComponent(nextPath)}`,
+      },
     });
     if (error) return { error: error.message, success: null };
     return {
