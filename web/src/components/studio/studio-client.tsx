@@ -17,8 +17,11 @@ import {
   DEFAULT_CUSTOMER_LOOP_SIDE,
   customerShapeToEditor,
   hasLogoOrWords,
+  studioLogoKey,
+  studioLogoOrWordsChanged,
   type CustomerLoopSide,
   type CustomerShape,
+  type GeneratedStudioInputs,
 } from "@/lib/studio/customer-flow";
 import { readStudioJson } from "@/lib/studio/read-json";
 
@@ -91,9 +94,12 @@ export function StudioClient({ signedIn, userEmail }: Props) {
   const [result, setResult] = useState<GenResult | null>(null);
   const [history, setHistory] = useState<HistoryItem[]>([]);
   const [confirmed, setConfirmed] = useState(false);
+  const [generatedInputs, setGeneratedInputs] =
+    useState<GeneratedStudioInputs | null>(null);
 
   function clearLogo() {
     setLogoFile(null);
+    setConfirmed(false);
     if (logoInputRef.current) logoInputRef.current.value = "";
   }
 
@@ -152,6 +158,9 @@ export function StudioClient({ signedIn, userEmail }: Props) {
       return null;
     }
 
+    const generatedLogoKey = studioLogoKey(logoFile);
+    const generatedWords = words.trim();
+
     const form = new FormData();
     form.set("style", DEFAULT_STUDIO_STYLE);
     form.set("shape", shape);
@@ -177,6 +186,7 @@ export function StudioClient({ signedIn, userEmail }: Props) {
     }
     const next = data as unknown as GenResult;
     setResult(next);
+    setGeneratedInputs({ logoKey: generatedLogoKey, words: generatedWords });
     setStep("result");
     window.scrollTo({ top: 0, behavior: "auto" });
     await loadHistory();
@@ -269,6 +279,11 @@ export function StudioClient({ signedIn, userEmail }: Props) {
 
   const editor = customerShapeToEditor(shape);
   const canGenerate = hasLogoOrWords(Boolean(logoFile), words);
+  const inputsChanged = studioLogoOrWordsChanged(generatedInputs, {
+    logoKey: studioLogoKey(logoFile),
+    words,
+  });
+  const canGenerateAgain = step === "result" && inputsChanged;
   const canConfirm = signedIn && !busy && !confirmed && result != null;
   const configureHref = result
     ? `/configure?design=${encodeURIComponent(result.designId)}&shape=${encodeURIComponent(editor.plateShape)}&roundness=${encodeURIComponent(String(editor.cornerRoundness))}&loop=${encodeURIComponent(loopSide)}`
@@ -314,7 +329,10 @@ export function StudioClient({ signedIn, userEmail }: Props) {
                 type="file"
                 accept="image/png,image/jpeg,image/webp,image/*"
                 className="mt-2 block w-full text-sm text-charcoal file:mr-3 file:rounded-full file:border-0 file:bg-accent file:px-4 file:py-2 file:text-sm file:font-semibold file:text-accent-foreground"
-                onChange={(e) => setLogoFile(e.target.files?.[0] ?? null)}
+                onChange={(e) => {
+                  setLogoFile(e.target.files?.[0] ?? null);
+                  setConfirmed(false);
+                }}
               />
             </label>
             <span className="mt-1 block text-xs font-normal text-muted">
@@ -343,7 +361,10 @@ export function StudioClient({ signedIn, userEmail }: Props) {
               type="text"
               value={words}
               maxLength={48}
-              onChange={(e) => setWords(e.target.value)}
+              onChange={(e) => {
+                setWords(e.target.value);
+                setConfirmed(false);
+              }}
               className="mt-2 w-full rounded-xl border border-border bg-background-elevated px-3 py-2.5 text-sm outline-none ring-accent focus:ring-2"
               placeholder="Add words if you want them on the keychain"
             />
@@ -492,6 +513,21 @@ export function StudioClient({ signedIn, userEmail }: Props) {
             </button>
           ) : null}
           {step === "settings" && !canGenerate ? (
+            <p className="self-center text-sm text-muted">
+              Add a logo, words, or both to generate.
+            </p>
+          ) : null}
+          {canGenerateAgain ? (
+            <button
+              type="button"
+              disabled={busy || !signedIn || !canGenerate}
+              onClick={() => void onGenerate(false)}
+              className="min-h-12 rounded-full bg-accent px-5 py-3 text-sm font-semibold text-accent-foreground transition hover:bg-accent-hover disabled:opacity-50"
+            >
+              {busy ? "Working…" : "Generate again"}
+            </button>
+          ) : null}
+          {canGenerateAgain && !canGenerate ? (
             <p className="self-center text-sm text-muted">
               Add a logo, words, or both to generate.
             </p>

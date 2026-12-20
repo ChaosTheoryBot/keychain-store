@@ -8,6 +8,8 @@ import {
   resolveCustomerLoopDiameterMm,
   resolveCustomerLoopSide,
   resolveStoreColor,
+  studioLogoKey,
+  studioLogoOrWordsChanged,
 } from "@/lib/studio/customer-flow";
 import { DEFAULT_EDITOR_SETTINGS } from "@/lib/studio/editor-settings";
 import { fitRgbaToMaxEdge } from "@/lib/image-pipeline/fit-rgba";
@@ -100,6 +102,51 @@ describe("customer studio settings flow", () => {
     );
     expect(route).toMatch(/logo_or_words_required/);
     expect(route).toMatch(/hasLogoOrWords/);
+  });
+
+  it("offers generate again when the logo or words change after a result", () => {
+    const firstLogo = studioLogoKey({
+      name: "logo.png",
+      size: 1200,
+      lastModified: 10,
+    });
+    const nextLogo = studioLogoKey({
+      name: "other.png",
+      size: 1400,
+      lastModified: 11,
+    });
+    const generated = { logoKey: firstLogo, words: "Ace" };
+
+    expect(
+      studioLogoOrWordsChanged(generated, { logoKey: firstLogo, words: "Ace" }),
+    ).toBe(false);
+    expect(
+      studioLogoOrWordsChanged(generated, { logoKey: nextLogo, words: "Ace" }),
+    ).toBe(true);
+    expect(
+      studioLogoOrWordsChanged(generated, { logoKey: firstLogo, words: "Go" }),
+    ).toBe(true);
+    expect(
+      studioLogoOrWordsChanged(
+        { logoKey: "", words: "" },
+        { logoKey: firstLogo, words: "" },
+      ),
+    ).toBe(true);
+    expect(
+      studioLogoOrWordsChanged(
+        { logoKey: firstLogo, words: "" },
+        { logoKey: firstLogo, words: "New words" },
+      ),
+    ).toBe(true);
+
+    const client = readFileSync(
+      join(__dirname, "../components/studio/studio-client.tsx"),
+      "utf8",
+    );
+    expect(client).toMatch(/Generate again/);
+    expect(client).toMatch(/canGenerateAgain/);
+    expect(client).toMatch(/studioLogoOrWordsChanged/);
+    expect(client).toMatch(/onGenerate\(false\)/);
   });
 
   it("appends change requests only after generation", () => {
