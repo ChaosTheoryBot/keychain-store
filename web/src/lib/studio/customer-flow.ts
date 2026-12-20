@@ -149,7 +149,7 @@ export function composeStudioInstructions(input: StudioSettingsInput): string {
   const lines = [
     "Create a manufacturable keychain image from these customer settings.",
     input.hasLogo
-      ? "Use the uploaded logo as the subject. The whole uploaded file is the logo. Keep every word, letter, and graphic in that file. Do not drop lettering that is part of the logo."
+      ? "Use the uploaded logo as the subject. The whole uploaded file is the logo. Keep every word, letter, and graphic in that file. Do not drop lettering that is part of the logo. Remove any remaining background from the uploaded logo and place the logo on the chosen plate color. Do not keep a white, gray, photo, or preview-plate background from the upload. Delete trademark signs such as ®, ©, and ™, including tiny drawn marks, because they are too small to print. Keep the words and the graphic."
       : "No logo was uploaded. Design the keychain around the requested words.",
     words
       ? `Include these additional words exactly: "${words}".`

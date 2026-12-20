@@ -12,6 +12,7 @@ import { AllSalesFinalNotice } from "@/components/legal/all-sales-final-notice";
 import { quoteCart } from "@/lib/cart/quote-lines";
 import { QuantityChooser } from "@/components/ui/quantity-chooser";
 import { PricingSummary } from "@/components/ui/pricing-summary";
+import { ProtectedArtwork } from "@/components/studio/protected-artwork";
 
 type Props = {
   signedIn: boolean;
@@ -303,10 +304,13 @@ export function CartClient({
                 >
                   <div className="flex flex-col gap-4 sm:flex-row">
                     <div className="w-full max-w-[9rem] shrink-0">
-                      {line.previewUrl ? (
-                        // eslint-disable-next-line @next/next/no-img-element
-                        <img
-                          src={line.previewUrl}
+                      {line.previewUrl || line.designId ? (
+                        <ProtectedArtwork
+                          src={
+                            line.designId
+                              ? `/api/studio/preview?designId=${encodeURIComponent(line.designId)}`
+                              : line.previewUrl
+                          }
                           alt="Cart line design"
                           className="aspect-square w-full rounded-xl bg-warm-wash object-contain"
                         />

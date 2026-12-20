@@ -7,6 +7,7 @@
 
 import { MANUFACTURING_TOLERANCE_MM } from "@/config/manufacturing-tolerance";
 import { analyzeBackgroundRemoval } from "@/lib/image-pipeline/background-mask";
+import { looksLikePhotoOrGradient } from "@/lib/image-pipeline/flatten-logo";
 
 export type QualityOutcome = "accept" | "accept_with_warning" | "reject";
 
@@ -466,8 +467,8 @@ export function assessArtworkQuality(input: QualityGateInput): QualityAssessment
     });
   }
 
-  // Photos/gradients: too many color buckets
-  if (uniqueColorsApprox > 120) {
+  // Photos/gradients: too many color buckets, or a smooth ramp with fewer buckets
+  if (uniqueColorsApprox > 120 || looksLikePhotoOrGradient(rgba, width, height)) {
     reasons.push({
       code: "photo_like",
       severity: "reject",

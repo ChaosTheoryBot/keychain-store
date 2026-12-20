@@ -1,10 +1,9 @@
 import { NextResponse } from "next/server";
 import { requireStudioUser } from "@/lib/studio/authz";
-import { studioConfig } from "@/config/studio";
-import { createSignedUrl } from "@/lib/storage/signed-url";
 import { getPublicSupabaseEnv } from "@/lib/env";
 import { resolveStudioSession } from "@/lib/studio/session";
 import { customerPreviewAssetId } from "@/lib/studio/customer-preview";
+import { customerPreviewPath } from "@/lib/studio/customer-preview-path";
 import { createClient } from "@/lib/supabase/server";
 
 export const dynamic = "force-dynamic";
@@ -55,13 +54,7 @@ export async function GET() {
           .eq("id", assetId)
           .maybeSingle();
         if (asset && asset.user_id === authz.user.id) {
-          const signed = await createSignedUrl(
-            supabase,
-            asset.storage_bucket as string,
-            asset.storage_path as string,
-            studioConfig.storage.signedUrlSeconds,
-          );
-          if ("signedUrl" in signed) previewUrl = signed.signedUrl;
+          previewUrl = customerPreviewPath(design.id as string);
         }
       }
       return {

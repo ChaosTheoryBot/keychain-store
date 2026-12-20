@@ -15,7 +15,7 @@ import { getPublicSupabaseEnv } from "@/lib/env";
 import { createClient } from "@/lib/supabase/server";
 import { loadAvailableFilaments } from "@/lib/studio/load-filaments";
 import { decodeAndValidateUpload, encodePng } from "@/lib/uploads/decode";
-import { simplifyUploadedLogoIfNeeded } from "@/lib/image-pipeline/flatten-logo";
+import { cleanUploadedLogo } from "@/lib/image-pipeline/clean-uploaded-logo";
 import {
   analyzeLogoElements,
   designExceedsColorLimit,
@@ -217,19 +217,23 @@ export async function POST(request: Request) {
           { status: 400 },
         );
       }
-      const simplified = simplifyUploadedLogoIfNeeded(
+      const cleaned = cleanUploadedLogo(
         decoded.rgba,
         decoded.widthPx,
         decoded.heightPx,
       );
       decodedLogo = {
-        rgba: simplified.rgba,
+        rgba: cleaned.rgba,
         widthPx: decoded.widthPx,
         heightPx: decoded.heightPx,
       };
-      if (simplified.simplified) {
+      if (
+        cleaned.simplified ||
+        cleaned.backgroundRemoved ||
+        cleaned.trademarksRemoved
+      ) {
         sourceBytes = new Uint8Array(
-          encodePng(simplified.rgba, decoded.widthPx, decoded.heightPx),
+          encodePng(cleaned.rgba, decoded.widthPx, decoded.heightPx),
         );
         sourceMime = "image/png";
         sourceFilename = sourceFilename ?? "logo.png";

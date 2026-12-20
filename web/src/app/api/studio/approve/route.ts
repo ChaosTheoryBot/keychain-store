@@ -24,7 +24,6 @@ import {
 import { PNG } from "pngjs";
 import {
   buildUserObjectPath,
-  createSignedUrl,
   uploadPrivateBytes,
 } from "@/lib/storage/signed-url";
 import { studioConfig } from "@/config/studio";
@@ -645,12 +644,7 @@ export async function POST(request: Request) {
   let previewUrl: string | null = null;
   // Customer preview stays the generated design they confirmed.
   if (asset.storage_bucket && asset.storage_path) {
-    const signed = await createSignedUrl(
-      supabase,
-      asset.storage_bucket as string,
-      asset.storage_path as string,
-    );
-    if ("signedUrl" in signed) previewUrl = signed.signedUrl;
+    previewUrl = `/api/studio/preview?designId=${encodeURIComponent(parsed.designId)}`;
   }
 
   const userNote =

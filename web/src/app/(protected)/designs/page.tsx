@@ -3,9 +3,8 @@ import { redirect } from "next/navigation";
 import { DesignsClient } from "@/components/account/designs-client";
 import { getPublicSupabaseEnv } from "@/lib/env";
 import { createClient, getSessionUser } from "@/lib/supabase/server";
-import { createSignedUrl } from "@/lib/storage/signed-url";
-import { studioConfig } from "@/config/studio";
 import { customerPreviewAssetId } from "@/lib/studio/customer-preview";
+import { customerPreviewPath } from "@/lib/studio/customer-preview-path";
 
 export const dynamic = "force-dynamic";
 
@@ -43,13 +42,7 @@ export default async function DesignsPage() {
         .eq("id", assetId)
         .maybeSingle();
       if (asset?.storage_path) {
-        const signed = await createSignedUrl(
-          supabase,
-          (asset.storage_bucket as string) ||
-            studioConfig.storage.outputsBucket,
-          asset.storage_path as string,
-        );
-        if (!("error" in signed)) previewUrl = signed.signedUrl;
+        previewUrl = customerPreviewPath(d.id as string);
       }
     }
     if (!previewUrl) {
@@ -61,13 +54,7 @@ export default async function DesignsPage() {
         .limit(1)
         .maybeSingle();
       if (latest?.storage_path) {
-        const signed = await createSignedUrl(
-          supabase,
-          (latest.storage_bucket as string) ||
-            studioConfig.storage.outputsBucket,
-          latest.storage_path as string,
-        );
-        if (!("error" in signed)) previewUrl = signed.signedUrl;
+        previewUrl = customerPreviewPath(d.id as string);
       }
     }
     rows.push({
