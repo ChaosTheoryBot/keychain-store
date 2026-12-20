@@ -70,7 +70,7 @@ export const FALLBACK_CONSTRAINTS = {
   default_thickness_mm: 2,
   default_width_mm: 75,
   default_height_mm: 75,
-  hole_diameter_mm: 5,
+  hole_diameter_mm: 6,
   ring_wall_mm: 2.5,
   /** AMS hard limit — total filaments incl. base/body, border, artwork, text. */
   max_colors: 4,

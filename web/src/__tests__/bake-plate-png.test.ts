@@ -149,4 +149,77 @@ describe("bakeKeychainPlatePng", () => {
     }
     expect(redRim).toBeGreaterThan(20);
   });
+
+  it("keeps the owner loop hole the same size with the border on or off", () => {
+    const logo = solidLogo(64, 64, [26, 26, 26]);
+    const measureClearHole = (pngBuf: Buffer) => {
+      const decoded = PNG.sync.read(pngBuf);
+      const { width, height, data } = decoded;
+      const seen = new Uint8Array(width * height);
+      let best = 0;
+      const isClear = (x: number, y: number) =>
+        (data[(y * width + x) * 4 + 3] ?? 0) < 16;
+      for (let y = 0; y < Math.floor(height * 0.4); y++) {
+        for (let x = 0; x < width; x++) {
+          const start = y * width + x;
+          if (seen[start] || !isClear(x, y)) continue;
+          const stack = [start];
+          seen[start] = 1;
+          let minX = x;
+          let maxX = x;
+          let touchesBorder = false;
+          let count = 0;
+          while (stack.length) {
+            const idx = stack.pop()!;
+            const cx = idx % width;
+            const cy = (idx - cx) / width;
+            count++;
+            minX = Math.min(minX, cx);
+            maxX = Math.max(maxX, cx);
+            if (cx === 0 || cy === 0 || cx === width - 1 || cy === height - 1) {
+              touchesBorder = true;
+            }
+            for (const [nx, ny] of [
+              [cx + 1, cy],
+              [cx - 1, cy],
+              [cx, cy + 1],
+              [cx, cy - 1],
+            ] as const) {
+              if (nx < 0 || ny < 0 || nx >= width || ny >= height) continue;
+              const nidx = ny * width + nx;
+              if (seen[nidx] || !isClear(nx, ny)) continue;
+              seen[nidx] = 1;
+              stack.push(nidx);
+            }
+          }
+          if (!touchesBorder && count > 20) best = Math.max(best, maxX - minX + 1);
+        }
+      }
+      return best;
+    };
+
+    const plain = bakeKeychainPlatePng({
+      ...logo,
+      shape: "shape",
+      cornerRoundness: 0,
+      holePlacement: "top",
+      outSizePx: 512,
+      backingColor: { r: 245, g: 245, b: 240 },
+    });
+    const bordered = bakeKeychainPlatePng({
+      ...logo,
+      shape: "shape",
+      cornerRoundness: 0,
+      holePlacement: "top",
+      outSizePx: 512,
+      backingColor: { r: 245, g: 245, b: 240 },
+      borderColor: { r: 220, g: 38, b: 38 },
+    });
+    expect(plain.hole.radiusMm).toBe(3);
+    expect(bordered.hole.radiusMm).toBe(3);
+    const plainPx = measureClearHole(plain.png);
+    const borderedPx = measureClearHole(bordered.png);
+    expect(plainPx).toBeGreaterThan(20);
+    expect(borderedPx).toBe(plainPx);
+  }, 20_000);
 });

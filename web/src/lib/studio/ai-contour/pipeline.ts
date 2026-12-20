@@ -164,7 +164,7 @@ export async function runAiContourPipeline(
   );
   const loopDiameterMm = hasCustomerEdits
     ? editor.loopDiameterMm
-    : decisions.loopInnerDiameterMm;
+    : PRINT_DEFAULTS.holeDiameterMm;
   const wallMm = PRINT_DEFAULTS.holeWallMm;
 
   const baked = bakeKeychainPlatePng({

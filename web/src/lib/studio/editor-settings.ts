@@ -176,7 +176,8 @@ export function seedEditorFromDecisions(
     contourThicknessMm: current?.contourThicknessMm ?? decisions.contourOffsetMm,
     backingColor: current?.backingColor ?? decisions.backingColor.hex,
     loopPosition: current?.loopPosition ?? decisions.loopPosition,
-    loopDiameterMm: current?.loopDiameterMm ?? decisions.loopInnerDiameterMm,
+    loopDiameterMm:
+      current?.loopDiameterMm ?? DEFAULT_EDITOR_SETTINGS.loopDiameterMm,
     bridgeThicknessMm: current?.bridgeThicknessMm ?? decisions.bridgeWidthMm,
     shapeStyle: current?.shapeStyle ?? "natural_contour",
   });
