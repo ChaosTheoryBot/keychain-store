@@ -93,6 +93,36 @@ describe("bakeKeychainPlatePng", () => {
     expect(holeClear).toBe(true);
   });
 
+  it("sizes a sharp corner plate from a non-square logo", () => {
+    const logo = solidLogo(120, 40);
+    const baked = bakeKeychainPlatePng({
+      ...logo,
+      shape: "shape",
+      cornerRoundness: 0,
+      holePlacement: "top",
+      outSizePx: 256,
+    });
+    expect(baked.widthMm).toBeGreaterThan(baked.heightMm);
+    expect(baked.widthMm / baked.heightMm).toBeGreaterThan(1.4);
+    const decoded = PNG.sync.read(baked.png);
+    expect(decoded.width).toBeGreaterThan(decoded.height);
+    const rounded = bakeKeychainPlatePng({
+      ...logo,
+      shape: "shape",
+      cornerRoundness: 0.45,
+      holePlacement: "top",
+      outSizePx: 256,
+    });
+    expect(rounded.widthMm).toBeGreaterThan(rounded.heightMm);
+    const contour = bakeKeychainPlatePng({
+      ...logo,
+      shape: "contour",
+      holePlacement: "top",
+      outSizePx: 256,
+    });
+    expect(contour.widthMm).toBeGreaterThan(contour.heightMm);
+  });
+
   it("paints a chosen border color on the plate margin", () => {
     const logo = solidLogo(64, 64, [26, 26, 26]);
     const baked = bakeKeychainPlatePng({

@@ -99,6 +99,8 @@ describe("customer studio settings flow", () => {
     expect(instructions).toMatch(/No logo was uploaded/i);
     expect(instructions).toContain('Include these additional words exactly: "Ace"');
     expect(instructions).toMatch(/sharp corners/i);
+    expect(instructions).not.toMatch(/square plate/i);
+    expect(instructions).toMatch(/sized to the requested words/i);
 
     const client = readFileSync(
       join(__dirname, "../components/studio/studio-client.tsx"),
@@ -257,6 +259,48 @@ describe("customer studio settings flow", () => {
     });
     expect(customerShapeToEditor("rounded").shapeStyle).toBe("rounded_rectangle");
     expect(customerShapeToEditor("contour").plateShape).toBe("contour");
+  });
+
+  it("sizes a corner plate from the uploaded logo instead of forcing a square", () => {
+    const instructions = composeStudioInstructions({
+      hasLogo: true,
+      words: "",
+      shape: "corner",
+      backgroundName: "Navy",
+      backgroundHex: "#1B2A4A",
+      logoWidthPx: 320,
+      logoHeightPx: 80,
+    });
+    expect(instructions).toMatch(/sharp corners/i);
+    expect(instructions).toMatch(/sized to the uploaded logo's width, height, and proportions/i);
+    expect(instructions).toContain("320 by 80 pixels");
+    expect(instructions).toMatch(/wide logo needs a wide plate/i);
+    expect(instructions).toMatch(/Do not make the plate square unless the logo itself is square/i);
+    expect(instructions).not.toMatch(/square plate/i);
+
+    const rounded = composeStudioInstructions({
+      hasLogo: true,
+      words: "",
+      shape: "rounded",
+      backgroundName: "Navy",
+      backgroundHex: "#1B2A4A",
+      logoWidthPx: 320,
+      logoHeightPx: 80,
+    });
+    expect(rounded).toMatch(/rounded rectangle plate/i);
+    expect(rounded).not.toMatch(/square plate/i);
+
+    const contour = composeStudioInstructions({
+      hasLogo: true,
+      words: "",
+      shape: "contour",
+      backgroundName: "Navy",
+      backgroundHex: "#1B2A4A",
+      logoWidthPx: 320,
+      logoHeightPx: 80,
+    });
+    expect(contour).toMatch(/contour plate that follows the subject outline/i);
+    expect(contour).not.toMatch(/square plate/i);
   });
 
   it("snaps an unlisted background onto a store color", () => {
