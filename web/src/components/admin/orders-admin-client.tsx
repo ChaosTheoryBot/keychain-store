@@ -104,6 +104,42 @@ export function OrdersAdminClient({ orders }: { orders: AdminOrderRow[] }) {
 
   const testCount = orders.filter((o) => o.isTest).length;
 
+  function rejectOrder(order: AdminOrderRow) {
+    const paid = ["paid", "in_production", "shipped"].includes(order.status);
+    const ok = window.confirm(
+      paid
+        ? `Reject order ${order.id.slice(0, 8)} and refund ${order.totalLabel} in full? This refund is real money and cannot be undone.`
+        : `Reject unpaid order ${order.id.slice(0, 8)}? No charge or refund will be made.`,
+    );
+    if (!ok) return;
+    setMessage(null);
+    startTransition(() => {
+      void (async () => {
+        const postReject = (confirmRefund: boolean) =>
+          fetch(`/api/admin/orders/${order.id}/reject`, {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({ confirmRefund }),
+          });
+        let res = await postReject(paid);
+        let data = await res.json().catch(() => ({}));
+        if (!res.ok && data.code === "confirm_refund_required") {
+          const refundOk = window.confirm(
+            `Order ${order.id.slice(0, 8)} was paid. Rejecting will refund ${order.totalLabel} in full. Continue?`,
+          );
+          if (!refundOk) return;
+          res = await postReject(true);
+          data = await res.json().catch(() => ({}));
+        }
+        if (!res.ok) {
+          setMessage(data.error ?? "Could not reject order");
+          return;
+        }
+        window.location.reload();
+      })();
+    });
+  }
+
   function setStatus(orderId: string, status: string) {
     setMessage(null);
     startTransition(() => {
@@ -320,6 +356,7 @@ export function OrdersAdminClient({ orders }: { orders: AdminOrderRow[] }) {
                 <th className="px-3 py-3 font-medium">Ship to</th>
                 <th className="px-3 py-3 font-medium">Status</th>
                 <th className="px-3 py-3 font-medium">Total</th>
+                <th className="px-3 py-3 font-medium">Reject</th>
               </tr>
             </thead>
             <tbody>
@@ -468,6 +505,22 @@ export function OrdersAdminClient({ orders }: { orders: AdminOrderRow[] }) {
                   </td>
                   <td className="px-3 py-3 align-top font-medium">
                     {o.isQuote ? "Quote" : o.totalLabel}
+                  </td>
+                  <td className="px-3 py-3 align-top">
+                    {o.status !== "cancelled" &&
+                    o.status !== "refunded" &&
+                    o.status !== "completed" ? (
+                      <button
+                        type="button"
+                        disabled={pending}
+                        onClick={() => rejectOrder(o)}
+                        className="rounded-md border border-red-300 bg-red-50 px-2 py-1 text-xs font-semibold text-red-800"
+                      >
+                        Reject
+                      </button>
+                    ) : (
+                      <span className="text-xs text-muted">—</span>
+                    )}
                   </td>
                 </tr>
               ))}
