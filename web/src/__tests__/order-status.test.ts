@@ -17,6 +17,10 @@ describe("order status transitions", () => {
     expect(canTransition("pending_payment", "shipped")).toBe(false);
   });
 
+  it("allows pending_payment → refunded when payment captured before webhook", () => {
+    expect(canTransition("pending_payment", "refunded")).toBe(true);
+  });
+
   it("allows paid → in_production → shipped → completed", () => {
     expect(canTransition("paid", "in_production")).toBe(true);
     expect(canTransition("in_production", "shipped")).toBe(true);

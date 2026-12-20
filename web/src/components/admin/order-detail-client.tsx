@@ -98,6 +98,45 @@ export function OrderDetailClient({ detail }: Props) {
     });
   }
 
+  function rejectOrder() {
+    const status = order.status as OrderStatus;
+    const paid = ["paid", "in_production", "shipped"].includes(status);
+    const amount = money(
+      Number(order.total_cents),
+      String(order.currency ?? "usd"),
+    );
+    const ok = window.confirm(
+      paid
+        ? `Reject this paid order and refund ${amount} in full? This refund is real money and cannot be undone.`
+        : "Reject this unpaid order? No charge or refund will be made.",
+    );
+    if (!ok) return;
+    setError(null);
+    startTransition(async () => {
+      const postReject = (confirmRefund: boolean) =>
+        fetch(`/api/admin/orders/${orderId}/reject`, {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ confirmRefund }),
+        });
+      let res = await postReject(paid);
+      let body = await res.json().catch(() => ({}));
+      if (!res.ok && body.code === "confirm_refund_required") {
+        const refundOk = window.confirm(
+          `This order was paid. Rejecting will refund ${amount} in full. Continue?`,
+        );
+        if (!refundOk) return;
+        res = await postReject(true);
+        body = await res.json().catch(() => ({}));
+      }
+      if (!res.ok) {
+        setError(body.error ?? `Reject failed (${res.status})`);
+        return;
+      }
+      router.refresh();
+    });
+  }
+
   function runJobAction(jobId: string, action: string) {
     setError(null);
     startTransition(async () => {
@@ -208,6 +247,18 @@ export function OrderDetailClient({ detail }: Props) {
           >
             Mark shipped
           </ActionButton>
+          {order.status !== "cancelled" &&
+          order.status !== "refunded" &&
+          order.status !== "completed" ? (
+            <button
+              type="button"
+              disabled={pending}
+              onClick={rejectOrder}
+              className="rounded-md border border-red-300 bg-red-50 px-3 py-2 text-sm font-semibold text-red-800 transition hover:border-red-500 disabled:opacity-50"
+            >
+              Reject order
+            </button>
+          ) : null}
         </div>
       </div>
 

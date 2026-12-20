@@ -1,11 +1,14 @@
 import { NextResponse } from "next/server";
 import { z } from "zod";
 import { requireAdminApi } from "@/lib/admin/authz";
+import { rejectOwnerOrder } from "@/lib/orders/reject";
 import {
   assertTransition,
   ORDER_STATUSES,
   type OrderStatus,
 } from "@/lib/orders/status";
+import { getStripe } from "@/lib/stripe/client";
+import { createServiceRoleClient } from "@/lib/supabase/admin";
 import { createClient, getSessionUser } from "@/lib/supabase/server";
 
 export const dynamic = "force-dynamic";
@@ -37,7 +40,7 @@ export async function POST(request: Request, ctx: Ctx) {
     return NextResponse.json({ error: "Invalid body" }, { status: 400 });
   }
 
-  const supabase = await createClient();
+  const supabase = createServiceRoleClient() ?? (await createClient());
   const { data: order } = await supabase
     .from("orders")
     .select("id, status")
@@ -47,8 +50,49 @@ export async function POST(request: Request, ctx: Ctx) {
     return NextResponse.json({ error: "Order not found" }, { status: 404 });
   }
 
+  const current = order.status as OrderStatus;
+
+  if (parsed.status === "refunded") {
+    return NextResponse.json(
+      {
+        error: "Use Reject on a paid order to issue a Stripe refund.",
+        code: "use_reject",
+      },
+      { status: 409 },
+    );
+  }
+
+  if (parsed.status === "cancelled") {
+    if (current !== "pending_payment") {
+      return NextResponse.json(
+        {
+          error:
+            "Use Reject to cancel a paid order. Reject issues a full Stripe refund.",
+          code: "use_reject",
+        },
+        { status: 409 },
+      );
+    }
+    const result = await rejectOwnerOrder(supabase, getStripe(), {
+      orderId,
+      actorId: authz.user.id,
+      confirmRefund: false,
+    });
+    if (!result.ok) {
+      return NextResponse.json(
+        {
+          error: result.error,
+          code: result.code,
+          orderStatus: result.orderStatus ?? null,
+        },
+        { status: result.status },
+      );
+    }
+    return NextResponse.json({ ok: true, status: result.status });
+  }
+
   try {
-    assertTransition(order.status as OrderStatus, parsed.status);
+    assertTransition(current, parsed.status);
   } catch (err) {
     return NextResponse.json(
       {

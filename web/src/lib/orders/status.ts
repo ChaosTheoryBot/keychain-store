@@ -18,7 +18,7 @@ export type OrderStatus = (typeof ORDER_STATUSES)[number];
 
 /** Allowed transitions. Client success page must never force these. */
 const ALLOWED: Record<OrderStatus, readonly OrderStatus[]> = {
-  pending_payment: ["paid", "cancelled"],
+  pending_payment: ["paid", "cancelled", "refunded"],
   paid: ["in_production", "cancelled", "refunded"],
   in_production: ["shipped", "cancelled", "refunded"],
   shipped: ["completed", "refunded"],
