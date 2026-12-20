@@ -2,6 +2,7 @@
 
 import { useCallback, useEffect, useRef, useState } from "react";
 import { DEFAULT_STUDIO_STYLE } from "@/config/studio";
+import { PRINT_LIMITS } from "@/config/print-defaults";
 import { DEFAULT_EDITOR_SETTINGS } from "@/lib/studio/editor-settings";
 import { GenerationProgress } from "@/components/studio/generation-progress";
 import {
@@ -10,9 +11,13 @@ import {
 } from "@/lib/studio/generation-stages";
 import { resolveConfirmAssetId } from "@/lib/studio/confirm-asset";
 import {
+  CUSTOMER_LOOP_SIDE_OPTIONS,
   CUSTOMER_SHAPE_OPTIONS,
+  DEFAULT_CUSTOMER_LOOP_DIAMETER_MM,
+  DEFAULT_CUSTOMER_LOOP_SIDE,
   customerShapeToEditor,
   hasLogoOrWords,
+  type CustomerLoopSide,
   type CustomerShape,
 } from "@/lib/studio/customer-flow";
 import { readStudioJson } from "@/lib/studio/read-json";
@@ -70,6 +75,12 @@ export function StudioClient({ signedIn, userEmail }: Props) {
   const logoInputRef = useRef<HTMLInputElement>(null);
   const [words, setWords] = useState("");
   const [shape, setShape] = useState<CustomerShape>("contour");
+  const [loopSide, setLoopSide] = useState<CustomerLoopSide>(
+    DEFAULT_CUSTOMER_LOOP_SIDE,
+  );
+  const [loopDiameterMm, setLoopDiameterMm] = useState(
+    DEFAULT_CUSTOMER_LOOP_DIAMETER_MM,
+  );
   const [filaments, setFilaments] = useState<FilamentOption[]>(FALLBACK_COLORS);
   const [backgroundColor, setBackgroundColor] = useState("#1A1A1A");
   const [wordColor, setWordColor] = useState("#F5F5F0");
@@ -146,6 +157,8 @@ export function StudioClient({ signedIn, userEmail }: Props) {
     form.set("shape", shape);
     form.set("words", words.trim());
     form.set("backgroundColor", backgroundColor);
+    form.set("loopSide", loopSide);
+    form.set("loopDiameterMm", String(loopDiameterMm));
     if (words.trim()) form.set("wordColor", wordColor);
     if (regenerate && changes.trim()) form.set("changes", changes.trim());
     if (regenerate && result?.designId) form.set("designId", result.designId);
@@ -208,12 +221,12 @@ export function StudioClient({ signedIn, userEmail }: Props) {
         designId: result.designId,
         shape: editor.plateShape,
         cornerRoundness: editor.cornerRoundness,
-        holePlacement: DEFAULT_EDITOR_SETTINGS.loopPosition,
+        holePlacement: loopSide,
         sizeMm: DEFAULT_EDITOR_SETTINGS.sizeMm,
         contourThicknessMm: DEFAULT_EDITOR_SETTINGS.contourThicknessMm,
         smoothness: DEFAULT_EDITOR_SETTINGS.smoothness,
         backingColor: backgroundColor,
-        loopDiameterMm: DEFAULT_EDITOR_SETTINGS.loopDiameterMm,
+        loopDiameterMm,
         bridgeThicknessMm: DEFAULT_EDITOR_SETTINGS.bridgeThicknessMm,
         shapeStyle: editor.shapeStyle,
       };
@@ -258,7 +271,7 @@ export function StudioClient({ signedIn, userEmail }: Props) {
   const canGenerate = hasLogoOrWords(Boolean(logoFile), words);
   const canConfirm = signedIn && !busy && !confirmed && result != null;
   const configureHref = result
-    ? `/configure?design=${encodeURIComponent(result.designId)}&shape=${encodeURIComponent(editor.plateShape)}&roundness=${encodeURIComponent(String(editor.cornerRoundness))}&loop=${encodeURIComponent(DEFAULT_EDITOR_SETTINGS.loopPosition)}`
+    ? `/configure?design=${encodeURIComponent(result.designId)}&shape=${encodeURIComponent(editor.plateShape)}&roundness=${encodeURIComponent(String(editor.cornerRoundness))}&loop=${encodeURIComponent(loopSide)}`
     : "/configure";
 
   return (
@@ -271,9 +284,9 @@ export function StudioClient({ signedIn, userEmail }: Props) {
           Design your keychain
         </h1>
         <p className="mt-3 max-w-xl text-muted">
-          Add a logo, words, or both, then choose shape and store colors. Those
-          settings are the instructions for the AI. After the image is generated,
-          you can ask for changes.
+          Add a logo, words, or both, then choose shape, loop, and store colors.
+          Those settings are the instructions for the AI. After the image is
+          generated, you can ask for changes.
         </p>
 
         {!signedIn ? (
@@ -355,6 +368,42 @@ export function StudioClient({ signedIn, userEmail }: Props) {
               ))}
             </div>
           </fieldset>
+
+          <fieldset>
+            <legend className="text-sm font-medium text-charcoal">Loop side</legend>
+            <div className="mt-2 flex flex-wrap gap-2">
+              {CUSTOMER_LOOP_SIDE_OPTIONS.map((option) => (
+                <button
+                  key={option.id}
+                  type="button"
+                  onClick={() => setLoopSide(option.id)}
+                  className={`min-h-12 rounded-full px-5 py-3 text-sm font-semibold ${
+                    loopSide === option.id
+                      ? "bg-accent text-accent-foreground"
+                      : "border border-border bg-background-elevated text-charcoal"
+                  }`}
+                >
+                  {option.label}
+                </button>
+              ))}
+            </div>
+          </fieldset>
+
+          <label className="block text-sm font-medium text-charcoal">
+            Loop diameter
+            <input
+              type="range"
+              min={PRINT_LIMITS.minHoleDiameterMm}
+              max={PRINT_LIMITS.maxHoleDiameterMm}
+              step={0.5}
+              value={loopDiameterMm}
+              onChange={(e) => setLoopDiameterMm(Number(e.target.value))}
+              className="mt-2 w-full accent-[var(--accent)]"
+            />
+            <span className="mt-1 block text-xs font-normal text-muted">
+              {loopDiameterMm} mm
+            </span>
+          </label>
 
           <fieldset>
             <legend className="text-sm font-medium text-charcoal">

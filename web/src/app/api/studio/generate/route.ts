@@ -19,6 +19,8 @@ import {
   customerShapeToEditor,
   hasLogoOrWords,
   isCustomerShape,
+  resolveCustomerLoopDiameterMm,
+  resolveCustomerLoopSide,
   resolveStoreColor,
   wordsMeetLimit,
 } from "@/lib/studio/customer-flow";
@@ -68,6 +70,8 @@ export async function POST(request: Request) {
     shape: "corner" | "rounded" | "contour";
     backgroundColor: string;
     wordColor: string;
+    loopSide: "top" | "left" | "right" | "bottom";
+    loopDiameterMm: number;
     changes: string;
   } | null = null;
   let snappedBackground: string | undefined;
@@ -102,6 +106,10 @@ export async function POST(request: Request) {
           shape: shapeRaw,
           backgroundColor: String(form.get("backgroundColor") ?? ""),
           wordColor: String(form.get("wordColor") ?? ""),
+          loopSide: resolveCustomerLoopSide(form.get("loopSide")),
+          loopDiameterMm: resolveCustomerLoopDiameterMm(
+            form.get("loopDiameterMm"),
+          ),
           changes: String(form.get("changes") ?? ""),
         };
       }
@@ -154,6 +162,8 @@ export async function POST(request: Request) {
       backgroundHex: background.hex,
       wordColorName: wordColor?.name,
       wordColorHex: wordColor?.hex,
+      loopSide: customerSettings.loopSide,
+      loopDiameterMm: customerSettings.loopDiameterMm,
       changes: customerSettings.changes,
     });
     snappedBackground = background.hex;
@@ -192,6 +202,8 @@ export async function POST(request: Request) {
             wordColor: snappedWordColor,
             shapeStyle: editor?.shapeStyle,
             cornerRoundness: editor?.cornerRoundness,
+            loopPosition: customerSettings.loopSide,
+            loopDiameterMm: customerSettings.loopDiameterMm,
           }
         : null,
     });
