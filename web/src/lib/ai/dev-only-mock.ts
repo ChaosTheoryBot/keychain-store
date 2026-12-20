@@ -74,7 +74,7 @@ function buildPlaceholderPng(
       const cx = x - size / 2;
       const cy = y - size / 2;
       const inBody = Math.abs(cx) < 48 && Math.abs(cy) < 48;
-      const inHole = cx * cx + (cy + 36) * (cy + 36) < 36;
+      const inHole = cx * cx + (cy + 34) * (cy + 34) < 64;
       if (!inBody || inHole) {
         png.data[i] = 0;
         png.data[i + 1] = 0;
@@ -107,21 +107,21 @@ function buildCornerPlatePng(
   const artW = srcW >= srcH ? long : Math.max(48, Math.round(long * (srcW / srcH)));
   const artH = srcH >= srcW ? long : Math.max(48, Math.round(long * (srcH / srcW)));
   const margin = 16;
-  const loop = 28;
+  const loop = 34;
   const width = artW + margin * 2;
   const height = artH + margin * 2 + loop;
   const png = new PNG({ width, height });
   const holeCx = width / 2;
-  const holeCy = 14;
-  const holeR = 6;
+  const holeCy = 16;
+  const holeR = 8;
 
   for (let y = 0; y < height; y++) {
     for (let x = 0; x < width; x++) {
       const i = (width * y + x) << 2;
       const inPlate = y >= loop && x >= 0 && x < width;
       const inLoop =
-        x >= width / 2 - 14 &&
-        x < width / 2 + 14 &&
+        x >= width / 2 - 18 &&
+        x < width / 2 + 18 &&
         y >= 4 &&
         y < loop + 8;
       const inHole =
@@ -169,6 +169,78 @@ function buildCornerPlatePng(
   return new Uint8Array(PNG.sync.write(png));
 }
 
+function parseBorderHex(prompt: string): [number, number, number] | null {
+  if (!/Add a border in /i.test(prompt)) return null;
+  const match = prompt.match(/Add a border in[^\n#]*#([0-9A-Fa-f]{6})/);
+  if (!match) return [245, 245, 240];
+  return hexToRgb(`#${match[1]}`);
+}
+
+/** Paint an outer rim without filling or shrinking the loop hole. */
+function paintOuterBorder(
+  bytes: Uint8Array,
+  border: [number, number, number],
+): Uint8Array {
+  const png = PNG.sync.read(Buffer.from(bytes));
+  const { width, height, data } = png;
+  const opaque = (x: number, y: number) =>
+    (data[(y * width + x) * 4 + 3] ?? 0) > 16;
+  const outside = new Uint8Array(width * height);
+  const stack: number[] = [];
+  const mark = (x: number, y: number) => {
+    if (x < 0 || y < 0 || x >= width || y >= height) return;
+    const idx = y * width + x;
+    if (outside[idx] || opaque(x, y)) return;
+    outside[idx] = 1;
+    stack.push(idx);
+  };
+  for (let x = 0; x < width; x++) {
+    mark(x, 0);
+    mark(x, height - 1);
+  }
+  for (let y = 0; y < height; y++) {
+    mark(0, y);
+    mark(width - 1, y);
+  }
+  while (stack.length) {
+    const idx = stack.pop()!;
+    const x = idx % width;
+    const y = (idx - x) / width;
+    mark(x + 1, y);
+    mark(x - 1, y);
+    mark(x, y + 1);
+    mark(x, y - 1);
+  }
+  const rim = 4;
+  for (let y = 0; y < height; y++) {
+    for (let x = 0; x < width; x++) {
+      if (!opaque(x, y)) continue;
+      let nearOutside = false;
+      for (let dy = -rim; dy <= rim && !nearOutside; dy++) {
+        for (let dx = -rim; dx <= rim; dx++) {
+          const nx = x + dx;
+          const ny = y + dy;
+          if (nx < 0 || ny < 0 || nx >= width || ny >= height) {
+            nearOutside = true;
+            break;
+          }
+          if (outside[ny * width + nx]) {
+            nearOutside = true;
+            break;
+          }
+        }
+      }
+      if (!nearOutside) continue;
+      const i = (y * width + x) * 4;
+      data[i] = border[0];
+      data[i + 1] = border[1];
+      data[i + 2] = border[2];
+      data[i + 3] = 255;
+    }
+  }
+  return new Uint8Array(PNG.sync.write(png));
+}
+
 export class DevOnlyMockImageGenerator implements ImageGenerator {
   readonly id = "dev_only_mock" as const;
 
@@ -197,9 +269,11 @@ export class DevOnlyMockImageGenerator implements ImageGenerator {
       allowedColors: request.allowedColors,
     });
     const source = decodeSourcePng(request.sourceImage);
-    const bytes = cornerPlateRequested(request.prompt)
+    let bytes = cornerPlateRequested(request.prompt)
       ? buildCornerPlatePng(request.style, request.allowedColors, source)
       : buildPlaceholderPng(request.style, request.allowedColors);
+    const border = parseBorderHex(wrapped);
+    if (border) bytes = paintOuterBorder(bytes, border);
     return {
       bytes,
       mimeType: "image/png",

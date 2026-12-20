@@ -539,7 +539,7 @@ export function extractSilhouetteFromRgba(
   height: number,
   targetWidthMm: number,
   targetHeightMm: number,
-  holeDiameterMm = 5,
+  holeDiameterMm = 6,
   borderMm = 1.5,
   ringWallMm = 2.5,
   holePlacement: HolePlacement = "top",
@@ -699,7 +699,7 @@ export async function extractSilhouetteFromImageUrl(
   url: string,
   targetWidthMm: number,
   targetHeightMm: number,
-  holeDiameterMm = 5,
+  holeDiameterMm = 6,
   borderMm = 1.5,
   holePlacement: HolePlacement = "top",
   ringWallMm = 2.5,
@@ -759,7 +759,7 @@ export function demoNeutralSilhouette(
     roundness: opts?.roundness ?? 0.35,
     loopSide: opts?.loopSide ?? "top",
     sizeMm,
-    holeDiameterMm: 5,
+    holeDiameterMm: 6,
     wallMm: 3,
   });
   return {

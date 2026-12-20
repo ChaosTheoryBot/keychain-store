@@ -8,7 +8,7 @@ import {
   type FilamentPaletteEntry,
 } from "@/config/filament-inventory";
 import { FALLBACK_CONSTRAINTS } from "@/config/product";
-import { PRINT_LIMITS } from "@/config/print-defaults";
+import { PRINT_DEFAULTS, PRINT_LIMITS } from "@/config/print-defaults";
 import { uuidLike } from "@/lib/validation/uuid";
 
 export type ProductConstraints = {
@@ -444,7 +444,7 @@ export function validateConfiguration(
     shape: input.shape,
     holePlacement: input.holePlacement,
     cornerRoundness: input.cornerRoundness ?? FALLBACK_CONSTRAINTS.default_corner_roundness,
-    holeDiameterMm: input.holeDiameterMm ?? 5,
+    holeDiameterMm: input.holeDiameterMm ?? PRINT_DEFAULTS.holeDiameterMm,
     borderMm: input.borderMm ?? 1.5,
     artworkHeightMm: input.artworkHeightMm ?? 0.6,
     maxColors: amsMax,

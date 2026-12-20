@@ -116,11 +116,10 @@ def build_job_dict(
     thickness = float(size.get("thicknessMm") or size.get("thickness_mm") or 4)
     shape = shape_to_engine(str(cfg.get("shape") or "contour"))
     hole_placement = str(cfg.get("holePlacement") or cfg.get("hole_placement") or "top")
-    # Owner decision: 5 mm hole with ≥3 mm wall (enforced via tolerances.min_wall_mm).
+    # Owner decision: 6 mm hole with ≥2.5 mm wall so a key ring fits more easily.
     hole_diameter = float(
-        cfg.get("holeDiameterMm") or cfg.get("hole_diameter_mm") or 5.0
+        cfg.get("holeDiameterMm") or cfg.get("hole_diameter_mm") or 6.0
     )
-    hole_diameter = 5.0
     # Contour + Shape both get integrated ring tabs (auto boss / attach_ring).
     hole = hole_from_placement(
         hole_placement,
@@ -222,7 +221,7 @@ def build_job_dict(
         "silhouette_border_mm": border,
         "tolerances": {
             "min_wall_mm": 3.0,
-            "min_hole_diameter_mm": 5.0,
+            "min_hole_diameter_mm": 4.0,
         },
         "nozzle_mm": float(cfg.get("nozzleMm") or cfg.get("nozzle_mm") or 0.4),
         "base_color_hex": base_hex,

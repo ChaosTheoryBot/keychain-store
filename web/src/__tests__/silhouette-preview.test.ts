@@ -35,20 +35,20 @@ describe("silhouette preview extraction", () => {
     // stem bump
     paintCircle(rgba, w, h, 64, 28, 10);
 
-    const path = extractSilhouetteFromRgba(rgba, w, h, 60, 60, 5, 1.6, 3);
+    const path = extractSilhouetteFromRgba(rgba, w, h, 60, 60, 6, 1.6, 3);
     expect(path).not.toBeNull();
     expect(path!.exterior.length).toBeGreaterThan(8);
     expect(path!.widthMm).toBeGreaterThan(20);
     expect(path!.heightMm).toBeGreaterThan(20);
-    // Hole sits near the top; 5 mm diameter
+    // Hole sits near the top; 6 mm diameter
     expect(path!.hole.y).toBeGreaterThan(0);
-    expect(path!.hole.radiusMm).toBe(2.5);
+    expect(path!.hole.radiusMm).toBe(3);
   });
 
   it("provides a neutral demo silhouette for empty studio state with attached ring", () => {
     const demo = demoNeutralSilhouette(60);
     expect(demo.exterior.length).toBeGreaterThan(10);
-    expect(demo.hole.radiusMm).toBe(2.5);
+    expect(demo.hole.radiusMm).toBe(3);
     expect(demo.widthMm).toBeGreaterThan(30);
     expect(demo.heightMm).toBeGreaterThan(30);
     // Hole sits on the plate (not floating far above like the old 0.88*half bug)

@@ -644,7 +644,7 @@ export function buildShapePlate(opts: {
   const loopSide = normalizeLoopSide(
     typeof opts.loopSide === "string" ? opts.loopSide : opts.loopSide,
   );
-  const holeDiameterMm = opts.holeDiameterMm ?? 5;
+  const holeDiameterMm = opts.holeDiameterMm ?? 6;
   const wallMm = opts.wallMm ?? 3;
   const marginMm = clampPlateMarginMm(opts.marginMm ?? DEFAULT_PLATE_MARGIN_MM);
 
@@ -739,7 +739,7 @@ export function buildEmptyStatePlate(opts: {
   const widthMm = opts.widthMm ?? sizeMm;
   const heightMm = opts.heightMm ?? sizeMm;
   const loopSide = normalizeLoopSide(opts.loopSide ?? "top");
-  const holeDiameterMm = opts.holeDiameterMm ?? 5;
+  const holeDiameterMm = opts.holeDiameterMm ?? 6;
   const wallMm = opts.wallMm ?? 3;
   const roundness = opts.roundness ?? DEFAULT_CORNER_ROUNDNESS;
 

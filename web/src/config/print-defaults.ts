@@ -29,18 +29,18 @@ export const PRINT_DEFAULTS = {
   artworkHeightMm: 0.6,
   /**
    * Exterior contour offset. Spec default 1.5 mm.
-   * Loop wall is independent so a 5 mm hole can still keep ≥2.5 mm of material.
+   * Loop wall is independent so a 6 mm hole can still keep ≥2.5 mm of material.
    */
   borderMm: 1.5,
-  /** Spec / owner: 5 mm keyring hole. */
-  holeDiameterMm: 5,
+  /** Owner: 6 mm keyring hole so a key ring fits more easily. */
+  holeDiameterMm: 6,
   /**
    * Minimum solid material around the ring hole (spec ≥2.5 mm).
    * Always clamped ≥ manufacturing nozzle tolerance (0.4 mm).
    */
   holeWallMm: 2.5,
-  /** Spec: outer loop diameter 10 mm (hole 5 + 2×2.5 wall). */
-  loopOuterDiameterMm: 10,
+  /** Outer loop diameter 11 mm (hole 6 + 2×2.5 wall). */
+  loopOuterDiameterMm: 11,
   /** Spec: minimum connection neck and structural bridge. */
   loopNeckMm: 5,
   minBridgeWidthMm: 2,

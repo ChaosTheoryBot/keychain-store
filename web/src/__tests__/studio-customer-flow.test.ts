@@ -37,6 +37,8 @@ describe("customer studio settings flow", () => {
     expect(instructions).toMatch(/Do not add a separate border/i);
     expect(instructions).toMatch(/hanging loop/i);
     expect(instructions).toContain("Loop side: top");
+    expect(instructions).toMatch(/about 6 mm across/i);
+    expect(instructions).toMatch(/Do not let the border shrink the hole/i);
     expect(instructions).not.toMatch(/Loop diameter/i);
     expect(instructions).toMatch(/at most 4 colors/i);
     expect(instructions).not.toMatch(/Describe the keychain/i);
@@ -72,6 +74,8 @@ describe("customer studio settings flow", () => {
       designColors: ["#1B2A4A", "#F5F5F0"],
     });
     expect(instructions).toContain("Loop side: left");
+    expect(instructions).toMatch(/about 6 mm across/i);
+    expect(instructions).toMatch(/Keep the hole the same size/i);
     expect(instructions).not.toMatch(/Loop diameter/i);
     expect(instructions).toContain("Add a border in White #F5F5F0");
     expect(instructions).toContain("Use only these design colors: #1B2A4A, #F5F5F0");

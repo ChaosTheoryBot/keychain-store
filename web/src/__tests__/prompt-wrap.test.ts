@@ -24,6 +24,8 @@ describe("prompt wrapping for manufacturable AI images", () => {
     expect(wrapped).toMatch(/silhouette/i);
     expect(wrapped).toMatch(/AMS/);
     expect(wrapped).toMatch(/integrated hanging loop/i);
+    expect(wrapped).toMatch(/about 6 mm across/i);
+    expect(wrapped).toMatch(/Do not let the border shrink the hole/i);
     expect(wrapped).toMatch(/Do not omit the loop/i);
     expect(wrapped).toMatch(/transparent background/i);
     expect(wrapped).toMatch(/no gradients/i);
