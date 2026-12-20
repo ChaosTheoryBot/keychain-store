@@ -92,4 +92,31 @@ describe("bakeKeychainPlatePng", () => {
     }
     expect(holeClear).toBe(true);
   });
+
+  it("paints a chosen border color on the plate margin", () => {
+    const logo = solidLogo(64, 64, [26, 26, 26]);
+    const baked = bakeKeychainPlatePng({
+      ...logo,
+      shape: "shape",
+      cornerRoundness: 0,
+      holePlacement: "bottom",
+      outSizePx: 256,
+      backingColor: { r: 26, g: 26, b: 26 },
+      borderColor: { r: 220, g: 38, b: 38 },
+    });
+    const decoded = PNG.sync.read(baked.png);
+    let redRim = 0;
+    for (let i = 0; i < decoded.width * decoded.height; i++) {
+      const o = i * 4;
+      if ((decoded.data[o + 3] ?? 0) < 200) continue;
+      if (
+        decoded.data[o] === 220 &&
+        decoded.data[o + 1] === 38 &&
+        decoded.data[o + 2] === 38
+      ) {
+        redRim += 1;
+      }
+    }
+    expect(redRim).toBeGreaterThan(20);
+  });
 });

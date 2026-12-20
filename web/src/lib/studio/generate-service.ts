@@ -9,6 +9,7 @@ import { prepareManufacturableArtwork } from "@/lib/image-pipeline/simplify";
 import type { PipelineWarning } from "@/lib/image-pipeline/types";
 import { decodeAndValidateUpload, encodePng } from "@/lib/uploads/decode";
 import { fitRgbaToMaxEdge } from "@/lib/image-pipeline/fit-rgba";
+import { flattenLogoOntoContrast } from "@/lib/studio/logo-visibility";
 import type { GenerationStageId } from "@/lib/studio/generation-stages";
 import {
   checksumBytes,
@@ -53,6 +54,10 @@ export type GenerateInput = {
     cornerRoundness?: number;
     loopPosition?: string;
     loopDiameterMm?: number;
+    borderEnabled?: boolean;
+    borderColor?: string | null;
+    logoColors?: string[];
+    designColors?: string[];
   } | null;
 };
 
@@ -263,6 +268,8 @@ export async function runStudioGeneration(
                   cornerRoundness: input.customerSettings.cornerRoundness,
                   loopPosition: input.customerSettings.loopPosition,
                   loopDiameterMm: input.customerSettings.loopDiameterMm,
+                  borderEnabled: input.customerSettings.borderEnabled,
+                  borderColor: input.customerSettings.borderColor ?? undefined,
                 }
               : undefined,
             pivot: "2d_makerworld",
@@ -386,8 +393,14 @@ export async function runStudioGeneration(
       const sourceImage =
         sourceDecoded && sourceDecoded.ok
           ? {
+              // Composite onto a contrasting plate so black lettering on a
+              // transparent upload stays visible to the image model.
               bytes: encodePng(
-                sourceDecoded.rgba,
+                flattenLogoOntoContrast(
+                  sourceDecoded.rgba,
+                  sourceDecoded.widthPx,
+                  sourceDecoded.heightPx,
+                ),
                 sourceDecoded.widthPx,
                 sourceDecoded.heightPx,
               ),
@@ -533,6 +546,8 @@ export async function runStudioGeneration(
                   cornerRoundness: input.customerSettings.cornerRoundness,
                   loopPosition: input.customerSettings.loopPosition,
                   loopDiameterMm: input.customerSettings.loopDiameterMm,
+                  borderEnabled: input.customerSettings.borderEnabled,
+                  borderColor: input.customerSettings.borderColor ?? undefined,
                 }
               : undefined,
             maskReviewRequired: prepared.warnings.some(

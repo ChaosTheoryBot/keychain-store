@@ -257,6 +257,10 @@ function bakeConversion(
       maxBodyMm: editor?.sizeMm,
       holeDiameterMm: editor?.loopDiameterMm,
       backingColor: backing ?? undefined,
+      borderColor:
+        editor?.borderEnabled && parseHexColor(editor.borderColor)
+          ? parseHexColor(editor.borderColor)
+          : null,
       bridgeWidthMm: editor?.bridgeThicknessMm,
       smoothness: editor?.smoothness,
       simplifyContour: editor?.shapeStyle === "simplified_contour",
