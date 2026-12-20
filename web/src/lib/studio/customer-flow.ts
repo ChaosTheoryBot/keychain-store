@@ -163,3 +163,31 @@ export function wordsMeetLimit(words: string, max = 48): boolean {
 export function hasLogoOrWords(hasLogo: boolean, words?: string | null): boolean {
   return Boolean(hasLogo) || Boolean(words?.trim());
 }
+
+export type StudioLogoStamp = {
+  name: string;
+  size: number;
+  lastModified: number;
+} | null;
+
+export type GeneratedStudioInputs = {
+  logoKey: string;
+  words: string;
+};
+
+export function studioLogoKey(file: StudioLogoStamp): string {
+  if (!file) return "";
+  return `${file.name}:${file.size}:${file.lastModified}`;
+}
+
+/** After a result, a new or different logo or words should offer Generate again. */
+export function studioLogoOrWordsChanged(
+  previous: GeneratedStudioInputs | null,
+  current: GeneratedStudioInputs,
+): boolean {
+  if (!previous) return false;
+  return (
+    previous.logoKey !== current.logoKey ||
+    previous.words.trim() !== current.words.trim()
+  );
+}
