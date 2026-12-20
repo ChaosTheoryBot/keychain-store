@@ -3,6 +3,7 @@ import { FILAMENT_INVENTORY } from "@/config/filament-inventory";
 import { getStripeEnv } from "@/lib/stripe/config";
 import { getPublicSupabaseEnv } from "@/lib/env";
 import { createClient, getSessionUser } from "@/lib/supabase/server";
+import { nfcFromDesignConfiguration } from "@/lib/studio/nfc";
 
 export const dynamic = "force-dynamic";
 
@@ -60,6 +61,21 @@ export default async function ConfigurePage({
         .eq("is_available", true)
         .order("color_name");
       filaments = data ?? [];
+
+      if (sp.design && user && !sp.reorder) {
+        const { data: design } = await supabase
+          .from("designs")
+          .select("id, user_id, configuration")
+          .eq("id", sp.design)
+          .maybeSingle();
+        if (design?.user_id === user.id) {
+          const nfc = nfcFromDesignConfiguration(design.configuration);
+          queryShapePrefs.nfc = {
+            enabled: nfc.enabled,
+            targetUrl: nfc.targetUrl,
+          };
+        }
+      }
 
       if (sp.reorder && user) {
         const { data: order } = await supabase

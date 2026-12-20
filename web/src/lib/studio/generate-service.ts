@@ -27,6 +27,7 @@ import {
   uploadPrivateBytes,
 } from "@/lib/storage/signed-url";
 import { loadAvailableFilaments } from "@/lib/studio/load-filaments";
+import { resolveStudioNfc } from "@/lib/studio/nfc";
 import { PNG } from "pngjs";
 import { buildMaskReviewPayload } from "@/lib/studio/logo-artwork";
 import type { SessionUser } from "@/lib/auth/guards";
@@ -58,6 +59,8 @@ export type GenerateInput = {
     borderColor?: string | null;
     logoColors?: string[];
     designColors?: string[];
+    nfcEnabled?: boolean;
+    nfcUrl?: string | null;
   } | null;
 };
 
@@ -270,6 +273,17 @@ export async function runStudioGeneration(
                   loopDiameterMm: input.customerSettings.loopDiameterMm,
                   borderEnabled: input.customerSettings.borderEnabled,
                   borderColor: input.customerSettings.borderColor ?? undefined,
+                }
+              : undefined,
+            nfc: input.customerSettings
+              ? {
+                  ...resolveStudioNfc(
+                    Boolean(input.customerSettings.nfcEnabled),
+                    input.customerSettings.nfcUrl,
+                  ),
+                  mountType: input.customerSettings.nfcEnabled
+                    ? "surface"
+                    : "none",
                 }
               : undefined,
             pivot: "2d_makerworld",
@@ -552,6 +566,17 @@ export async function runStudioGeneration(
                   loopDiameterMm: input.customerSettings.loopDiameterMm,
                   borderEnabled: input.customerSettings.borderEnabled,
                   borderColor: input.customerSettings.borderColor ?? undefined,
+                }
+              : undefined,
+            nfc: input.customerSettings
+              ? {
+                  ...resolveStudioNfc(
+                    Boolean(input.customerSettings.nfcEnabled),
+                    input.customerSettings.nfcUrl,
+                  ),
+                  mountType: input.customerSettings.nfcEnabled
+                    ? "surface"
+                    : "none",
                 }
               : undefined,
             maskReviewRequired: prepared.warnings.some(

@@ -115,6 +115,8 @@ describe("customer studio settings flow", () => {
     expect(client).not.toMatch(/loopDiameterMm, String\(loopDiameterMm\)/);
     expect(client).toMatch(/Border/);
     expect(client).toMatch(/form\.set\("borderEnabled"/);
+    expect(client).toMatch(/NFC tag/);
+    expect(client).toMatch(/form\.set\("nfcEnabled"/);
     expect(client).toMatch(/LogoColorPreview/);
     expect(client).toMatch(/more than 4 colors/);
     expect(client).toMatch(/!overColorLimit/);
