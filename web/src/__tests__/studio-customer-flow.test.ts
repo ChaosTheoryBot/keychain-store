@@ -123,6 +123,18 @@ describe("customer studio settings flow", () => {
     expect(client).toMatch(/more than 4 colors/);
     expect(client).toMatch(/!overColorLimit/);
     expect(client).toMatch(/recolorLogoElement/);
+    expect(client).toMatch(/onUndoLogoColor/);
+    expect(client).toMatch(/canUndo=\{logoColorHistory\.length > 0\}/);
+
+    const preview = readFileSync(
+      join(__dirname, "../components/studio/logo-color-preview.tsx"),
+      "utf8",
+    );
+    expect(preview).toMatch(/Undo color/);
+    expect(preview).toMatch(/Zoom in/);
+    expect(preview).toMatch(/Zoom out/);
+    expect(preview).toMatch(/logoPreviewPixelFromClick/);
+    expect(preview).toMatch(/Selected element is highlighted/);
 
     const route = readFileSync(
       join(__dirname, "../app/api/studio/generate/route.ts"),

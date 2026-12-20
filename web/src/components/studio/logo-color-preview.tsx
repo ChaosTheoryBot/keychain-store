@@ -9,6 +9,12 @@ import {
   storeColorName,
   type LogoColorElement,
 } from "@/lib/studio/logo-colors";
+import {
+  clampLogoPreviewZoom,
+  LOGO_PREVIEW_MAX_ZOOM,
+  LOGO_PREVIEW_MIN_ZOOM,
+  logoPreviewPixelFromClick,
+} from "@/lib/studio/logo-preview-hit";
 
 type Props = {
   rgba: Uint8Array;
@@ -17,7 +23,9 @@ type Props = {
   labels: Int32Array;
   elements: LogoColorElement[];
   inventory: readonly FilamentPaletteEntry[];
+  canUndo: boolean;
   onRecolor: (elementId: number, hex: string) => void;
+  onUndo: () => void;
 };
 
 export function LogoColorPreview({
@@ -27,10 +35,14 @@ export function LogoColorPreview({
   labels,
   elements,
   inventory,
+  canUndo,
   onRecolor,
+  onUndo,
 }: Props) {
   const canvasRef = useRef<HTMLCanvasElement>(null);
+  const viewportRef = useRef<HTMLDivElement>(null);
   const [selectedId, setSelectedId] = useState<number | null>(null);
+  const [zoom, setZoom] = useState(LOGO_PREVIEW_MIN_ZOOM);
 
   useEffect(() => {
     const canvas = canvasRef.current;
@@ -88,40 +100,104 @@ export function LogoColorPreview({
     setSelectedId(null);
   }, [labels, elements]);
 
+  useEffect(() => {
+    setZoom(LOGO_PREVIEW_MIN_ZOOM);
+    setSelectedId(null);
+  }, [width, height]);
+
+  useEffect(() => {
+    const viewport = viewportRef.current;
+    if (!viewport || zoom <= LOGO_PREVIEW_MIN_ZOOM) return;
+    viewport.scrollLeft = Math.max(0, (viewport.scrollWidth - viewport.clientWidth) / 2);
+    viewport.scrollTop = Math.max(0, (viewport.scrollHeight - viewport.clientHeight) / 2);
+  }, [zoom, width, height]);
+
   const selected = elements.find((element) => element.id === selectedId) ?? null;
+  const canZoomIn = zoom < LOGO_PREVIEW_MAX_ZOOM;
+  const canZoomOut = zoom > LOGO_PREVIEW_MIN_ZOOM;
 
   return (
     <div className="mt-3 space-y-2">
       <p className="text-xs font-normal text-muted">
         Click a logo element to see its color and change it. The selected
         element stays bright with a pink outline. Each word is one element, so
-        the whole word changes together.
+        the whole word changes together. Zoom in to inspect small letters, then
+        zoom back out.
       </p>
-      <canvas
-        ref={canvasRef}
-        className="max-h-56 w-full cursor-pointer rounded-xl bg-warm-wash object-contain"
-        style={{ imageRendering: "pixelated" }}
-        onClick={(event) => {
-          const canvas = canvasRef.current;
-          if (!canvas) return;
-          const rect = canvas.getBoundingClientRect();
-          const scale = Math.min(rect.width / width, rect.height / height);
-          const drawW = width * scale;
-          const drawH = height * scale;
-          const offsetX = (rect.width - drawW) / 2;
-          const offsetY = (rect.height - drawH) / 2;
-          const localX = event.clientX - rect.left - offsetX;
-          const localY = event.clientY - rect.top - offsetY;
-          if (localX < 0 || localY < 0 || localX >= drawW || localY >= drawH) {
-            setSelectedId(null);
-            return;
+      <div className="flex flex-wrap items-center gap-2">
+        <button
+          type="button"
+          onClick={() =>
+            setZoom((current) => clampLogoPreviewZoom(current + 1))
           }
-          const x = Math.min(width - 1, Math.max(0, Math.floor(localX / scale)));
-          const y = Math.min(height - 1, Math.max(0, Math.floor(localY / scale)));
-          const id = labels[y * width + x] ?? -1;
-          setSelectedId(id >= 0 ? id : null);
-        }}
-      />
+          disabled={!canZoomIn}
+          className="min-h-12 rounded-full border border-border px-4 py-3 text-sm font-semibold text-charcoal disabled:opacity-50"
+        >
+          Zoom in
+        </button>
+        <button
+          type="button"
+          onClick={() =>
+            setZoom((current) => clampLogoPreviewZoom(current - 1))
+          }
+          disabled={!canZoomOut}
+          className="min-h-12 rounded-full border border-border px-4 py-3 text-sm font-semibold text-charcoal disabled:opacity-50"
+        >
+          Zoom out
+        </button>
+        <span className="text-xs font-normal text-muted" role="status">
+          {zoom}×
+        </span>
+        {canUndo ? (
+          <button
+            type="button"
+            onClick={onUndo}
+            className="min-h-12 rounded-full border border-border px-4 py-3 text-sm font-semibold text-charcoal"
+          >
+            Undo color
+          </button>
+        ) : null}
+      </div>
+      <div
+        ref={viewportRef}
+        className={`rounded-xl bg-warm-wash ${
+          zoom > 1
+            ? "max-h-[min(70vh,32rem)] overflow-auto"
+            : "overflow-hidden"
+        }`}
+      >
+        <canvas
+          ref={canvasRef}
+          className={`cursor-pointer ${
+            zoom > 1
+              ? "max-h-none max-w-none"
+              : "max-h-56 w-full object-contain"
+          }`}
+          style={{
+            imageRendering: "pixelated",
+            width: zoom > 1 ? `${zoom * 100}%` : undefined,
+            height: zoom > 1 ? "auto" : undefined,
+          }}
+          onClick={(event) => {
+            const canvas = canvasRef.current;
+            if (!canvas) return;
+            const rect = canvas.getBoundingClientRect();
+            const pixel = logoPreviewPixelFromClick({
+              clientX: event.clientX,
+              clientY: event.clientY,
+              rect,
+              width,
+              height,
+            });
+            if (!pixel) {
+              setSelectedId(null);
+              return;
+            }
+            const id = labels[pixel.y * width + pixel.x] ?? -1;
+            setSelectedId(id >= 0 ? id : null);
+          }}
+        />
+      </div>
       {selected ? (
         <p className="text-xs font-semibold text-charcoal" role="status">
           Selected element is highlighted on the logo.
