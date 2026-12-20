@@ -86,6 +86,7 @@ export function StudioClient({ signedIn, userEmail }: Props) {
   const [step, setStep] = useState<Step>("settings");
   const [logoFile, setLogoFile] = useState<File | null>(null);
   const logoInputRef = useRef<HTMLInputElement>(null);
+  const resultRef = useRef<HTMLDivElement>(null);
   const [words, setWords] = useState("");
   const [shape, setShape] = useState<CustomerShape>("contour");
   const [loopSide, setLoopSide] = useState<CustomerLoopSide>(
@@ -295,7 +296,13 @@ export function StudioClient({ signedIn, userEmail }: Props) {
     setResult(next);
     setGeneratedInputs(generatedSettings);
     setStep("result");
-    window.scrollTo({ top: 0, behavior: "auto" });
+    requestAnimationFrame(() => {
+      if (window.matchMedia("(min-width: 1024px)").matches) {
+        window.scrollTo({ top: 0, behavior: "auto" });
+        return;
+      }
+      resultRef.current?.scrollIntoView({ behavior: "smooth", block: "start" });
+    });
     await loadHistory();
     return next;
   }
@@ -449,37 +456,23 @@ export function StudioClient({ signedIn, userEmail }: Props) {
     : "/configure";
 
   return (
-    <div className="mx-auto grid max-w-6xl gap-10 px-4 py-10 sm:px-6 lg:grid-cols-[1.05fr_0.95fr] lg:py-14">
-      <section>
+    <div className="mx-auto grid max-w-6xl gap-6 overflow-x-clip px-4 py-6 pb-28 sm:gap-8 sm:px-6 sm:py-10 lg:grid-cols-[1.05fr_0.95fr] lg:gap-10 lg:py-14 lg:pb-14">
+      <section className="min-w-0">
         <p className="font-display text-sm font-semibold uppercase tracking-[0.16em] text-accent">
           Design Studio
         </p>
         <h1 className="mt-2 font-display text-3xl font-semibold tracking-tight text-charcoal sm:text-4xl">
           Design your keychain
         </h1>
-        <p className="mt-3 max-w-xl text-muted">
+        <p className="mt-3 max-w-xl text-sm text-muted sm:text-base">
           Add a logo, words, or both, then choose shape, loop, and store colors.
           Those settings are the instructions for the AI. After the image is
           generated, you can ask for changes.
         </p>
 
-        {!signedIn ? (
-          <div className="mt-6 rounded-2xl border border-border bg-warm-wash p-4 text-sm text-charcoal">
-            Sign in to create designs.{" "}
-            <a href="/login?next=/studio" className="font-semibold text-accent">
-              Sign in
-            </a>{" "}
-            or{" "}
-            <a href="/signup?next=/studio" className="font-semibold text-accent">
-              create an account
-            </a>
-            .
-          </div>
-        ) : (
-          <p className="mt-4 text-sm text-muted">Signed in as {userEmail}</p>
-        )}
+        <p className="mt-3 text-sm text-muted">Signed in as {userEmail}</p>
 
-        <div className="mt-8 space-y-6">
+        <div className="mt-6 space-y-5 sm:mt-8 sm:space-y-6">
           <div className="block text-sm font-medium text-charcoal">
             <label className="block">
               Logo
@@ -487,7 +480,7 @@ export function StudioClient({ signedIn, userEmail }: Props) {
                 ref={logoInputRef}
                 type="file"
                 accept="image/png,image/jpeg,image/webp,image/*"
-                className="mt-2 block w-full text-sm text-charcoal file:mr-3 file:rounded-full file:border-0 file:bg-accent file:px-4 file:py-2 file:text-sm file:font-semibold file:text-accent-foreground"
+                className="mt-2 block min-h-12 w-full text-sm text-charcoal file:mr-3 file:min-h-12 file:rounded-full file:border-0 file:bg-accent file:px-4 file:py-3 file:text-sm file:font-semibold file:text-accent-foreground"
                 onChange={(e) => {
                   setLogoFile(e.target.files?.[0] ?? null);
                   setLogoRevision(0);
@@ -507,7 +500,7 @@ export function StudioClient({ signedIn, userEmail }: Props) {
                 <button
                   type="button"
                   onClick={clearLogo}
-                  className="min-h-10 rounded-full border border-border px-4 py-2 text-sm font-semibold text-charcoal"
+                  className="min-h-12 rounded-full border border-border px-4 py-3 text-sm font-semibold text-charcoal"
                 >
                   Remove logo
                 </button>
@@ -552,14 +545,14 @@ export function StudioClient({ signedIn, userEmail }: Props) {
                 setWords(e.target.value);
                 setConfirmed(false);
               }}
-              className="mt-2 w-full rounded-xl border border-border bg-background-elevated px-3 py-2.5 text-sm outline-none ring-accent focus:ring-2"
+              className="mt-2 min-h-12 w-full rounded-xl border border-border bg-background-elevated px-3 py-3 text-base outline-none ring-accent focus:ring-2"
               placeholder="Add words if you want them on the keychain"
             />
           </label>
 
           <fieldset>
             <legend className="text-sm font-medium text-charcoal">Shape</legend>
-            <div className="mt-2 flex flex-wrap gap-2">
+            <div className="mt-2 grid grid-cols-3 gap-2">
               {CUSTOMER_SHAPE_OPTIONS.map((option) => (
                 <button
                   key={option.id}
@@ -568,7 +561,7 @@ export function StudioClient({ signedIn, userEmail }: Props) {
                     setShape(option.id);
                     setConfirmed(false);
                   }}
-                  className={`min-h-12 rounded-full px-5 py-3 text-sm font-semibold ${
+                  className={`min-h-12 w-full rounded-full px-3 py-3 text-sm font-semibold ${
                     shape === option.id
                       ? "bg-accent text-accent-foreground"
                       : "border border-border bg-background-elevated text-charcoal"
@@ -582,7 +575,7 @@ export function StudioClient({ signedIn, userEmail }: Props) {
 
           <fieldset>
             <legend className="text-sm font-medium text-charcoal">Loop side</legend>
-            <div className="mt-2 flex flex-wrap gap-2">
+            <div className="mt-2 grid grid-cols-2 gap-2 sm:grid-cols-4">
               {CUSTOMER_LOOP_SIDE_OPTIONS.map((option) => (
                 <button
                   key={option.id}
@@ -591,7 +584,7 @@ export function StudioClient({ signedIn, userEmail }: Props) {
                     setLoopSide(option.id);
                     setConfirmed(false);
                   }}
-                  className={`min-h-12 rounded-full px-5 py-3 text-sm font-semibold ${
+                  className={`min-h-12 w-full rounded-full px-3 py-3 text-sm font-semibold ${
                     loopSide === option.id
                       ? "bg-accent text-accent-foreground"
                       : "border border-border bg-background-elevated text-charcoal"
@@ -611,7 +604,7 @@ export function StudioClient({ signedIn, userEmail }: Props) {
               Only store colors can be used. The whole design may use at most 4
               colors.
             </p>
-            <div className="mt-3 flex flex-wrap gap-2">
+            <div className="mt-3 grid grid-cols-2 gap-2 sm:flex sm:flex-wrap">
               {filaments.map((filament) => (
                 <button
                   key={`bg-${filament.id}`}
@@ -620,7 +613,7 @@ export function StudioClient({ signedIn, userEmail }: Props) {
                     setBackgroundColor(filament.colorHex);
                     setConfirmed(false);
                   }}
-                  className={`flex min-h-12 items-center gap-2 rounded-full border px-3 py-2 text-sm ${
+                  className={`flex min-h-12 w-full items-center justify-center gap-2 rounded-full border px-3 py-2 text-sm sm:w-auto sm:justify-start ${
                     backgroundColor.toUpperCase() ===
                     filament.colorHex.toUpperCase()
                       ? "border-accent bg-warm-wash font-semibold text-charcoal"
@@ -642,7 +635,7 @@ export function StudioClient({ signedIn, userEmail }: Props) {
               <legend className="text-sm font-medium text-charcoal">
                 Word color
               </legend>
-              <div className="mt-3 flex flex-wrap gap-2">
+              <div className="mt-3 grid grid-cols-2 gap-2 sm:flex sm:flex-wrap">
                 {filaments.map((filament) => (
                   <button
                     key={`word-${filament.id}`}
@@ -651,7 +644,7 @@ export function StudioClient({ signedIn, userEmail }: Props) {
                       setWordColor(filament.colorHex);
                       setConfirmed(false);
                     }}
-                    className={`flex min-h-12 items-center gap-2 rounded-full border px-3 py-2 text-sm ${
+                    className={`flex min-h-12 w-full items-center justify-center gap-2 rounded-full border px-3 py-2 text-sm sm:w-auto sm:justify-start ${
                       wordColor.toUpperCase() === filament.colorHex.toUpperCase()
                         ? "border-accent bg-warm-wash font-semibold text-charcoal"
                         : "border-border bg-background-elevated text-charcoal"
@@ -677,7 +670,7 @@ export function StudioClient({ signedIn, userEmail }: Props) {
                   setBorderEnabled(false);
                   setConfirmed(false);
                 }}
-                className={`min-h-12 rounded-full px-5 py-3 text-sm font-semibold ${
+                className={`min-h-12 min-w-24 rounded-full px-5 py-3 text-sm font-semibold ${
                   !borderEnabled
                     ? "bg-accent text-accent-foreground"
                     : "border border-border bg-background-elevated text-charcoal"
@@ -691,7 +684,7 @@ export function StudioClient({ signedIn, userEmail }: Props) {
                   setBorderEnabled(true);
                   setConfirmed(false);
                 }}
-                className={`min-h-12 rounded-full px-5 py-3 text-sm font-semibold ${
+                className={`min-h-12 min-w-24 rounded-full px-5 py-3 text-sm font-semibold ${
                   borderEnabled
                     ? "bg-accent text-accent-foreground"
                     : "border border-border bg-background-elevated text-charcoal"
@@ -705,7 +698,7 @@ export function StudioClient({ signedIn, userEmail }: Props) {
                 <p className="text-xs text-muted">
                   Choose a store color for the border.
                 </p>
-                <div className="mt-3 flex flex-wrap gap-2">
+                <div className="mt-3 grid grid-cols-2 gap-2 sm:flex sm:flex-wrap">
                   {filaments.map((filament) => (
                     <button
                       key={`border-${filament.id}`}
@@ -714,7 +707,7 @@ export function StudioClient({ signedIn, userEmail }: Props) {
                         setBorderColor(filament.colorHex);
                         setConfirmed(false);
                       }}
-                      className={`flex min-h-12 items-center gap-2 rounded-full border px-3 py-2 text-sm ${
+                      className={`flex min-h-12 w-full items-center justify-center gap-2 rounded-full border px-3 py-2 text-sm sm:w-auto sm:justify-start ${
                         borderColor.toUpperCase() ===
                         filament.colorHex.toUpperCase()
                           ? "border-accent bg-warm-wash font-semibold text-charcoal"
@@ -805,101 +798,11 @@ export function StudioClient({ signedIn, userEmail }: Props) {
 
         {progress ? <GenerationProgress progress={progress} /> : null}
 
-        {step === "result" ? (
-          <label className="mt-8 block text-sm font-medium text-charcoal">
-            Any changes?
-            <textarea
-              value={changes}
-              onChange={(e) => setChanges(e.target.value)}
-              rows={3}
-              className="mt-2 w-full resize-none rounded-xl border border-border bg-background-elevated px-3 py-2.5 text-sm outline-none ring-accent focus:ring-2"
-              placeholder="Describe any changes you want…"
-            />
-          </label>
-        ) : null}
-
-        <div className="mt-8 flex flex-wrap gap-3">
-          {step === "settings" ? (
-            <button
-              type="button"
-              disabled={busy || !signedIn || !canGenerate}
-              onClick={() => void onGenerate(false)}
-              className="min-h-12 rounded-full bg-accent px-5 py-3 text-sm font-semibold text-accent-foreground transition hover:bg-accent-hover disabled:opacity-50"
-            >
-              {busy ? "Working…" : "Generate image"}
-            </button>
-          ) : null}
-          {step === "settings" && !hasLogoOrWords(Boolean(logoFile), words) ? (
-            <p className="self-center text-sm text-muted">
-              Add a logo, words, or both to generate.
-            </p>
-          ) : null}
-          {nfcIssue ? (
-            <p className="self-center text-sm text-amber-800" role="status">
-              {nfcIssue.message}
-            </p>
-          ) : null}
-          {canGenerateAgain ? (
-            <button
-              type="button"
-              disabled={busy || !signedIn || !canGenerate}
-              onClick={() => void onGenerate(false)}
-              className="min-h-12 rounded-full bg-accent px-5 py-3 text-sm font-semibold text-accent-foreground transition hover:bg-accent-hover disabled:opacity-50"
-            >
-              {busy ? "Working…" : "Generate again"}
-            </button>
-          ) : null}
-          {canGenerateAgain && !hasLogoOrWords(Boolean(logoFile), words) ? (
-            <p className="self-center text-sm text-muted">
-              Add a logo, words, or both to generate.
-            </p>
-          ) : null}
-          {step === "result" ? (
-            <>
-              <button
-                type="button"
-                disabled={
-                  busy || !signedIn || !canGenerate || changes.trim().length < 3
-                }
-                onClick={() => void onGenerate(true)}
-                className="min-h-12 rounded-full bg-accent px-5 py-3 text-sm font-semibold text-accent-foreground disabled:opacity-50"
-              >
-                {busy ? "Working…" : "Generate changes"}
-              </button>
-              <button
-                type="button"
-                disabled={!canConfirm}
-                onClick={() => void onConfirm()}
-                className="min-h-12 rounded-full border border-accent px-5 py-3 text-sm font-semibold text-accent disabled:opacity-50"
-              >
-                {confirmed ? "Saved to My Designs" : "Confirm design"}
-              </button>
-            </>
-          ) : null}
-          {confirmed && result ? (
-            <a
-              href={configureHref}
-              className="inline-flex min-h-12 items-center rounded-full bg-accent px-5 py-3 text-sm font-semibold text-accent-foreground transition hover:bg-accent-hover"
-            >
-              Continue to order
-            </a>
-          ) : null}
-          <a
-            href="/designs"
-            className="inline-flex min-h-12 items-center rounded-full border border-border px-5 py-3 text-sm font-semibold text-charcoal"
-          >
-            My Designs
-          </a>
-        </div>
-
-        {error ? (
-          <p className="mt-4 text-sm text-red-700" role="alert">
-            {error}
-          </p>
-        ) : null}
-
         {result && step === "result" ? (
-          <div className="mt-6 space-y-3 rounded-2xl border border-border bg-background-elevated p-4">
+          <div
+            ref={resultRef}
+            className="mt-6 space-y-3 rounded-2xl border border-border bg-background-elevated p-4 lg:hidden"
+          >
             <p className="text-xs font-semibold uppercase tracking-wider text-soft-gray">
               AI generation
             </p>
@@ -923,7 +826,103 @@ export function StudioClient({ signedIn, userEmail }: Props) {
           </div>
         ) : null}
 
-        <div className="mt-10">
+        {step === "result" ? (
+          <label className="mt-8 block text-sm font-medium text-charcoal">
+            Any changes?
+            <textarea
+              value={changes}
+              onChange={(e) => setChanges(e.target.value)}
+              rows={3}
+              className="mt-2 min-h-24 w-full resize-none rounded-xl border border-border bg-background-elevated px-3 py-3 text-base outline-none ring-accent focus:ring-2"
+              placeholder="Describe any changes you want…"
+            />
+          </label>
+        ) : null}
+
+        <div className="sticky bottom-0 z-30 -mx-4 mt-8 border-t border-border bg-background/95 px-4 py-3 pb-[max(0.75rem,env(safe-area-inset-bottom))] backdrop-blur lg:static lg:mx-0 lg:border-0 lg:bg-transparent lg:p-0">
+          <div className="flex flex-col gap-3 sm:flex-row sm:flex-wrap">
+          {step === "settings" ? (
+            <button
+              type="button"
+              disabled={busy || !signedIn || !canGenerate}
+              onClick={() => void onGenerate(false)}
+              className="min-h-12 w-full rounded-full bg-accent px-5 py-3 text-sm font-semibold text-accent-foreground transition hover:bg-accent-hover disabled:opacity-50 sm:w-auto"
+            >
+              {busy ? "Working…" : "Generate image"}
+            </button>
+          ) : null}
+          {step === "settings" && !hasLogoOrWords(Boolean(logoFile), words) ? (
+            <p className="self-center text-sm text-muted">
+              Add a logo, words, or both to generate.
+            </p>
+          ) : null}
+          {nfcIssue ? (
+            <p className="self-center text-sm text-amber-800" role="status">
+              {nfcIssue.message}
+            </p>
+          ) : null}
+          {canGenerateAgain ? (
+            <button
+              type="button"
+              disabled={busy || !signedIn || !canGenerate}
+              onClick={() => void onGenerate(false)}
+              className="min-h-12 w-full rounded-full bg-accent px-5 py-3 text-sm font-semibold text-accent-foreground transition hover:bg-accent-hover disabled:opacity-50 sm:w-auto"
+            >
+              {busy ? "Working…" : "Generate again"}
+            </button>
+          ) : null}
+          {canGenerateAgain && !hasLogoOrWords(Boolean(logoFile), words) ? (
+            <p className="self-center text-sm text-muted">
+              Add a logo, words, or both to generate.
+            </p>
+          ) : null}
+          {step === "result" ? (
+            <>
+              <button
+                type="button"
+                disabled={
+                  busy || !signedIn || !canGenerate || changes.trim().length < 3
+                }
+                onClick={() => void onGenerate(true)}
+                className="min-h-12 w-full rounded-full bg-accent px-5 py-3 text-sm font-semibold text-accent-foreground disabled:opacity-50 sm:w-auto"
+              >
+                {busy ? "Working…" : "Generate changes"}
+              </button>
+              <button
+                type="button"
+                disabled={!canConfirm}
+                onClick={() => void onConfirm()}
+                className="min-h-12 w-full rounded-full border border-accent px-5 py-3 text-sm font-semibold text-accent disabled:opacity-50 sm:w-auto"
+              >
+                {confirmed ? "Saved to My Designs" : "Confirm design"}
+              </button>
+            </>
+          ) : null}
+          {confirmed && result ? (
+            <a
+              href={configureHref}
+              className="inline-flex min-h-12 w-full items-center justify-center rounded-full bg-accent px-5 py-3 text-sm font-semibold text-accent-foreground transition hover:bg-accent-hover sm:w-auto"
+            >
+              Continue to order
+            </a>
+          ) : null}
+          </div>
+        </div>
+
+        {error ? (
+          <p className="mt-4 text-sm text-red-700" role="alert">
+            {error}
+          </p>
+        ) : null}
+
+        <a
+          href="/designs"
+          className="mt-4 inline-flex min-h-12 items-center text-sm font-semibold text-accent"
+        >
+          My Designs
+        </a>
+
+        <div className="mt-8 sm:mt-10">
           <div className="flex items-center justify-between gap-3">
             <h2 className="font-display text-lg font-semibold text-charcoal">
               Recent designs
@@ -932,7 +931,7 @@ export function StudioClient({ signedIn, userEmail }: Props) {
               type="button"
               disabled={!signedIn || busy}
               onClick={() => void loadHistory()}
-              className="text-xs font-semibold text-accent disabled:opacity-50"
+              className="inline-flex min-h-12 items-center px-3 text-sm font-semibold text-accent disabled:opacity-50"
             >
               Refresh
             </button>
@@ -940,7 +939,10 @@ export function StudioClient({ signedIn, userEmail }: Props) {
           {history.length === 0 ? (
             <p className="mt-2 text-sm text-muted">
               Confirmed designs also appear under{" "}
-              <a href="/designs" className="font-semibold text-accent">
+              <a
+                href="/designs"
+                className="inline-flex min-h-12 items-center font-semibold text-accent"
+              >
                 My Designs
               </a>
               .
@@ -969,7 +971,7 @@ export function StudioClient({ signedIn, userEmail }: Props) {
                     <p className="text-xs text-muted">{item.status}</p>
                     <a
                       href={`/configure?design=${encodeURIComponent(item.id)}&shape=contour&roundness=${encodeURIComponent(String(DEFAULT_EDITOR_SETTINGS.cornerRoundness))}&loop=${encodeURIComponent(DEFAULT_EDITOR_SETTINGS.loopPosition)}`}
-                      className="text-xs font-semibold text-accent"
+                      className="mt-1 inline-flex min-h-12 items-center text-sm font-semibold text-accent"
                     >
                       Order this design
                     </a>
@@ -981,7 +983,7 @@ export function StudioClient({ signedIn, userEmail }: Props) {
         </div>
       </section>
 
-      <section className="lg:sticky lg:top-24 lg:self-start">
+      <section className="hidden lg:sticky lg:top-24 lg:block lg:self-start">
         <div className="rounded-2xl border border-border bg-background-elevated p-4">
           <p className="text-xs font-semibold uppercase tracking-wider text-soft-gray">
             Result

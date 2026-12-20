@@ -40,10 +40,13 @@ export async function performSignUp(
 
     const supabase = await createClient();
     const origin = siteOrigin(originHeader);
+    const next = safeRelativePath(String(formData.get("next") ?? ""), "/account");
     const { error } = await supabase.auth.signUp({
       email,
       password,
-      options: { emailRedirectTo: `${origin}/auth/callback` },
+      options: {
+        emailRedirectTo: `${origin}/auth/callback?next=${encodeURIComponent(next)}`,
+      },
     });
 
     if (error) return { error: error.message, success: null };

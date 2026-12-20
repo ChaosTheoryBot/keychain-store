@@ -1,5 +1,10 @@
 import { describe, expect, it } from "vitest";
-import { guardAccount, guardAdmin, type SessionUser } from "@/lib/auth/guards";
+import {
+  guardAccount,
+  guardAdmin,
+  guardStudio,
+  type SessionUser,
+} from "@/lib/auth/guards";
 import {
   canAccessAdmin,
   isOwnerRole,
@@ -42,6 +47,18 @@ describe("route guards", () => {
     }
 
     const allowed = guardAccount(customer);
+    expect(allowed.ok).toBe(true);
+  });
+
+  it("requires auth for the studio and returns there after sign-in", () => {
+    const denied = guardStudio(null);
+    expect(denied.ok).toBe(false);
+    if (!denied.ok) {
+      expect(denied.reason).toBe("unauthenticated");
+      expect(denied.redirectTo).toBe("/login?next=/studio");
+    }
+
+    const allowed = guardStudio(customer);
     expect(allowed.ok).toBe(true);
   });
 

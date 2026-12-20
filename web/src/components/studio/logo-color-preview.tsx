@@ -141,7 +141,7 @@ export function LogoColorPreview({
             )}{" "}
             ({selected.hex.toUpperCase()})
           </p>
-          <div className="mt-2 flex flex-wrap gap-2">
+          <div className="mt-2 grid grid-cols-2 gap-2 sm:flex sm:flex-wrap">
             {inventory.map((filament) => {
               const hex = (filament.hex ?? filament.colorHex ?? "").toUpperCase();
               const name = filament.name ?? filament.colorName ?? hex;
@@ -150,7 +150,7 @@ export function LogoColorPreview({
                   key={hex}
                   type="button"
                   onClick={() => onRecolor(selected.id, hex)}
-                  className={`flex min-h-10 items-center gap-2 rounded-full border px-3 py-2 text-sm ${
+                  className={`flex min-h-12 items-center gap-2 rounded-full border px-3 py-2 text-sm ${
                     selected.hex.toUpperCase() === hex
                       ? "border-accent bg-warm-wash font-semibold text-charcoal"
                       : "border-border bg-background-elevated text-charcoal"
@@ -168,7 +168,7 @@ export function LogoColorPreview({
           <button
             type="button"
             onClick={() => setSelectedId(null)}
-            className="mt-3 text-xs font-semibold text-accent"
+            className="mt-3 inline-flex min-h-12 items-center text-sm font-semibold text-accent"
           >
             Close
           </button>

@@ -50,6 +50,11 @@ describe("cart line quoting", () => {
     expect(cart.checkoutOk).toBe(false);
     expect(cart.subtotalCents).toBe(2 * 1499);
   });
+
+  it("keeps the default one-keychain cart at $14.99", () => {
+    const cart = quoteCart([line({ id: "solo", quantity: 1 })]);
+    expect(cart.subtotalCents).toBe(1499);
+  });
 });
 
 describe("cart storage merge", () => {

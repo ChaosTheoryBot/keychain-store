@@ -15,7 +15,7 @@ export function SiteHeader({ user }: Props) {
         <nav className="ml-auto flex min-w-0 flex-1 items-center justify-end gap-0.5 overflow-visible text-sm sm:gap-1">
           <Link
             href="/studio"
-            className="hidden rounded-md px-2.5 py-2 text-muted transition hover:text-charcoal min-[400px]:inline"
+            className="hidden min-h-11 items-center rounded-md px-2.5 py-2 text-muted transition hover:text-charcoal min-[400px]:inline-flex"
           >
             Studio
           </Link>
@@ -45,14 +45,14 @@ export function SiteHeader({ user }: Props) {
           ) : (
             <Link
               href="/login"
-              className="whitespace-nowrap rounded-md px-2 py-2 text-muted transition hover:text-charcoal sm:px-2.5"
+              className="inline-flex min-h-11 items-center whitespace-nowrap rounded-md px-2 py-2 text-muted transition hover:text-charcoal sm:px-2.5"
             >
               Sign in
             </Link>
           )}
           <Link
             href="/studio"
-            className="ml-1 rounded-full bg-accent px-3 py-2 text-sm font-medium text-accent-foreground transition hover:bg-accent-hover sm:px-4"
+            className="ml-1 inline-flex min-h-11 items-center rounded-full bg-accent px-3 py-2 text-sm font-medium text-accent-foreground transition hover:bg-accent-hover sm:px-4"
           >
             Create
           </Link>

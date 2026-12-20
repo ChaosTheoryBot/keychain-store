@@ -16,6 +16,7 @@ import { PricingSummary } from "@/components/ui/pricing-summary";
 type Props = {
   signedIn: boolean;
   userEmail: string | null;
+  ownerTest?: boolean;
   designId: string | null;
   filaments: { id: string; color_name: string; color_hex: string }[];
   stripeConfigured: boolean;
@@ -29,6 +30,7 @@ export function ConfigureClient({
   designId,
   initialReorder,
   designPreviewUrl,
+  ownerTest = false,
 }: Props) {
   const router = useRouter();
   const { addLine, count } = useCart();
@@ -82,8 +84,8 @@ export function ConfigureClient({
   }, [designId, previewUrl]);
 
   const liveQuote = useMemo(
-    () => quoteCartLine({ quantity, nfcEnabled }),
-    [quantity, nfcEnabled],
+    () => quoteCartLine({ quantity, nfcEnabled }, { ownerTest }),
+    [quantity, nfcEnabled, ownerTest],
   );
 
   function validateNfc(): Issue | null {
@@ -200,6 +202,7 @@ export function ConfigureClient({
               nfcEnabled={nfcEnabled}
               quote={liveQuote}
               compact
+              ownerTest={ownerTest}
             />
           </div>
 
@@ -291,6 +294,7 @@ export function ConfigureClient({
             quantity={quantity}
             nfcEnabled={nfcEnabled}
             quote={liveQuote}
+            ownerTest={ownerTest}
           />
         </div>
       </aside>

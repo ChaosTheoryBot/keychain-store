@@ -16,6 +16,11 @@ import {
 import { verifyGuestCheckoutToken } from "@/lib/checkout/guest-token";
 import { quotePrice } from "@/lib/pricing/engine";
 import { loadPricingDiscounts, loadPricingTiers } from "@/lib/pricing/load";
+import {
+  applyOwnerTestQuote,
+  isOwnerTestCheckout,
+  ownerTestLineTotals,
+} from "@/lib/pricing/owner-test-order";
 import { getStripe } from "@/lib/stripe/client";
 import { assertStripeSafeForEnvironment, getStripeEnv } from "@/lib/stripe/config";
 import {
@@ -334,6 +339,16 @@ export async function createCheckoutSession(
     });
   }
 
+  // Owner is profiles.role === "owner", same check the rest of the app uses.
+  // Never trust a client price. Guests and customers keep catalog quotes.
+  const ownerTest = isOwnerTestCheckout(opts.user?.role);
+  if (ownerTest) {
+    const totals = ownerTestLineTotals(prepared.length);
+    prepared.forEach((line, index) => {
+      line.quote = applyOwnerTestQuote(line.quote, totals[index] ?? 0);
+    });
+  }
+
   const shippingCents = 0;
   const subtotalCents = prepared.reduce(
     (sum, p) => sum + p.quote.lineSubtotalCents - p.quote.discountCents,
@@ -429,36 +444,40 @@ export async function createCheckoutSession(
   const cancelUrl = `${origin}/checkout/cancel?order_id=${order.id}`;
 
   const stripeLineItems: Stripe.Checkout.SessionCreateParams.LineItem[] =
-    prepared.map((line) => {
-      const lineTotal =
-        line.quote.lineSubtotalCents - line.quote.discountCents;
-      const nfcBit = line.config.nfc.enabled ? " + NFC" : "";
-      return {
-        quantity: 1,
-        price_data: {
-          currency: "usd",
-          unit_amount: lineTotal,
-          // Exclusive: Stripe Tax adds tax on top when registrations exist.
-          tax_behavior: "exclusive",
-          product_data: {
-            name: `${line.productName}${nfcBit}`,
-            description: `Qty ${line.config.quantity} · ${line.quote.tierName}`,
-            metadata: {
-              order_id: order.id,
-              product_id: line.productId,
-              design_id: line.config.designId ?? "",
+    prepared
+      .map((line) => {
+        const lineTotal =
+          line.quote.lineSubtotalCents - line.quote.discountCents;
+        const nfcBit = line.config.nfc.enabled ? " + NFC" : "";
+        return {
+          quantity: 1,
+          price_data: {
+            currency: "usd",
+            unit_amount: lineTotal,
+            // Exclusive: Stripe Tax adds tax on top when registrations exist.
+            tax_behavior: "exclusive" as const,
+            product_data: {
+              name: `${line.productName}${nfcBit}`,
+              description: `Qty ${line.config.quantity} · ${line.quote.tierName}`,
+              metadata: {
+                order_id: order.id,
+                product_id: line.productId,
+                design_id: line.config.designId ?? "",
+              },
             },
           },
-        },
-      };
-    });
+        };
+      })
+      // Stripe rejects $0 line items. Owner extra lines stay on the order.
+      .filter((item) => (item.price_data?.unit_amount ?? 0) > 0);
 
   const shippingOptions: Stripe.Checkout.SessionCreateParams.ShippingOption[] =
     getCheckoutShippingOptions().map((opt) => ({
       shipping_rate_data: {
         type: "fixed_amount",
         fixed_amount: {
-          amount: opt.amountCents,
+          // Owner test checkout must land on $0.50, so shipping is $0.
+          amount: ownerTest ? 0 : opt.amountCents,
           currency: "usd",
         },
         display_name: opt.displayName,
@@ -486,7 +505,8 @@ export async function createCheckoutSession(
         shipping_options: shippingOptions,
         phone_number_collection: { enabled: true },
         // Collects tax only in jurisdictions with an active Stripe Tax registration.
-        automatic_tax: { enabled: true },
+        // Owner test orders skip tax so the charge stays at the $0.50 total.
+        automatic_tax: { enabled: !ownerTest },
         // Informational only — do not set consent_collection.terms_of_service
         // (that path needs a Dashboard Terms URL). custom_text.submit is enough.
         custom_text: {

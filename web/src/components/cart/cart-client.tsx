@@ -16,6 +16,7 @@ import { PricingSummary } from "@/components/ui/pricing-summary";
 type Props = {
   signedIn: boolean;
   userEmail: string | null;
+  ownerTest?: boolean;
   stripeConfigured: boolean;
   canceled?: boolean;
 };
@@ -25,6 +26,7 @@ type Issue = { code: string; message: string };
 export function CartClient({
   signedIn,
   userEmail,
+  ownerTest = false,
   stripeConfigured,
   canceled,
 }: Props) {
@@ -42,7 +44,10 @@ export function CartClient({
   const [issues, setIssues] = useState<Issue[]>([]);
   const [pending, startTransition] = useTransition();
 
-  const priced = useMemo(() => quoteCart(lines), [lines]);
+  const priced = useMemo(
+    () => quoteCart(lines, { ownerTest }),
+    [lines, ownerTest],
+  );
   const quoteLines = lines.filter((l) => l.quantity >= CUSTOM_QUOTE_MIN_QTY);
   const payLines = lines.filter((l) => l.quantity < CUSTOM_QUOTE_MIN_QTY);
 
@@ -359,6 +364,7 @@ export function CartClient({
                           nfcEnabled={line.nfcEnabled}
                           quote={q}
                           compact
+                          ownerTest={ownerTest}
                         />
                       ) : null}
                       <button

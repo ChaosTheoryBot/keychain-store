@@ -1,13 +1,22 @@
 import Link from "next/link";
 import { AuthForm } from "@/components/ui/auth-form";
+import { safeRelativePath } from "@/lib/auth/redirect";
 
-export default function SignupPage() {
+type Props = {
+  searchParams: Promise<{ next?: string }>;
+};
+
+export default async function SignupPage({ searchParams }: Props) {
+  const { next } = await searchParams;
+  const nextPath = safeRelativePath(next);
+
   return (
     <AuthForm
       title="Create your account"
       subtitle="Save designs, track orders, and come back anytime."
       browserAction="signup"
       submitLabel="Sign up"
+      hiddenFields={{ next: nextPath }}
       fields={[
         {
           name: "email",
@@ -25,7 +34,10 @@ export default function SignupPage() {
       footer={
         <>
           Already have an account?{" "}
-          <Link href="/login" className="text-accent hover:underline">
+          <Link
+            href={`/login?next=${encodeURIComponent(nextPath)}`}
+            className="text-accent hover:underline"
+          >
             Sign in
           </Link>
         </>

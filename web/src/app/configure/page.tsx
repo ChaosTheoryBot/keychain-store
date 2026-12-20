@@ -3,6 +3,7 @@ import { FILAMENT_INVENTORY } from "@/config/filament-inventory";
 import { studioConfig } from "@/config/studio";
 import { getStripeEnv } from "@/lib/stripe/config";
 import { getPublicSupabaseEnv } from "@/lib/env";
+import { isOwnerTestCheckout } from "@/lib/pricing/owner-test-order";
 import { createSignedUrl } from "@/lib/storage/signed-url";
 import { customerPreviewAssetId } from "@/lib/studio/customer-preview";
 import { createClient, getSessionUser } from "@/lib/supabase/server";
@@ -164,6 +165,7 @@ export default async function ConfigurePage({
       <ConfigureClient
         signedIn={Boolean(user)}
         userEmail={user?.email ?? null}
+        ownerTest={isOwnerTestCheckout(user?.role)}
         designId={sp.design ?? null}
         designPreviewUrl={designPreviewUrl}
         filaments={filaments}
