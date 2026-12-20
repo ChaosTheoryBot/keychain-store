@@ -148,6 +148,50 @@ describe("photo and gradient logo simplification", () => {
     expect(dist(flatTr, origTr)).toBeLessThan(80);
     expect(dist(flatBl, origBl)).toBeLessThan(80);
     expect(dist(flatBr, origBr)).toBeLessThan(80);
+
+    const chroma = (c: { r: number; g: number; b: number }) =>
+      Math.max(c.r, c.g, c.b) - Math.min(c.r, c.g, c.b);
+    const center = sample(
+      result.rgba,
+      Math.floor(logo.width / 2),
+      Math.floor(logo.height / 2),
+    );
+    // The middle of the rainbow must stay a solid original region color,
+    // not a muddy gray average of the surrounding hues.
+    expect(chroma(center)).toBeGreaterThan(40);
+    expect(dist(center, { r: 130, g: 131, b: 119 })).toBeGreaterThan(40);
+
+    let mixed = 0;
+    let muddy = 0;
+    for (let y = 1; y < logo.height - 1; y++) {
+      for (let x = 1; x < logo.width - 1; x++) {
+        const here = sample(result.rgba, x, y);
+        if (here.a < 32) continue;
+        if (chroma(here) < 28) muddy++;
+        const neighbors = new Set<string>();
+        for (const [dx, dy] of [
+          [1, 0],
+          [-1, 0],
+          [0, 1],
+          [0, -1],
+        ] as const) {
+          const next = sample(result.rgba, x + dx, y + dy);
+          if (next.a < 32) continue;
+          neighbors.add(`${next.r},${next.g},${next.b}`);
+        }
+        if (neighbors.size >= 3) mixed++;
+      }
+    }
+    expect(muddy).toBe(0);
+    expect(mixed).toBeLessThan(40);
+
+    const analysis = analyzeLogoElements(
+      result.rgba,
+      logo.width,
+      logo.height,
+    );
+    expect(analysis.detectedCount).toBeGreaterThan(4);
+    expect(analysis.elements.length).toBeGreaterThan(4);
   });
 
   it("keeps JPEG logo words and the colored bar after simplification", () => {

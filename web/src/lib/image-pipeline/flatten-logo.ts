@@ -15,6 +15,11 @@ const KMEANS_ITERATIONS = 10;
 const LIGHT_LUM = 220;
 const DARK_LUM = 55;
 const MERGE_CENTER_DISTANCE = 18;
+const MUDDY_CHROMA = 36;
+const MUDDY_HUE_BUCKETS = 4;
+const SMOOTH_RADIUS = 4;
+const SMOOTH_PASSES = 6;
+const SMOOTH_SOURCE_DISTANCE = 36;
 
 export type FlattenLogoResult = {
   rgba: Uint8Array;
@@ -54,6 +59,24 @@ export function logoNeedsSimplification(
 function median9(values: number[]): number {
   values.sort((a, b) => a - b);
   return values[Math.floor(values.length / 2)] ?? 0;
+}
+
+function chroma(c: Rgb): number {
+  return Math.max(c.r, c.g, c.b) - Math.min(c.r, c.g, c.b);
+}
+
+function hue(c: Rgb): number {
+  const max = Math.max(c.r, c.g, c.b);
+  const min = Math.min(c.r, c.g, c.b);
+  const delta = max - min;
+  if (delta === 0) return 0;
+  let h = 0;
+  if (max === c.r) h = ((c.g - c.b) / delta) % 6;
+  else if (max === c.g) h = (c.b - c.r) / delta + 2;
+  else h = (c.r - c.g) / delta + 4;
+  h *= 60;
+  if (h < 0) h += 360;
+  return h;
 }
 
 /** 3×3 median denoise so JPEG noise does not become fake logo colors. */
@@ -99,9 +122,8 @@ function collectOpaquePixels(
   rgba: Uint8Array,
   width: number,
   height: number,
-): { pixels: Rgb[]; indexes: number[] } {
+): Rgb[] {
   const pixels: Rgb[] = [];
-  const indexes: number[] = [];
   for (let i = 0; i < width * height; i++) {
     const o = i * 4;
     if ((rgba[o + 3] ?? 0) < MIN_ALPHA) continue;
@@ -110,9 +132,8 @@ function collectOpaquePixels(
       g: rgba[o + 1] ?? 0,
       b: rgba[o + 2] ?? 0,
     });
-    indexes.push(i);
   }
-  return { pixels, indexes };
+  return pixels;
 }
 
 function nearestCenter(pixel: Rgb, centers: Rgb[]): number {
@@ -185,78 +206,169 @@ function clusterPalette(pixels: Rgb[], maxColors: number): Rgb[] {
   return merged.length > 0 ? merged : centers;
 }
 
-function paintClusters(
+function labelPixels(
   source: Uint8Array,
   width: number,
   height: number,
   palette: Rgb[],
-): Uint8Array {
-  const out = new Uint8Array(source);
-  if (palette.length === 0) return out;
+): Int16Array {
+  const labels = new Int16Array(width * height);
+  labels.fill(-1);
+  if (palette.length === 0) return labels;
   for (let i = 0; i < width * height; i++) {
     const o = i * 4;
-    if ((source[o + 3] ?? 0) < MIN_ALPHA) {
+    if ((source[o + 3] ?? 0) < MIN_ALPHA) continue;
+    labels[i] = nearestCenter(
+      {
+        r: source[o] ?? 0,
+        g: source[o + 1] ?? 0,
+        b: source[o + 2] ?? 0,
+      },
+      palette,
+    );
+  }
+  return labels;
+}
+
+/**
+ * A muddy cluster is a low-chroma average of many hues, such as the gray
+ * middle of a rainbow. Real white, black, gray, and navy logo colors stay.
+ */
+function dropMuddyClusters(
+  palette: Rgb[],
+  labels: Int16Array,
+  source: Uint8Array,
+): { palette: Rgb[]; labels: Int16Array } {
+  if (palette.length <= 1) return { palette, labels };
+  const hueBuckets = palette.map(() => new Array<number>(12).fill(0));
+  const counts = palette.map(() => 0);
+  for (let i = 0; i < labels.length; i++) {
+    const lab = labels[i] ?? -1;
+    if (lab < 0) continue;
+    const o = i * 4;
+    const pixel = {
+      r: source[o] ?? 0,
+      g: source[o + 1] ?? 0,
+      b: source[o + 2] ?? 0,
+    };
+    counts[lab] = (counts[lab] ?? 0) + 1;
+    const bucket = Math.floor(hue(pixel) / 30) % 12;
+    hueBuckets[lab]![bucket] = (hueBuckets[lab]![bucket] ?? 0) + 1;
+  }
+
+  const keep: number[] = [];
+  for (let i = 0; i < palette.length; i++) {
+    const count = counts[i] ?? 0;
+    const occupied = hueBuckets[i]!.filter(
+      (n) => n > count * 0.08,
+    ).length;
+    const muddy =
+      chroma(palette[i]!) < MUDDY_CHROMA && occupied >= MUDDY_HUE_BUCKETS;
+    if (!muddy) keep.push(i);
+  }
+  if (keep.length === 0 || keep.length === palette.length) {
+    return { palette, labels };
+  }
+
+  const nextPalette = keep.map((index) => palette[index]!);
+  const nextLabels = new Int16Array(labels);
+  for (let i = 0; i < labels.length; i++) {
+    if ((labels[i] ?? -1) < 0) continue;
+    const o = i * 4;
+    nextLabels[i] = nearestCenter(
+      {
+        r: source[o] ?? 0,
+        g: source[o + 1] ?? 0,
+        b: source[o + 2] ?? 0,
+      },
+      nextPalette,
+    );
+  }
+  return { palette: nextPalette, labels: nextLabels };
+}
+
+/**
+ * Smooth region borders by majority vote among nearby pixels whose source
+ * colors are still close. Hard letter edges stay because they fail that test.
+ */
+function smoothRegionLabels(
+  labels: Int16Array,
+  source: Uint8Array,
+  width: number,
+  height: number,
+): Int16Array {
+  let current = labels;
+  for (let pass = 0; pass < SMOOTH_PASSES; pass++) {
+    const next = new Int16Array(current);
+    for (let y = 0; y < height; y++) {
+      for (let x = 0; x < width; x++) {
+        const i = y * width + x;
+        const selfLabel = current[i] ?? -1;
+        if (selfLabel < 0) continue;
+        const o = i * 4;
+        const self = {
+          r: source[o] ?? 0,
+          g: source[o + 1] ?? 0,
+          b: source[o + 2] ?? 0,
+        };
+        const counts = new Map<number, number>();
+        for (let dy = -SMOOTH_RADIUS; dy <= SMOOTH_RADIUS; dy++) {
+          for (let dx = -SMOOTH_RADIUS; dx <= SMOOTH_RADIUS; dx++) {
+            const nx = x + dx;
+            const ny = y + dy;
+            if (nx < 0 || ny < 0 || nx >= width || ny >= height) continue;
+            const n = ny * width + nx;
+            const lab = current[n] ?? -1;
+            if (lab < 0) continue;
+            const no = n * 4;
+            const other = {
+              r: source[no] ?? 0,
+              g: source[no + 1] ?? 0,
+              b: source[no + 2] ?? 0,
+            };
+            if (colorDistance(self, other) > SMOOTH_SOURCE_DISTANCE) continue;
+            counts.set(lab, (counts.get(lab) ?? 0) + 1);
+          }
+        }
+        let best = selfLabel;
+        let bestN = -1;
+        for (const [lab, n] of counts) {
+          if (n > bestN) {
+            best = lab;
+            bestN = n;
+          }
+        }
+        next[i] = best;
+      }
+    }
+    current = next;
+  }
+  return current;
+}
+
+function paintLabels(
+  source: Uint8Array,
+  width: number,
+  height: number,
+  labels: Int16Array,
+  palette: Rgb[],
+): Uint8Array {
+  const out = new Uint8Array(source);
+  for (let i = 0; i < width * height; i++) {
+    const o = i * 4;
+    const lab = labels[i] ?? -1;
+    if (lab < 0 || (source[o + 3] ?? 0) < MIN_ALPHA) {
       out[o] = 0;
       out[o + 1] = 0;
       out[o + 2] = 0;
       out[o + 3] = 0;
       continue;
     }
-    const pixel = {
-      r: source[o] ?? 0,
-      g: source[o + 1] ?? 0,
-      b: source[o + 2] ?? 0,
-    };
-    const center = palette[nearestCenter(pixel, palette)]!;
+    const center = palette[lab]!;
     out[o] = center.r;
     out[o + 1] = center.g;
     out[o + 2] = center.b;
     out[o + 3] = 255;
-  }
-  return out;
-}
-
-/** Drop isolated speckles without eating letter strokes or shape edges. */
-function cleanSpeckles(
-  rgba: Uint8Array,
-  width: number,
-  height: number,
-): Uint8Array {
-  const out = new Uint8Array(rgba);
-  for (let y = 1; y < height - 1; y++) {
-    for (let x = 1; x < width - 1; x++) {
-      const i = y * width + x;
-      const o = i * 4;
-      if ((rgba[o + 3] ?? 0) < MIN_ALPHA) continue;
-      const key = `${rgba[o]},${rgba[o + 1]},${rgba[o + 2]}`;
-      const counts = new Map<string, { n: number; r: number; g: number; b: number }>();
-      for (let dy = -1; dy <= 1; dy++) {
-        for (let dx = -1; dx <= 1; dx++) {
-          const n = ((y + dy) * width + (x + dx)) * 4;
-          if ((rgba[n + 3] ?? 0) < MIN_ALPHA) continue;
-          const nk = `${rgba[n]},${rgba[n + 1]},${rgba[n + 2]}`;
-          const row = counts.get(nk) ?? {
-            n: 0,
-            r: rgba[n] ?? 0,
-            g: rgba[n + 1] ?? 0,
-            b: rgba[n + 2] ?? 0,
-          };
-          row.n += 1;
-          counts.set(nk, row);
-        }
-      }
-      const self = counts.get(key)?.n ?? 0;
-      if (self >= 3) continue;
-      let best: { n: number; r: number; g: number; b: number } | null = null;
-      for (const row of counts.values()) {
-        if (!best || row.n > best.n) best = row;
-      }
-      if (best && best.n >= 5) {
-        out[o] = best.r;
-        out[o + 1] = best.g;
-        out[o + 2] = best.b;
-      }
-    }
   }
   return out;
 }
@@ -379,13 +491,26 @@ export function simplifyUploadedLogoIfNeeded(
   }
 
   const denoised = denoiseLogoRgba(rgba, width, height);
-  const { pixels } = collectOpaquePixels(denoised, width, height);
-  const palette = clusterPalette(pixels, FLATTEN_PALETTE_SIZE);
-  const painted = paintClusters(denoised, width, height, palette);
-  const cleaned = cleanSpeckles(painted, width, height);
+  const pixels = collectOpaquePixels(denoised, width, height);
+  const clustered = clusterPalette(pixels, FLATTEN_PALETTE_SIZE);
+  const labeled = labelPixels(denoised, width, height, clustered);
+  const cleaned = dropMuddyClusters(clustered, labeled, denoised);
+  const smoothed = smoothRegionLabels(
+    cleaned.labels,
+    denoised,
+    width,
+    height,
+  );
+  const painted = paintLabels(
+    denoised,
+    width,
+    height,
+    smoothed,
+    cleaned.palette,
+  );
   const restored = restoreHighContrastInk(
     denoised,
-    cleaned,
+    painted,
     width,
     height,
   );
