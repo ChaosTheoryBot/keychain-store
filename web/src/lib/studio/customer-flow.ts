@@ -149,6 +149,9 @@ export function composeStudioInstructions(input: StudioSettingsInput): string {
     input.designColors?.length
       ? `Use only these design colors: ${input.designColors.join(", ")}.`
       : "Assign any remaining artwork colors from the store colors without exceeding 4 colors total.",
+    input.hasLogo
+      ? "Keep every color region from the uploaded logo, including small accent areas such as window panes. If a logo color fits in the 4-color limit, draw that region in its store color. Do not replace it with the plate or body color."
+      : "Keep every requested color region that fits in the 4-color limit.",
     "Every generated keychain must include one integrated hanging loop with a clear hole. Do not omit the loop.",
     `Loop side: ${loopSide}. Place the hanging loop on the ${loopSide} edge of the plate.`,
     "Draw only one hanging loop. Do not add a metal split ring or loose keychain hardware.",

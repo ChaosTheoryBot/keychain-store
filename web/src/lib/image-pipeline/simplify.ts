@@ -38,6 +38,8 @@ export type SimplifyInput = {
   preserveOriginalPixels?: boolean;
   /** Customer-corrected foreground mask (1 = keep). Skips automatic cutout. */
   foregroundMask?: Uint8Array | null;
+  /** Store colors that must stay when they fit in the color budget. */
+  requiredColors?: readonly string[];
 };
 
 /**
@@ -150,6 +152,7 @@ export function prepareManufacturableArtwork(
     input.height,
     inventory,
     maxColors,
+    input.requiredColors ?? [],
   );
   const colors = snapped.colors;
   const finalRgba = snapped.rgba;

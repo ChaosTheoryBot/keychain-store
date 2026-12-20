@@ -22,6 +22,7 @@ export function quantizeToInventory(
   height: number,
   inventory: FilamentColor[],
   maxColors: number,
+  requiredHexes: readonly string[] = [],
 ): InventoryQuantizeResult {
   if (inventory.length === 0 || maxColors < 1) {
     return {
@@ -67,8 +68,18 @@ export function quantizeToInventory(
   }
 
   const minKeep = Math.max(12, Math.floor(opaqueTotal * 0.0015));
+  const requiredIds = new Set(
+    requiredHexes
+      .map((hex) => hex.trim().toUpperCase())
+      .map(
+        (hex) =>
+          inventory.find((filament) => filament.colorHex.toUpperCase() === hex)
+            ?.id,
+      )
+      .filter((id): id is string => Boolean(id)),
+  );
   const scored = [...counts.entries()]
-    .filter(([, c]) => c >= minKeep)
+    .filter(([id, c]) => c >= minKeep || (requiredIds.has(id) && c > 0))
     .map(([id, count]) => {
       const entry = invRgb.find((e) => e.filament.id === id);
       const lum = entry?.lum ?? 128;
@@ -78,11 +89,19 @@ export function quantizeToInventory(
     })
     .sort((a, b) => b.score - a.score || b.count - a.count);
 
-  // Always try to keep at least one light and one dark if present.
+  // Keep logo and design colors that fit the 4-color budget, even when a
+  // small accent such as Baymont yellow has fewer pixels than edge gray.
   const picked: string[] = [];
-  for (const row of scored) {
+  const requiredPresent = scored
+    .filter((row) => requiredIds.has(row.id))
+    .sort((a, b) => b.count - a.count || b.score - a.score);
+  for (const row of requiredPresent) {
     if (picked.length >= maxColors) break;
     picked.push(row.id);
+  }
+  for (const row of scored) {
+    if (picked.length >= maxColors) break;
+    if (!picked.includes(row.id)) picked.push(row.id);
   }
   if (picked.length < maxColors) {
     const light = scored.find((s) => s.lum >= 200 && !picked.includes(s.id));
@@ -114,6 +133,7 @@ export function quantizeToInventory(
         const row = scored.find((s) => s.id === picked[i]);
         if (!row) continue;
         if (row.lum >= 200 || row.lum <= 45) continue;
+        if (requiredIds.has(row.id)) continue;
         if (row.score < worst) {
           worst = row.score;
           replaceAt = i;
