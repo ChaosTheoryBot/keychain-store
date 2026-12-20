@@ -99,6 +99,55 @@ describe("photo and gradient logo simplification", () => {
     });
     expect(after.reasons.some((r) => r.code === "photo_like")).toBe(false);
     expect(after.outcome).not.toBe("reject");
+
+    const sample = (rgba: Uint8Array, x: number, y: number) => {
+      const o = (y * logo.width + x) * 4;
+      return {
+        r: rgba[o] ?? 0,
+        g: rgba[o + 1] ?? 0,
+        b: rgba[o + 2] ?? 0,
+        a: rgba[o + 3] ?? 0,
+      };
+    };
+    const dist = (
+      a: { r: number; g: number; b: number },
+      b: { r: number; g: number; b: number },
+    ) => Math.hypot(a.r - b.r, a.g - b.g, a.b - b.b);
+
+    const qx = Math.floor(logo.width * 0.25);
+    const qy = Math.floor(logo.height * 0.25);
+    const tx = Math.floor(logo.width * 0.75);
+    const ty = Math.floor(logo.height * 0.75);
+    const origTl = sample(logo.rgba, qx, qy);
+    const origTr = sample(logo.rgba, tx, qy);
+    const origBl = sample(logo.rgba, qx, ty);
+    const origBr = sample(logo.rgba, tx, ty);
+    const flatTl = sample(result.rgba, qx, qy);
+    const flatTr = sample(result.rgba, tx, qy);
+    const flatBl = sample(result.rgba, qx, ty);
+    const flatBr = sample(result.rgba, tx, ty);
+
+    // Circle silhouette and transparent corners stay.
+    expect(sample(result.rgba, 8, 8).a).toBeLessThan(32);
+    expect(sample(result.rgba, logo.width - 9, 8).a).toBeLessThan(32);
+    expect(sample(result.rgba, 8, logo.height - 9).a).toBeLessThan(32);
+    expect(flatTl.a).toBeGreaterThanOrEqual(32);
+    expect(flatTr.a).toBeGreaterThanOrEqual(32);
+    expect(flatBl.a).toBeGreaterThanOrEqual(32);
+    expect(flatBr.a).toBeGreaterThanOrEqual(32);
+
+    // Original rainbow layout stays: blue-left, pink-right, green-bottom.
+    // Vertical channel bands would make top-left and bottom-left the same.
+    expect(flatTl.b).toBeGreaterThan(flatTl.r);
+    expect(flatTr.r).toBeGreaterThan(flatTl.r + 20);
+    expect(flatBl.g).toBeGreaterThan(flatTl.g + 20);
+    expect(flatBr.r + flatBr.g).toBeGreaterThan(flatTl.r + flatTl.g);
+    expect(dist(flatTl, flatBl)).toBeGreaterThan(40);
+    expect(dist(flatTl, flatTr)).toBeGreaterThan(40);
+    expect(dist(flatTl, origTl)).toBeLessThan(80);
+    expect(dist(flatTr, origTr)).toBeLessThan(80);
+    expect(dist(flatBl, origBl)).toBeLessThan(80);
+    expect(dist(flatBr, origBr)).toBeLessThan(80);
   });
 
   it("keeps JPEG logo words and the colored bar after simplification", () => {

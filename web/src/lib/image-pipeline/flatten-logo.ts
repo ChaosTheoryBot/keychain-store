@@ -1,19 +1,20 @@
 /**
  * Deterministic photo/gradient logo simplification.
- * Flattens noisy or gradient uploads into solid-color regions so the studio
- * can keep the words and graphic. Does not redraw or regenerate artwork.
+ * Flattens noisy or gradient uploads into solid-color regions that follow the
+ * original artwork. Does not redraw or regenerate the logo.
  */
 
-import { luminance } from "@/lib/image-pipeline/color";
-import { quantizeRgba } from "@/lib/image-pipeline/quantize";
+import { colorDistance, luminance } from "@/lib/image-pipeline/color";
 
 /** Matches the quality-gate photo/gradient bucket cutoff. */
 export const PHOTO_LIKE_COLOR_BUCKETS = 120;
 
 const MIN_ALPHA = 32;
 const FLATTEN_PALETTE_SIZE = 8;
-const LIGHT_LUM = 200;
+const KMEANS_ITERATIONS = 10;
+const LIGHT_LUM = 220;
 const DARK_LUM = 55;
+const MERGE_CENTER_DISTANCE = 18;
 
 export type FlattenLogoResult = {
   rgba: Uint8Array;
@@ -21,6 +22,8 @@ export type FlattenLogoResult = {
   uniqueBefore: number;
   uniqueAfter: number;
 };
+
+type Rgb = { r: number; g: number; b: number };
 
 function approxUniqueColors(
   rgba: Uint8Array,
@@ -92,6 +95,172 @@ export function denoiseLogoRgba(
   return out;
 }
 
+function collectOpaquePixels(
+  rgba: Uint8Array,
+  width: number,
+  height: number,
+): { pixels: Rgb[]; indexes: number[] } {
+  const pixels: Rgb[] = [];
+  const indexes: number[] = [];
+  for (let i = 0; i < width * height; i++) {
+    const o = i * 4;
+    if ((rgba[o + 3] ?? 0) < MIN_ALPHA) continue;
+    pixels.push({
+      r: rgba[o] ?? 0,
+      g: rgba[o + 1] ?? 0,
+      b: rgba[o + 2] ?? 0,
+    });
+    indexes.push(i);
+  }
+  return { pixels, indexes };
+}
+
+function nearestCenter(pixel: Rgb, centers: Rgb[]): number {
+  let best = 0;
+  let bestD = Infinity;
+  for (let i = 0; i < centers.length; i++) {
+    const d = colorDistance(pixel, centers[i]!);
+    if (d < bestD) {
+      bestD = d;
+      best = i;
+    }
+  }
+  return best;
+}
+
+/**
+ * Farthest-point seeded k-means. Clusters follow color, so a gradient keeps
+ * its original layout instead of being sliced into unrelated channel bands.
+ */
+function clusterPalette(pixels: Rgb[], maxColors: number): Rgb[] {
+  if (pixels.length === 0) return [];
+  const k = Math.max(1, Math.min(maxColors, pixels.length));
+  const centers: Rgb[] = [{ ...pixels[0]! }];
+  while (centers.length < k) {
+    let bestIdx = 0;
+    let bestDist = -1;
+    for (let i = 0; i < pixels.length; i++) {
+      const pixel = pixels[i]!;
+      let nearest = Infinity;
+      for (const center of centers) {
+        nearest = Math.min(nearest, colorDistance(pixel, center));
+      }
+      if (nearest > bestDist) {
+        bestDist = nearest;
+        bestIdx = i;
+      }
+    }
+    if (bestDist <= 0) break;
+    centers.push({ ...pixels[bestIdx]! });
+  }
+
+  for (let iter = 0; iter < KMEANS_ITERATIONS; iter++) {
+    const sums = centers.map(() => ({ r: 0, g: 0, b: 0, n: 0 }));
+    for (const pixel of pixels) {
+      const idx = nearestCenter(pixel, centers);
+      const sum = sums[idx]!;
+      sum.r += pixel.r;
+      sum.g += pixel.g;
+      sum.b += pixel.b;
+      sum.n += 1;
+    }
+    for (let i = 0; i < centers.length; i++) {
+      const sum = sums[i]!;
+      if (sum.n === 0) continue;
+      centers[i] = {
+        r: Math.round(sum.r / sum.n),
+        g: Math.round(sum.g / sum.n),
+        b: Math.round(sum.b / sum.n),
+      };
+    }
+  }
+
+  const merged: Rgb[] = [];
+  for (const center of centers) {
+    const existing = merged.find(
+      (entry) => colorDistance(entry, center) <= MERGE_CENTER_DISTANCE,
+    );
+    if (!existing) merged.push(center);
+  }
+  return merged.length > 0 ? merged : centers;
+}
+
+function paintClusters(
+  source: Uint8Array,
+  width: number,
+  height: number,
+  palette: Rgb[],
+): Uint8Array {
+  const out = new Uint8Array(source);
+  if (palette.length === 0) return out;
+  for (let i = 0; i < width * height; i++) {
+    const o = i * 4;
+    if ((source[o + 3] ?? 0) < MIN_ALPHA) {
+      out[o] = 0;
+      out[o + 1] = 0;
+      out[o + 2] = 0;
+      out[o + 3] = 0;
+      continue;
+    }
+    const pixel = {
+      r: source[o] ?? 0,
+      g: source[o + 1] ?? 0,
+      b: source[o + 2] ?? 0,
+    };
+    const center = palette[nearestCenter(pixel, palette)]!;
+    out[o] = center.r;
+    out[o + 1] = center.g;
+    out[o + 2] = center.b;
+    out[o + 3] = 255;
+  }
+  return out;
+}
+
+/** Drop isolated speckles without eating letter strokes or shape edges. */
+function cleanSpeckles(
+  rgba: Uint8Array,
+  width: number,
+  height: number,
+): Uint8Array {
+  const out = new Uint8Array(rgba);
+  for (let y = 1; y < height - 1; y++) {
+    for (let x = 1; x < width - 1; x++) {
+      const i = y * width + x;
+      const o = i * 4;
+      if ((rgba[o + 3] ?? 0) < MIN_ALPHA) continue;
+      const key = `${rgba[o]},${rgba[o + 1]},${rgba[o + 2]}`;
+      const counts = new Map<string, { n: number; r: number; g: number; b: number }>();
+      for (let dy = -1; dy <= 1; dy++) {
+        for (let dx = -1; dx <= 1; dx++) {
+          const n = ((y + dy) * width + (x + dx)) * 4;
+          if ((rgba[n + 3] ?? 0) < MIN_ALPHA) continue;
+          const nk = `${rgba[n]},${rgba[n + 1]},${rgba[n + 2]}`;
+          const row = counts.get(nk) ?? {
+            n: 0,
+            r: rgba[n] ?? 0,
+            g: rgba[n + 1] ?? 0,
+            b: rgba[n + 2] ?? 0,
+          };
+          row.n += 1;
+          counts.set(nk, row);
+        }
+      }
+      const self = counts.get(key)?.n ?? 0;
+      if (self >= 3) continue;
+      let best: { n: number; r: number; g: number; b: number } | null = null;
+      for (const row of counts.values()) {
+        if (!best || row.n > best.n) best = row;
+      }
+      if (best && best.n >= 5) {
+        out[o] = best.r;
+        out[o + 1] = best.g;
+        out[o + 2] = best.b;
+      }
+    }
+  }
+  return out;
+}
+
 function averageMatching(
   rgba: Uint8Array,
   width: number,
@@ -126,9 +295,7 @@ function averageMatching(
 }
 
 /**
- * Keep high-contrast lettering that median-cut can swallow into a nearby fill.
- * Dark ink includes near-black words. Navy stays a separate mid-dark cluster
- * when it is not swallowed, so it remains distinct from gray.
+ * Keep high-contrast lettering that clustering can swallow into a nearby fill.
  */
 function restoreHighContrastInk(
   source: Uint8Array,
@@ -192,7 +359,8 @@ function restoreHighContrastInk(
 }
 
 /**
- * Flatten a photo, gradient, or otherwise noisy upload into solid colors.
+ * Flatten a photo, gradient, or otherwise noisy upload into solid colors
+ * that keep the original shapes, words, and graphic.
  * Flat logos are returned unchanged.
  */
 export function simplifyUploadedLogoIfNeeded(
@@ -211,15 +379,13 @@ export function simplifyUploadedLogoIfNeeded(
   }
 
   const denoised = denoiseLogoRgba(rgba, width, height);
-  const quantized = quantizeRgba(
-    denoised,
-    width,
-    height,
-    FLATTEN_PALETTE_SIZE,
-  );
+  const { pixels } = collectOpaquePixels(denoised, width, height);
+  const palette = clusterPalette(pixels, FLATTEN_PALETTE_SIZE);
+  const painted = paintClusters(denoised, width, height, palette);
+  const cleaned = cleanSpeckles(painted, width, height);
   const restored = restoreHighContrastInk(
     denoised,
-    quantized.rgba,
+    cleaned,
     width,
     height,
   );
