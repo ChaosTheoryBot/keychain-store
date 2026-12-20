@@ -5,7 +5,8 @@
 
 import { bakeKeychainPlatePng } from "@/lib/preview/bake-plate-png";
 import { normalizeLoopSide, type LoopSide } from "@/lib/preview/plate-geometry";
-import { runDeterministicContourChecks } from "@/lib/studio/ai-contour/checks";
+import { runDesignQualityChecks } from "@/lib/studio/design-quality";
+import type { DesignQualityResult } from "@/lib/studio/design-quality";
 import {
   analyzeLogoDesign,
   isFreshStoredAnalysis,
@@ -61,6 +62,7 @@ export type AiContourResult = {
   usedFallback: boolean;
   analysis?: DesignAnalysisResult | null;
   editorSettings?: EditorSettings;
+  quality?: DesignQualityResult;
 };
 
 export type AiContourPipelineInput = {
@@ -184,7 +186,7 @@ export async function runAiContourPipeline(
       editor.shapeStyle === "simplified_contour" || editor.smoothness >= 0.25,
   });
 
-  const det = runDeterministicContourChecks({
+  const quality = runDesignQualityChecks({
     png: baked.png,
     exterior: baked.exterior,
     hole: baked.hole,
@@ -197,7 +199,13 @@ export async function runAiContourPipeline(
     artHalfW: baked.artHalfW,
     artHalfH: baked.artHalfH,
     marginMm: baked.marginMm,
+    configuredSizeMm: hasCustomerEdits ? editor.sizeMm : decisions.widthMm,
   });
+  const det = {
+    ok: quality.ok,
+    score: quality.score,
+    issues: [...quality.issues, ...quality.warnings],
+  };
 
   const usedVision = analysis.usedVision;
   const applied: EditorSettings = {
@@ -221,9 +229,11 @@ export async function runAiContourPipeline(
     holePlacement: baked.holePlacement,
     marginMm: baked.marginMm,
     source: "deterministic",
-    userNote: usedVision
-      ? null
-      : "Used standard manufacturing defaults for the outline.",
+    userNote: !quality.ok
+      ? quality.issues[0] ?? "This plate did not pass manufacturing checks."
+      : usedVision
+        ? null
+        : "Used standard manufacturing defaults for the outline.",
     attempts: [
       {
         attempt: 1,
@@ -241,5 +251,6 @@ export async function runAiContourPipeline(
     usedFallback: !usedVision,
     analysis,
     editorSettings: applied,
+    quality,
   };
 }

@@ -21,6 +21,10 @@ import {
   type EditorSettings,
 } from "@/lib/studio/editor-settings";
 import { DesignPreview2d } from "@/components/studio/design-preview-2d";
+import {
+  MaskReviewPanel,
+  type MaskReviewState,
+} from "@/components/studio/mask-review-panel";
 import { GenerationProgress } from "@/components/studio/generation-progress";
 import { QualityGatePanel } from "@/components/studio/quality-gate-panel";
 import {
@@ -62,6 +66,7 @@ type GenResult = {
   maxColors: number;
   quality?: QualityAssessment | null;
   completedStages?: string[];
+  maskReview?: MaskReviewState | null;
 };
 
 type Props = {
@@ -109,6 +114,8 @@ export function StudioClient({ signedIn, userEmail }: Props) {
     "idle" | "generating" | "ready" | "fallback" | null
   >(null);
   const [contourNote, setContourNote] = useState<string | null>(null);
+  const [qualityIssues, setQualityIssues] = useState<string[]>([]);
+  const [qualityOk, setQualityOk] = useState(true);
   const contourReqRef = useRef(0);
 
   async function assessFile(next: File | null) {
@@ -246,6 +253,7 @@ export function StudioClient({ signedIn, userEmail }: Props) {
     if (!res.ok) {
       if (data.quality) setUploadQuality(data.quality as QualityAssessment);
       setError(data.error ?? "Generation failed");
+      setBakedPlateUrl(null);
       return null;
     }
     const next = data as GenResult;
@@ -263,6 +271,7 @@ export function StudioClient({ signedIn, userEmail }: Props) {
       assetId: string | null | undefined,
       settings: EditorSettings,
       sendEditor: boolean,
+      logoDataUrl?: string | null,
     ) => {
       const reqId = ++contourReqRef.current;
       setContourStatus("generating");
@@ -275,6 +284,10 @@ export function StudioClient({ signedIn, userEmail }: Props) {
             designId,
             assetId: assetId || undefined,
             holePlacement: settings.loopPosition,
+            ...(typeof logoDataUrl === "string" &&
+            logoDataUrl.startsWith("data:image")
+              ? { logoDataUrl }
+              : {}),
             ...(sendEditor
               ? {
                   sizeMm: settings.sizeMm,
@@ -314,6 +327,21 @@ export function StudioClient({ signedIn, userEmail }: Props) {
           (typeof data.previewUrl === "string" && data.previewUrl) ||
           (typeof data.previewDataUrl === "string" && data.previewDataUrl) ||
           null;
+        const issues = Array.isArray(data.quality?.issues)
+          ? (data.quality.issues as string[])
+          : [];
+        const passed = data.qualityOk !== false && issues.length === 0;
+        setQualityOk(passed);
+        setQualityIssues(issues);
+        if (!passed) {
+          setBakedPlateUrl(null);
+          setContourStatus("fallback");
+          setContourNote(
+            issues[0] ??
+              "This plate did not pass manufacturing checks, so it is not shown.",
+          );
+          return;
+        }
         setBakedPlateUrl(url);
         if (data.usedFallback || data.source === "geometric") {
           setContourStatus("fallback");
@@ -342,18 +370,24 @@ export function StudioClient({ signedIn, userEmail }: Props) {
     if (!result?.designId || !signedIn) {
       return;
     }
+    if (result.maskReview?.required) {
+      return;
+    }
     const handle = window.setTimeout(() => {
       void requestContour(
         result.designId,
         result.assetId,
         editor,
         editorTouched,
+        result.previewUrl,
       );
     }, 280);
     return () => window.clearTimeout(handle);
   }, [
     result?.designId,
     result?.assetId,
+    result?.maskReview?.required,
+    result?.previewUrl,
     editor,
     editorTouched,
     signedIn,
@@ -471,6 +505,8 @@ export function StudioClient({ signedIn, userEmail }: Props) {
     signedIn &&
     !busy &&
     !confirmed &&
+    qualityOk &&
+    !result?.maskReview?.required &&
     (result != null || (mode === "plain_logo" && file != null));
 
   const previewUrl = result?.previewUrl ?? localPreviewUrl;
@@ -811,6 +847,56 @@ export function StudioClient({ signedIn, userEmail }: Props) {
 
         {progress ? <GenerationProgress progress={progress} /> : null}
 
+        {result?.maskReview?.required ? (
+          <MaskReviewPanel
+            review={result.maskReview}
+            busy={busy}
+            onConfirm={async (maskPngBase64) => {
+              setBusy(true);
+              setError(null);
+              try {
+                const res = await fetch("/api/studio/mask", {
+                  method: "POST",
+                  headers: { "Content-Type": "application/json" },
+                  body: JSON.stringify({
+                    designId: result.designId,
+                    maskPngBase64,
+                    originalDataUrl: result.maskReview?.originalDataUrl,
+                  }),
+                });
+                const data = await res.json();
+                if (!res.ok) {
+                  setError(data.error ?? "Could not save the mask");
+                  return;
+                }
+                setResult((prev) =>
+                  prev
+                    ? {
+                        ...prev,
+                        assetId:
+                          typeof data.assetId === "string"
+                            ? data.assetId
+                            : prev.assetId,
+                        previewUrl:
+                          typeof data.previewDataUrl === "string"
+                            ? data.previewDataUrl
+                            : prev.previewUrl,
+                        maskReview: prev.maskReview
+                          ? { ...prev.maskReview, required: false, reviewed: true }
+                          : prev.maskReview,
+                      }
+                    : prev,
+                );
+                setConfirmed(false);
+              } catch {
+                setError("Network error while saving the mask.");
+              } finally {
+                setBusy(false);
+              }
+            }}
+          />
+        ) : null}
+
         <div className="mt-8 flex flex-wrap gap-3">
           <button
             type="button"
@@ -862,6 +948,14 @@ export function StudioClient({ signedIn, userEmail }: Props) {
           <p className="mt-4 text-sm text-red-700" role="alert">
             {error}
           </p>
+        ) : null}
+
+        {qualityIssues.length ? (
+          <ul className="mt-4 space-y-1 text-sm text-red-700" role="alert">
+            {qualityIssues.map((issue) => (
+              <li key={issue}>{issue}</li>
+            ))}
+          </ul>
         ) : null}
 
         {result ? (
@@ -952,13 +1046,17 @@ export function StudioClient({ signedIn, userEmail }: Props) {
 
       <section className="lg:sticky lg:top-24 lg:self-start">
         <DesignPreview2d
-          imageUrl={previewUrl}
-          bakedPlateUrl={bakedPlateUrl}
+          imageUrl={result?.maskReview?.required ? null : previewUrl}
+          bakedPlateUrl={result?.maskReview?.required ? null : bakedPlateUrl}
           shape={shape}
           cornerRoundness={cornerRoundness}
           holePlacement={holePlacement}
-          contourStatus={contourStatus}
-          contourNote={contourNote}
+          contourStatus={result?.maskReview?.required ? null : contourStatus}
+          contourNote={
+            result?.maskReview?.required
+              ? "Review the foreground mask before the plate is generated."
+              : contourNote
+          }
         />
         <p className="mt-2 text-xs text-muted">
           Adjust size, contour, backing, loop, and bridges. The uploaded logo

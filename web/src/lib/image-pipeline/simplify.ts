@@ -3,6 +3,10 @@ import { quantizeRgba } from "@/lib/image-pipeline/quantize";
 import { quantizeToInventory } from "@/lib/image-pipeline/quantize-to-inventory";
 import { enforceManufacturingTolerance } from "@/lib/image-pipeline/printability";
 import { buildFilledSubjectMask } from "@/lib/image-pipeline/subject-mask";
+import {
+  analyzeBackgroundRemoval,
+  applyForegroundMask,
+} from "@/lib/image-pipeline/background-mask";
 import { luminance } from "@/lib/image-pipeline/color";
 import type {
   FilamentColor,
@@ -32,6 +36,8 @@ export type SimplifyInput = {
    * background. Do not quantize, thicken, or drop isolated pixels.
    */
   preserveOriginalPixels?: boolean;
+  /** Customer-corrected foreground mask (1 = keep). Skips automatic cutout. */
+  foregroundMask?: Uint8Array | null;
 };
 
 /**
@@ -51,8 +57,36 @@ export function prepareManufacturableArtwork(
 
   let withBg: Uint8Array;
   let backgroundRemoved = false;
-  if (!shouldRemoveBg) {
+  if (input.foregroundMask && input.foregroundMask.length === input.width * input.height) {
+    withBg = applyForegroundMask(
+      input.rgba,
+      input.foregroundMask,
+      input.width,
+      input.height,
+    );
+    backgroundRemoved = true;
+  } else if (!shouldRemoveBg) {
     withBg = new Uint8Array(input.rgba);
+  } else if (preserve) {
+    const analysis = analyzeBackgroundRemoval(
+      input.rgba,
+      input.width,
+      input.height,
+      input.bgTolerance ?? 36,
+    );
+    if (analysis.ambiguous) {
+      withBg = new Uint8Array(input.rgba);
+      warnings.push({
+        code: "background_ambiguous",
+        message:
+          analysis.reasons[0] ??
+          "Background removal is uncertain. Review and correct the foreground mask before ordering.",
+      });
+    } else {
+      withBg = analysis.rgba;
+      backgroundRemoved = !analysis.hasTransparency || analysis.opaqueAfter < analysis.opaqueBefore;
+      if (analysis.hasTransparency) backgroundRemoved = false;
+    }
   } else {
     const masked = buildFilledSubjectMask(
       input.rgba,
@@ -60,23 +94,8 @@ export function prepareManufacturableArtwork(
       input.height,
       input.bgTolerance ?? 36,
     );
-    const originalOpaque = countOpaque(input.rgba);
-    // If flood-fill would erase most of a light-on-light logo, keep the upload.
-    if (
-      preserve &&
-      originalOpaque > 0 &&
-      masked.opaqueCount < originalOpaque * 0.2
-    ) {
-      withBg = new Uint8Array(input.rgba);
-      warnings.push({
-        code: "background_ambiguous",
-        message:
-          "Background removal looked unsafe for this logo, so the original pixels were kept. Review the preview before ordering.",
-      });
-    } else {
-      withBg = masked.rgba;
-      backgroundRemoved = true;
-    }
+    withBg = masked.rgba;
+    backgroundRemoved = true;
   }
 
   if (preserve) {
@@ -192,14 +211,6 @@ export function prepareManufacturableArtwork(
     warnings,
     backgroundRemoved: shouldRemoveBg,
   };
-}
-
-function countOpaque(rgba: Uint8Array): number {
-  let n = 0;
-  for (let i = 0; i < rgba.length; i += 4) {
-    if ((rgba[i + 3] ?? 0) >= 32) n++;
-  }
-  return n;
 }
 
 function uniqueOpaqueColors(

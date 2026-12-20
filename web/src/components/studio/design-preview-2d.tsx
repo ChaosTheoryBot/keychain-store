@@ -274,7 +274,7 @@ export function DesignPreview2d({
       ? "Building Contour with AI… (a few seconds)"
       : status === "drawing"
         ? "Drawing plate + loop…"
-        : contourStatus === "fallback" && contourNote
+        : contourNote
           ? contourNote
           : "Transparent PNG · hole cutout · MakerWorld-ready";
 

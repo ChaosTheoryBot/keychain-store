@@ -6,6 +6,7 @@
  */
 
 import { MANUFACTURING_TOLERANCE_MM } from "@/config/manufacturing-tolerance";
+import { analyzeBackgroundRemoval } from "@/lib/image-pipeline/background-mask";
 
 export type QualityOutcome = "accept" | "accept_with_warning" | "reject";
 
@@ -213,10 +214,54 @@ function contrastVsBackground(
       bgN++;
     }
   }
+  if (bgN > width * height * 0.02) {
+    if (subN < 8) return 0;
+    return Math.abs(subLum / subN - bgLum / bgN);
+  }
+
+  // Opaque uploads: corners are the background, not every opaque pixel.
+  const corners = [
+    0,
+    width - 1,
+    (height - 1) * width,
+    (height - 1) * width + (width - 1),
+  ];
+  let cr = 0;
+  let cg = 0;
+  let cb = 0;
+  for (const i of corners) {
+    const o = i * 4;
+    cr += rgba[o] ?? 0;
+    cg += rgba[o + 1] ?? 0;
+    cb += rgba[o + 2] ?? 0;
+  }
+  cr /= 4;
+  cg /= 4;
+  cb /= 4;
+  const cornerLum = luminance(cr, cg, cb);
+  subLum = 0;
+  subN = 0;
+  bgLum = 0;
+  bgN = 0;
+  for (let i = 0; i < width * height; i++) {
+    const o = i * 4;
+    if ((rgba[o + 3] ?? 0) < 128) continue;
+    const r = rgba[o] ?? 0;
+    const g = rgba[o + 1] ?? 0;
+    const b = rgba[o + 2] ?? 0;
+    const dist = Math.hypot(r - cr, g - cg, b - cb);
+    const l = luminance(r, g, b);
+    if (dist > 36) {
+      subLum += l;
+      subN++;
+    } else {
+      bgLum += l;
+      bgN++;
+    }
+  }
   if (subN < 8) return 0;
-  const s = subLum / subN;
-  const b = bgN > 0 ? bgLum / bgN : 255;
-  return Math.abs(s - b);
+  const backgroundLum = bgN > 0 ? bgLum / bgN : cornerLum;
+  return Math.abs(subLum / subN - backgroundLum);
 }
 
 function estimateMinStrokeMm(
@@ -225,28 +270,58 @@ function estimateMinStrokeMm(
   height: number,
   targetWidthMm: number,
 ): number {
-  // Distance-transform-ish: for opaque pixels, count nearest transparent along axes
+  // Ridge width from a distance transform. Silhouette-edge pixels are always
+  // close to transparency, so the old min half-width treated thick logos as
+  // hairlines. Image borders are not stroke edges.
   const pxPerMm = width / Math.max(targetWidthMm, 1);
-  let minHalf = Infinity;
-  const step = Math.max(1, Math.floor(Math.min(width, height) / 80));
-  for (let y = 0; y < height; y += step) {
-    for (let x = 0; x < width; x += step) {
-      const i = (y * width + x) * 4;
-      if ((rgba[i + 3] ?? 0) < 128) continue;
-      let left = 0;
-      for (let k = x; k >= 0 && left < 40; k--, left++) {
-        if ((rgba[(y * width + k) * 4 + 3] ?? 0) < 32) break;
-      }
-      let right = 0;
-      for (let k = x; k < width && right < 40; k++, right++) {
-        if ((rgba[(y * width + k) * 4 + 3] ?? 0) < 32) break;
-      }
-      const half = Math.min(left, right);
-      if (half > 0 && half < minHalf) minHalf = half;
+  const n = width * height;
+  let transparent = 0;
+  const dist = new Float32Array(n);
+  const inf = width + height;
+  for (let i = 0; i < n; i++) {
+    if ((rgba[i * 4 + 3] ?? 0) < 32) {
+      dist[i] = 0;
+      transparent++;
+    } else {
+      dist[i] = inf;
     }
   }
-  if (!Number.isFinite(minHalf)) return targetWidthMm;
-  return (2 * minHalf) / pxPerMm;
+  if (transparent === 0) return targetWidthMm;
+
+  for (let y = 0; y < height; y++) {
+    for (let x = 0; x < width; x++) {
+      const i = y * width + x;
+      let d = dist[i]!;
+      if (x > 0) d = Math.min(d, dist[i - 1]! + 1);
+      if (y > 0) d = Math.min(d, dist[i - width]! + 1);
+      dist[i] = d;
+    }
+  }
+  for (let y = height - 1; y >= 0; y--) {
+    for (let x = width - 1; x >= 0; x--) {
+      const i = y * width + x;
+      let d = dist[i]!;
+      if (x + 1 < width) d = Math.min(d, dist[i + 1]! + 1);
+      if (y + 1 < height) d = Math.min(d, dist[i + width]! + 1);
+      dist[i] = d;
+    }
+  }
+
+  // Percentile of interior distance, not the minimum. Convex corners are
+  // close to two background edges even when the shape itself is thick.
+  const opaqueDist: number[] = [];
+  for (let i = 0; i < n; i++) {
+    if ((rgba[i * 4 + 3] ?? 0) < 128) continue;
+    opaqueDist.push(dist[i]!);
+  }
+  if (opaqueDist.length === 0) return targetWidthMm;
+  opaqueDist.sort((a, b) => a - b);
+  const idx = Math.min(
+    opaqueDist.length - 1,
+    Math.floor(opaqueDist.length * 0.35),
+  );
+  const widthPx = Math.max(1, 2 * (opaqueDist[idx] ?? 1) - 1);
+  return widthPx / pxPerMm;
 }
 
 /** Smallest transparent run sandwiched between opaque pixels (horizontal). */
@@ -300,6 +375,7 @@ export function assessArtworkQuality(input: QualityGateInput): QualityAssessment
   const edgeWidthPx = meanEdgeWidthPx(rgba, width, height);
   const contrast = contrastVsBackground(rgba, width, height);
   const strokeMm = estimateMinStrokeMm(rgba, width, height, targetWidthMm);
+  const background = analyzeBackgroundRemoval(rgba, width, height);
 
   // Minimum effective resolution: ~8 px/mm on short side for 40 mm → 320 px
   const minPx = Math.max(180, Math.round((targetWidthMm / 40) * 280));
@@ -434,6 +510,22 @@ export function assessArtworkQuality(input: QualityGateInput): QualityAssessment
     });
   }
 
+  if (background.ambiguous) {
+    reasons.push({
+      code: "background_ambiguous",
+      severity: "warning",
+      message:
+        background.reasons[0] ??
+        "Background removal is uncertain. Review the foreground mask after upload.",
+      detail: {
+        keptRatio:
+          Math.round(
+            (background.opaqueAfter / Math.max(1, background.opaqueBefore)) * 100,
+          ) / 100,
+      },
+    });
+  }
+
   if (strokeMm < minStrokeMm * 0.55 && opaque > 100) {
     reasons.push({
       code: "strokes_too_thin",
@@ -502,6 +594,18 @@ export function assessArtworkQuality(input: QualityGateInput): QualityAssessment
         "A small mark in the corner might be a watermark. Remove watermarks before uploading.",
       detail: { cornerOpaqueRatio: Math.round(cornerOpaque * 100) / 100 },
     });
+  }
+
+  // White-on-white and other uncertain cutouts fail contrast/blur checks
+  // because the field has almost no edges. Let those uploads through so
+  // the customer can review the foreground mask.
+  if (background.ambiguous) {
+    const reviewable = new Set(["low_contrast", "too_blurry"]);
+    for (const reason of reasons) {
+      if (reason.severity === "reject" && reviewable.has(reason.code)) {
+        reason.severity = "warning";
+      }
+    }
   }
 
   let score = 100;

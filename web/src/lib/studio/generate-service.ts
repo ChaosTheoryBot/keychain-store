@@ -26,6 +26,7 @@ import {
 } from "@/lib/storage/signed-url";
 import { DEFAULT_FILAMENT_INVENTORY } from "@/lib/studio/default-filaments";
 import { PNG } from "pngjs";
+import { buildMaskReviewPayload } from "@/lib/studio/logo-artwork";
 import type { SessionUser } from "@/lib/auth/guards";
 
 export type GenerateInput = {
@@ -63,6 +64,16 @@ export type GenerateSuccess = {
   /** Stages completed server-side (for progress UI honesty). */
   completedStages: GenerationStageId[];
   quality?: QualityAssessment | null;
+  maskReview?: {
+    required: boolean;
+    reviewed: boolean;
+    reasons: string[];
+    originalDataUrl: string | null;
+    overlayDataUrl: string | null;
+    maskDataUrl: string | null;
+    width: number;
+    height: number;
+  } | null;
 };
 
 export type GenerateFailure = {
@@ -476,6 +487,10 @@ export async function runStudioGeneration(
               input.plainLogo || input.sourceBytes?.length,
             ),
             originalUploadPath,
+            maskReviewRequired: prepared.warnings.some(
+              (w) => w.code === "background_ambiguous",
+            ),
+            maskReviewed: false,
             pivot: "2d_makerworld",
           },
         })
@@ -521,6 +536,13 @@ export async function runStudioGeneration(
       maxColors: prepared.maxColors,
       completedStages: [...completedStages],
       quality: uploadQuality,
+      maskReview: preservePixels
+        ? buildMaskReviewPayload({
+            rgba: artworkRgba.rgba,
+            width: artworkRgba.width,
+            height: artworkRgba.height,
+          })
+        : null,
     };
   } catch (err) {
     if (supabase && generationId) {
