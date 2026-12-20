@@ -83,13 +83,28 @@ export function buildMaskReviewPayload(opts: {
   reviewed?: boolean;
 }): MaskReviewPayload {
   const analysis = analyzeBackgroundRemoval(opts.rgba, opts.width, opts.height);
+  const required = analysis.ambiguous && !opts.reviewed;
+  // Encoding three full-size PNG data URLs on every generate blew the
+  // Cloudflare Worker 128 MB isolate. Only build review images when needed.
+  if (!required) {
+    return {
+      required: false,
+      reviewed: Boolean(opts.reviewed),
+      reasons: analysis.reasons,
+      originalDataUrl: null,
+      overlayDataUrl: null,
+      maskDataUrl: null,
+      width: opts.width,
+      height: opts.height,
+    };
+  }
   const originalPng = (() => {
     const png = new PNG({ width: opts.width, height: opts.height, colorType: 6 });
     png.data = Buffer.from(opts.rgba);
     return PNG.sync.write(png);
   })();
   return {
-    required: analysis.ambiguous && !opts.reviewed,
+    required: true,
     reviewed: Boolean(opts.reviewed),
     reasons: analysis.reasons,
     originalDataUrl: dataUrlFromPng(originalPng),

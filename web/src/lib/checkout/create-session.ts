@@ -25,6 +25,7 @@ import {
   getConfiguredSiteUrl,
 } from "@/lib/env";
 import type { SessionUser } from "@/lib/auth/guards";
+import { loadAvailableFilaments } from "@/lib/studio/load-filaments";
 
 export type CheckoutLineInput = {
   designId?: string | null;
@@ -214,6 +215,7 @@ export async function createCheckoutSession(
   };
 
   const prepared: PreparedLine[] = [];
+  const filaments = await loadAvailableFilaments(supabase);
   let productCache: {
     id: string;
     name: string;
@@ -315,6 +317,7 @@ export async function createCheckoutSession(
     const validated = validateConfiguration(
       config,
       productCache.constraints,
+      filaments,
     );
     if (!validated.ok) {
       return {

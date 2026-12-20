@@ -1,41 +1,21 @@
 "use client";
 
-import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
-import {
-  DEFAULT_STUDIO_STYLE,
-  STUDIO_STYLES,
-  type StudioStyle,
-} from "@/config/studio";
-import {
-  AMS_MAX_FILAMENT_COLORS,
-  PRINT_LIMITS,
-} from "@/config/print-defaults";
-import { HOLE_PLACEMENT_OPTIONS } from "@/config/product";
-import {
-  DEFAULT_EDITOR_SETTINGS,
-  SHAPE_STYLE_OPTIONS,
-  editorSettingsEqual,
-  normalizeEditorSettings,
-  roundnessFromStyle,
-  shapeModeFromStyle,
-  type EditorSettings,
-} from "@/lib/studio/editor-settings";
-import { DesignPreview2d } from "@/components/studio/design-preview-2d";
-import {
-  MaskReviewPanel,
-  type MaskReviewState,
-} from "@/components/studio/mask-review-panel";
+import { useCallback, useEffect, useRef, useState } from "react";
+import { DEFAULT_STUDIO_STYLE } from "@/config/studio";
+import { DEFAULT_EDITOR_SETTINGS } from "@/lib/studio/editor-settings";
 import { GenerationProgress } from "@/components/studio/generation-progress";
-import { QualityGatePanel } from "@/components/studio/quality-gate-panel";
-import {
-  assessArtworkQuality,
-  type QualityAssessment,
-} from "@/lib/image-pipeline/quality-gate";
 import {
   createStageTicker,
   type StageProgress,
 } from "@/lib/studio/generation-stages";
 import { resolveConfirmAssetId } from "@/lib/studio/confirm-asset";
+import {
+  CUSTOMER_SHAPE_OPTIONS,
+  customerShapeToEditor,
+  hasLogoOrWords,
+  type CustomerShape,
+} from "@/lib/studio/customer-flow";
+import { readStudioJson } from "@/lib/studio/read-json";
 
 type HistoryItem = {
   id: string;
@@ -51,22 +31,19 @@ type HistoryItem = {
   approved_asset_id?: string | null;
 };
 
+type FilamentOption = {
+  id: string;
+  colorName: string;
+  colorHex: string;
+};
+
 type GenResult = {
   designId: string;
   generationId: string;
   assetId: string | null;
   provider: string;
   warnings: { code: string; message: string }[];
-  colors: {
-    hex: string;
-    filamentId: string | null;
-    filamentName: string | null;
-  }[];
   previewUrl: string | null;
-  maxColors: number;
-  quality?: QualityAssessment | null;
-  completedStages?: string[];
-  maskReview?: MaskReviewState | null;
 };
 
 type Props = {
@@ -74,87 +51,39 @@ type Props = {
   userEmail: string | null;
 };
 
-type CreateMode = "ai" | "plain_logo";
+type Step = "settings" | "result";
 
-const PROMPT_PLACEHOLDER =
-  "Describe your company logo or the design you want…";
-
-const PROMPT_MIN_HEIGHT_PX = 72;
-const PROMPT_MAX_HEIGHT_PX = 240;
+const FALLBACK_COLORS: FilamentOption[] = [
+  { id: "fil-black", colorName: "Black", colorHex: "#1A1A1A" },
+  { id: "fil-white", colorName: "White", colorHex: "#F5F5F0" },
+  { id: "fil-navy", colorName: "Navy", colorHex: "#1B2A4A" },
+  { id: "fil-blue", colorName: "Blue", colorHex: "#2563EB" },
+  { id: "fil-red", colorName: "Red", colorHex: "#DC2626" },
+  { id: "fil-yellow", colorName: "Yellow", colorHex: "#EAB308" },
+  { id: "fil-purple", colorName: "Purple", colorHex: "#7C3AED" },
+  { id: "fil-gray", colorName: "Gray", colorHex: "#6B7280" },
+];
 
 export function StudioClient({ signedIn, userEmail }: Props) {
-  const [mode, setMode] = useState<CreateMode>("ai");
-  const [prompt, setPrompt] = useState("");
-  const [promptFocused, setPromptFocused] = useState(false);
-  const promptRef = useRef<HTMLTextAreaElement>(null);
-  const [style, setStyle] = useState<StudioStyle>(DEFAULT_STUDIO_STYLE);
-  const [maxColors, setMaxColors] = useState<number>(AMS_MAX_FILAMENT_COLORS);
-  const [amsCeiling, setAmsCeiling] = useState<number>(AMS_MAX_FILAMENT_COLORS);
-  const [file, setFile] = useState<File | null>(null);
-  const [uploadQuality, setUploadQuality] = useState<QualityAssessment | null>(
-    null,
-  );
-  const [localPreviewUrl, setLocalPreviewUrl] = useState<string | null>(null);
+  const [step, setStep] = useState<Step>("settings");
+  const [logoFile, setLogoFile] = useState<File | null>(null);
+  const logoInputRef = useRef<HTMLInputElement>(null);
+  const [words, setWords] = useState("");
+  const [shape, setShape] = useState<CustomerShape>("contour");
+  const [filaments, setFilaments] = useState<FilamentOption[]>(FALLBACK_COLORS);
+  const [backgroundColor, setBackgroundColor] = useState("#1A1A1A");
+  const [wordColor, setWordColor] = useState("#F5F5F0");
+  const [changes, setChanges] = useState("");
   const [busy, setBusy] = useState(false);
   const [progress, setProgress] = useState<StageProgress | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [result, setResult] = useState<GenResult | null>(null);
   const [history, setHistory] = useState<HistoryItem[]>([]);
   const [confirmed, setConfirmed] = useState(false);
-  const [editor, setEditor] = useState<EditorSettings>(DEFAULT_EDITOR_SETTINGS);
-  const [editorTouched, setEditorTouched] = useState(false);
-  const shape = shapeModeFromStyle(editor.shapeStyle);
-  const cornerRoundness = roundnessFromStyle(
-    editor.shapeStyle,
-    editor.cornerRoundness,
-  );
-  const holePlacement = editor.loopPosition;
-  const [bakedPlateUrl, setBakedPlateUrl] = useState<string | null>(null);
-  const [contourStatus, setContourStatus] = useState<
-    "idle" | "generating" | "ready" | "fallback" | null
-  >(null);
-  const [contourNote, setContourNote] = useState<string | null>(null);
-  const [qualityIssues, setQualityIssues] = useState<string[]>([]);
-  const [qualityOk, setQualityOk] = useState(true);
-  const contourReqRef = useRef(0);
 
-  async function assessFile(next: File | null) {
-    setUploadQuality(null);
-    if (localPreviewUrl) {
-      URL.revokeObjectURL(localPreviewUrl);
-      setLocalPreviewUrl(null);
-    }
-    if (!next) return;
-    setLocalPreviewUrl(URL.createObjectURL(next));
-    try {
-      const buf = await next.arrayBuffer();
-      const bmp = await createImageBitmap(new Blob([buf], { type: next.type }));
-      const canvas = document.createElement("canvas");
-      canvas.width = bmp.width;
-      canvas.height = bmp.height;
-      const ctx = canvas.getContext("2d");
-      if (!ctx) return;
-      ctx.drawImage(bmp, 0, 0);
-      const imgW = bmp.width;
-      const imgH = bmp.height;
-      bmp.close();
-      const img = ctx.getImageData(0, 0, canvas.width, canvas.height);
-      const assessment = assessArtworkQuality({
-        rgba: new Uint8Array(img.data.buffer),
-        width: img.width,
-        height: img.height,
-        targetWidthMm: 75,
-      });
-      setUploadQuality(assessment);
-      if (!editorTouched) {
-        setEditor((prev) => ({
-          ...prev,
-          loopPosition: imgW >= imgH * 1.2 ? "left" : "top",
-        }));
-      }
-    } catch {
-      setUploadQuality(null);
-    }
+  function clearLogo() {
+    setLogoFile(null);
+    if (logoInputRef.current) logoInputRef.current.value = "";
   }
 
   const loadHistory = useCallback(async () => {
@@ -162,252 +91,94 @@ export function StudioClient({ signedIn, userEmail }: Props) {
     try {
       const res = await fetch("/api/studio/designs");
       if (!res.ok) return;
-      const data = await res.json();
-      setHistory(data.designs ?? []);
+      const data = await readStudioJson(res);
+      setHistory((data.designs as HistoryItem[] | undefined) ?? []);
     } catch {
       /* ignore */
     }
   }, [signedIn]);
 
-  useLayoutEffect(() => {
-    const el = promptRef.current;
-    if (!el) return;
-    el.style.height = "auto";
-    const next = Math.min(
-      PROMPT_MAX_HEIGHT_PX,
-      Math.max(PROMPT_MIN_HEIGHT_PX, el.scrollHeight),
-    );
-    el.style.height = `${next}px`;
-  }, [prompt, mode]);
-
   useEffect(() => {
-    void (async () => {
-      try {
-        const settingsRes = await fetch("/api/studio/settings");
-        if (settingsRes.ok) {
-          const settings = await settingsRes.json();
-          const ceiling =
-            Number(settings.maxFilamentColors) || AMS_MAX_FILAMENT_COLORS;
-          setAmsCeiling(ceiling);
-          setMaxColors((prev) => Math.min(prev, ceiling));
-        }
-      } catch {
-        /* ignore */
-      }
-    })();
     void loadHistory();
   }, [loadHistory]);
 
   useEffect(() => {
-    return () => {
-      if (localPreviewUrl) URL.revokeObjectURL(localPreviewUrl);
-    };
-  }, [localPreviewUrl]);
+    void (async () => {
+      try {
+        const res = await fetch("/api/studio/filaments");
+        if (!res.ok) return;
+        const data = await readStudioJson(res);
+        const list = (data.filaments as FilamentOption[] | undefined) ?? [];
+        if (list.length === 0) return;
+        setFilaments(list);
+        setBackgroundColor((current) =>
+          list.some((f) => f.colorHex.toUpperCase() === current.toUpperCase())
+            ? current
+            : list[0]!.colorHex,
+        );
+        setWordColor((current) =>
+          list.some((f) => f.colorHex.toUpperCase() === current.toUpperCase())
+            ? current
+            : (list[1] ?? list[0]!).colorHex,
+        );
+      } catch {
+        /* keep fallback store colors */
+      }
+    })();
+  }, []);
 
-  async function createDesign(
-    regenerate = false,
-  ): Promise<GenResult | null> {
+  async function createDesign(regenerate = false): Promise<GenResult | null> {
     if (!signedIn) {
       setError("Sign in required. Anonymous generation is disabled.");
       return null;
     }
-    if (mode === "ai") {
-      const trimmedPrompt = prompt.trim();
-      if (trimmedPrompt.length < 3) {
-        setError(
-          "Add a short prompt (at least 3 characters). The example hint is not submitted.",
-        );
-        return null;
-      }
-    } else if (!file) {
-      setError("Upload a logo image for the plain-logo path (no AI).");
+    if (!hasLogoOrWords(Boolean(logoFile), words)) {
+      setError("Add a logo, words, or both before generating.");
       return null;
     }
-    if (file && uploadQuality?.outcome === "reject") {
-      setError(
-        `Upload scored ${uploadQuality.score}/100 and was rejected. Fix the notes below, then try again.`,
-      );
+    if (words.trim().length > 48) {
+      setError("Words must be 48 characters or fewer.");
       return null;
     }
 
     const form = new FormData();
-    if (mode === "ai") {
-      form.set("prompt", prompt.trim());
-      form.set("style", style);
-    } else {
-      form.set("prompt", "Plain logo upload — no AI restyle");
-      form.set("style", "Clean logo");
-      form.set("plainLogo", "1");
-    }
-    form.set("maxColors", String(Math.min(amsCeiling, maxColors)));
-    if (regenerate && result?.designId) {
-      form.set("designId", result.designId);
-    }
-    if (file) form.set("file", file);
+    form.set("style", DEFAULT_STUDIO_STYLE);
+    form.set("shape", shape);
+    form.set("words", words.trim());
+    form.set("backgroundColor", backgroundColor);
+    if (words.trim()) form.set("wordColor", wordColor);
+    if (regenerate && changes.trim()) form.set("changes", changes.trim());
+    if (regenerate && result?.designId) form.set("designId", result.designId);
+    if (logoFile) form.set("file", logoFile);
 
     const res = await fetch("/api/studio/generate", {
       method: "POST",
       body: form,
     });
-    const data = await res.json();
+    const data = await readStudioJson(res);
     if (!res.ok) {
-      if (data.quality) setUploadQuality(data.quality as QualityAssessment);
-      setError(data.error ?? "Generation failed");
-      setBakedPlateUrl(null);
+      setError(
+        typeof data.error === "string" ? data.error : "Generation failed",
+      );
       return null;
     }
-    const next = data as GenResult;
+    const next = data as unknown as GenResult;
     setResult(next);
-    if (next.quality) {
-      setUploadQuality(next.quality ?? null);
-    }
+    setStep("result");
+    window.scrollTo({ top: 0, behavior: "auto" });
     await loadHistory();
     return next;
   }
-
-  const requestContour = useCallback(
-    async (
-      designId: string,
-      assetId: string | null | undefined,
-      settings: EditorSettings,
-      sendEditor: boolean,
-      logoDataUrl?: string | null,
-    ) => {
-      const reqId = ++contourReqRef.current;
-      setContourStatus("generating");
-      setContourNote(null);
-      try {
-        const res = await fetch("/api/studio/contour", {
-          method: "POST",
-          headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({
-            designId,
-            assetId: assetId || undefined,
-            holePlacement: settings.loopPosition,
-            ...(typeof logoDataUrl === "string" &&
-            logoDataUrl.startsWith("data:image")
-              ? { logoDataUrl }
-              : {}),
-            ...(sendEditor
-              ? {
-                  sizeMm: settings.sizeMm,
-                  contourThicknessMm: settings.contourThicknessMm,
-                  smoothness: settings.smoothness,
-                  backingColor: settings.backingColor,
-                  loopDiameterMm: settings.loopDiameterMm,
-                  bridgeThicknessMm: settings.bridgeThicknessMm,
-                  shapeStyle: settings.shapeStyle,
-                  cornerRoundness: settings.cornerRoundness,
-                }
-              : {}),
-          }),
-        });
-        const data = await res.json();
-        if (reqId !== contourReqRef.current) return;
-        if (data.editorSettings && typeof data.editorSettings === "object") {
-          setEditor((prev) => {
-            if (sendEditor) return prev;
-            const next = normalizeEditorSettings(
-              data.editorSettings as EditorSettings,
-            );
-            return editorSettingsEqual(prev, next) ? prev : next;
-          });
-        }
-        if (!res.ok) {
-          setContourStatus("fallback");
-          setContourNote(
-            data.error
-              ? `Standard outline used — ${String(data.error)}`
-              : "Standard outline used — AI Contour unavailable.",
-          );
-          setBakedPlateUrl(null);
-          return;
-        }
-        const url =
-          (typeof data.previewUrl === "string" && data.previewUrl) ||
-          (typeof data.previewDataUrl === "string" && data.previewDataUrl) ||
-          null;
-        const issues = Array.isArray(data.quality?.issues)
-          ? (data.quality.issues as string[])
-          : [];
-        const passed = data.qualityOk !== false && issues.length === 0;
-        setQualityOk(passed);
-        setQualityIssues(issues);
-        if (!passed) {
-          setBakedPlateUrl(null);
-          setContourStatus("fallback");
-          setContourNote(
-            issues[0] ??
-              "This plate did not pass manufacturing checks, so it is not shown.",
-          );
-          return;
-        }
-        setBakedPlateUrl(url);
-        if (data.usedFallback || data.source === "geometric") {
-          setContourStatus("fallback");
-          setContourNote(
-            typeof data.userNote === "string"
-              ? data.userNote
-              : "Standard outline used — AI Contour unavailable or not approved.",
-          );
-        } else {
-          setContourStatus("ready");
-          setContourNote(null);
-        }
-      } catch {
-        if (reqId !== contourReqRef.current) return;
-        setContourStatus("fallback");
-        setContourNote(
-          "Standard outline used — AI Contour unavailable or not approved.",
-        );
-        setBakedPlateUrl(null);
-      }
-    },
-    [],
-  );
-
-  useEffect(() => {
-    if (!result?.designId || !signedIn) {
-      return;
-    }
-    if (result.maskReview?.required) {
-      return;
-    }
-    const handle = window.setTimeout(() => {
-      void requestContour(
-        result.designId,
-        result.assetId,
-        editor,
-        editorTouched,
-        result.previewUrl,
-      );
-    }, 280);
-    return () => window.clearTimeout(handle);
-  }, [
-    result?.designId,
-    result?.assetId,
-    result?.maskReview?.required,
-    result?.previewUrl,
-    editor,
-    editorTouched,
-    signedIn,
-    requestContour,
-  ]);
 
   async function onGenerate(regenerate = false) {
     setError(null);
     setConfirmed(false);
     setBusy(true);
-    setBakedPlateUrl(null);
-    setContourStatus(null);
-    setContourNote(null);
-    setEditor(DEFAULT_EDITOR_SETTINGS);
-    setEditorTouched(false);
     const ticker = createStageTicker(setProgress);
     try {
       await createDesign(regenerate);
     } catch {
-      setError("Network error while generating.");
+      setError("Generation could not reach the server. Try again.");
     } finally {
       ticker.stop(true);
       setBusy(false);
@@ -420,43 +191,32 @@ export function StudioClient({ signedIn, userEmail }: Props) {
       setError("Sign in required to confirm a design.");
       return;
     }
-    // Plain logo: preview can look ready from the local upload alone.
-    // Create the design first when Confirm is pressed without a prior result.
-    if (!result && !(mode === "plain_logo" && file)) return;
+    if (!result) return;
 
     setError(null);
     setBusy(true);
-    const needsCreate = !result && mode === "plain_logo";
-    const ticker = needsCreate ? createStageTicker(setProgress) : null;
     try {
-      let current = result;
-      if (!current) {
-        current = await createDesign(false);
-        if (!current) return;
-      }
-
-      const match = history.find((h) => h.id === current.designId);
+      const match = history.find((h) => h.id === result.designId);
       const assetId = resolveConfirmAssetId({
-        resultAssetId: current.assetId,
+        resultAssetId: result.assetId,
         latestAssetId: match?.configuration?.latestAssetId,
         approvedAssetId: match?.approved_asset_id,
       });
 
+      const editor = customerShapeToEditor(shape);
       const body: Record<string, unknown> = {
-        designId: current.designId,
-        shape,
-        cornerRoundness,
-        holePlacement,
-        sizeMm: editor.sizeMm,
-        contourThicknessMm: editor.contourThicknessMm,
-        smoothness: editor.smoothness,
-        backingColor: editor.backingColor,
-        loopDiameterMm: editor.loopDiameterMm,
-        bridgeThicknessMm: editor.bridgeThicknessMm,
+        designId: result.designId,
+        shape: editor.plateShape,
+        cornerRoundness: editor.cornerRoundness,
+        holePlacement: DEFAULT_EDITOR_SETTINGS.loopPosition,
+        sizeMm: DEFAULT_EDITOR_SETTINGS.sizeMm,
+        contourThicknessMm: DEFAULT_EDITOR_SETTINGS.contourThicknessMm,
+        smoothness: DEFAULT_EDITOR_SETTINGS.smoothness,
+        backingColor: backgroundColor,
+        loopDiameterMm: DEFAULT_EDITOR_SETTINGS.loopDiameterMm,
+        bridgeThicknessMm: DEFAULT_EDITOR_SETTINGS.bridgeThicknessMm,
         shapeStyle: editor.shapeStyle,
       };
-      // Only send assetId when we have a real one — approve resolves from the
-      // design when omitted (and local DEV_ONLY accepts non-uuid design ids).
       if (assetId) body.assetId = assetId;
 
       const res = await fetch("/api/studio/approve", {
@@ -464,30 +224,25 @@ export function StudioClient({ signedIn, userEmail }: Props) {
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify(body),
       });
-      const data = await res.json();
+      const data = await readStudioJson(res);
       if (!res.ok) {
-        setError(data.error ?? "Could not save design");
+        setError(
+          typeof data.error === "string" ? data.error : "Could not save design",
+        );
         return;
       }
-      // Prefer baked plate preview from approve when returned.
-      if (data.previewUrl && typeof data.previewUrl === "string") {
+      if (typeof data.previewUrl === "string") {
         setResult((prev) =>
           prev ? { ...prev, previewUrl: data.previewUrl as string } : prev,
         );
-        setBakedPlateUrl(data.previewUrl as string);
-      }
-      if (typeof data.userNote === "string" && data.userNote) {
-        setContourNote(data.userNote);
-        setContourStatus("fallback");
       }
       setConfirmed(true);
       await loadHistory();
-      // Notify owner inbox (best-effort) + open order flow
       try {
         await fetch("/api/studio/confirm-order-hook", {
           method: "POST",
           headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({ designId: current.designId }),
+          body: JSON.stringify({ designId: result.designId }),
         });
       } catch {
         /* optional */
@@ -495,21 +250,16 @@ export function StudioClient({ signedIn, userEmail }: Props) {
     } catch {
       setError("Network error while saving design.");
     } finally {
-      ticker?.stop(true);
       setBusy(false);
-      if (ticker) setTimeout(() => setProgress(null), 1200);
     }
   }
 
-  const canConfirm =
-    signedIn &&
-    !busy &&
-    !confirmed &&
-    qualityOk &&
-    !result?.maskReview?.required &&
-    (result != null || (mode === "plain_logo" && file != null));
-
-  const previewUrl = result?.previewUrl ?? localPreviewUrl;
+  const editor = customerShapeToEditor(shape);
+  const canGenerate = hasLogoOrWords(Boolean(logoFile), words);
+  const canConfirm = signedIn && !busy && !confirmed && result != null;
+  const configureHref = result
+    ? `/configure?design=${encodeURIComponent(result.designId)}&shape=${encodeURIComponent(editor.plateShape)}&roundness=${encodeURIComponent(String(editor.cornerRoundness))}&loop=${encodeURIComponent(DEFAULT_EDITOR_SETTINGS.loopPosition)}`
+    : "/configure";
 
   return (
     <div className="mx-auto grid max-w-6xl gap-10 px-4 py-10 sm:px-6 lg:grid-cols-[1.05fr_0.95fr] lg:py-14">
@@ -518,11 +268,12 @@ export function StudioClient({ signedIn, userEmail }: Props) {
           Design Studio
         </p>
         <h1 className="mt-2 font-display text-3xl font-semibold tracking-tight text-charcoal sm:text-4xl">
-          Design your 2D image
+          Design your keychain
         </h1>
         <p className="mt-3 max-w-xl text-muted">
-          AI design or logo upload. Uploaded logos keep their original pixels.
-          We&apos;ll print each confirmed image as a keychain.
+          Add a logo, words, or both, then choose shape and store colors. Those
+          settings are the instructions for the AI. After the image is generated,
+          you can ask for changes.
         </p>
 
         {!signedIn ? (
@@ -541,396 +292,186 @@ export function StudioClient({ signedIn, userEmail }: Props) {
           <p className="mt-4 text-sm text-muted">Signed in as {userEmail}</p>
         )}
 
-        <fieldset className="mt-8">
-          <legend className="text-sm font-medium text-charcoal">
-            How do you want to create?
-          </legend>
-          <div className="mt-2 flex flex-wrap gap-2">
-            {(
-              [
-                { id: "ai", label: "AI design" },
-                { id: "plain_logo", label: "Plain logo only" },
-              ] as const
-            ).map((m) => (
-              <button
-                key={m.id}
-                type="button"
-                onClick={() => {
-                  setMode(m.id);
-                  setError(null);
-                  setConfirmed(false);
-                }}
-                className={`min-h-11 rounded-full px-4 py-2.5 text-sm font-semibold transition ${
-                  mode === m.id
-                    ? "bg-accent text-accent-foreground"
-                    : "border border-border bg-background-elevated text-charcoal"
-                }`}
-              >
-                {m.label}
-              </button>
-            ))}
-          </div>
-          <p className="mt-2 text-xs text-soft-gray">
-            {mode === "ai"
-              ? "Describe an original design, or upload a logo to keep it unchanged."
-              : "Your logo becomes the design — original pixels are kept."}
-          </p>
-        </fieldset>
-
-        <label className="mt-6 block text-sm font-medium text-charcoal">
-          {mode === "plain_logo" ? "Logo upload" : "Logo upload (optional)"}
-          <input
-            type="file"
-            accept="image/png,image/jpeg,image/webp,image/*"
-            className="mt-2 block w-full text-sm file:mr-3 file:rounded-full file:border-0 file:bg-accent file:px-4 file:py-2 file:text-sm file:font-semibold file:text-accent-foreground"
-            onChange={(e) => {
-              const next = e.target.files?.[0] ?? null;
-              setFile(next);
-              void assessFile(next);
-              setConfirmed(false);
-            }}
-          />
-          <span className="mt-1 block text-xs text-soft-gray">
-            Phone-friendly: pick from files, photos, or camera. PNG/JPEG/WebP preferred.
-          </span>
-        </label>
-
-        {uploadQuality ? <QualityGatePanel assessment={uploadQuality} /> : null}
-
-        {mode === "ai" ? (
-          <>
-            <label className="mt-6 block text-sm font-medium text-charcoal">
-              Prompt
-              <textarea
-                ref={promptRef}
-                value={prompt}
-                onChange={(e) => setPrompt(e.target.value)}
-                onFocus={() => setPromptFocused(true)}
-                onBlur={() => setPromptFocused(false)}
-                rows={3}
-                className="mt-2 w-full resize-none overflow-y-auto rounded-xl border border-border bg-background-elevated px-3 py-2.5 text-sm outline-none ring-accent focus:ring-2"
-                style={{
-                  minHeight: PROMPT_MIN_HEIGHT_PX,
-                  maxHeight: PROMPT_MAX_HEIGHT_PX,
-                }}
-                placeholder={promptFocused ? "" : PROMPT_PLACEHOLDER}
+        <div className="mt-8 space-y-6">
+          <div className="block text-sm font-medium text-charcoal">
+            <label className="block">
+              Logo
+              <input
+                ref={logoInputRef}
+                type="file"
+                accept="image/png,image/jpeg,image/webp,image/*"
+                className="mt-2 block w-full text-sm text-charcoal file:mr-3 file:rounded-full file:border-0 file:bg-accent file:px-4 file:py-2 file:text-sm file:font-semibold file:text-accent-foreground"
+                onChange={(e) => setLogoFile(e.target.files?.[0] ?? null)}
               />
             </label>
+            <span className="mt-1 block text-xs font-normal text-muted">
+              Choose a file or photo. A logo is enough on its own, or you can
+              add words instead.
+            </span>
+            {logoFile ? (
+              <div className="mt-2 flex flex-wrap items-center gap-3">
+                <span className="text-xs font-normal text-charcoal">
+                  Selected: {logoFile.name}
+                </span>
+                <button
+                  type="button"
+                  onClick={clearLogo}
+                  className="min-h-10 rounded-full border border-border px-4 py-2 text-sm font-semibold text-charcoal"
+                >
+                  Remove logo
+                </button>
+              </div>
+            ) : null}
+          </div>
 
-            <fieldset className="mt-6">
-              <legend className="text-sm font-medium text-charcoal">Style</legend>
-              <div className="mt-2 flex flex-wrap gap-2">
-                {STUDIO_STYLES.map((s) => (
+          <label className="block text-sm font-medium text-charcoal">
+            Words
+            <input
+              type="text"
+              value={words}
+              maxLength={48}
+              onChange={(e) => setWords(e.target.value)}
+              className="mt-2 w-full rounded-xl border border-border bg-background-elevated px-3 py-2.5 text-sm outline-none ring-accent focus:ring-2"
+              placeholder="Add words if you want them on the keychain"
+            />
+          </label>
+
+          <fieldset>
+            <legend className="text-sm font-medium text-charcoal">Shape</legend>
+            <div className="mt-2 flex flex-wrap gap-2">
+              {CUSTOMER_SHAPE_OPTIONS.map((option) => (
+                <button
+                  key={option.id}
+                  type="button"
+                  onClick={() => setShape(option.id)}
+                  className={`min-h-12 rounded-full px-5 py-3 text-sm font-semibold ${
+                    shape === option.id
+                      ? "bg-accent text-accent-foreground"
+                      : "border border-border bg-background-elevated text-charcoal"
+                  }`}
+                >
+                  {option.label}
+                </button>
+              ))}
+            </div>
+          </fieldset>
+
+          <fieldset>
+            <legend className="text-sm font-medium text-charcoal">
+              Background color
+            </legend>
+            <p className="mt-1 text-xs text-muted">
+              Only store colors can be used. Logo colors are assigned
+              automatically.
+            </p>
+            <div className="mt-3 flex flex-wrap gap-2">
+              {filaments.map((filament) => (
+                <button
+                  key={`bg-${filament.id}`}
+                  type="button"
+                  onClick={() => setBackgroundColor(filament.colorHex)}
+                  className={`flex min-h-12 items-center gap-2 rounded-full border px-3 py-2 text-sm ${
+                    backgroundColor.toUpperCase() ===
+                    filament.colorHex.toUpperCase()
+                      ? "border-accent bg-warm-wash font-semibold text-charcoal"
+                      : "border-border bg-background-elevated text-charcoal"
+                  }`}
+                >
+                  <span
+                    className="h-5 w-5 rounded-full border border-border"
+                    style={{ background: filament.colorHex }}
+                  />
+                  {filament.colorName}
+                </button>
+              ))}
+            </div>
+          </fieldset>
+
+          {words.trim() ? (
+            <fieldset>
+              <legend className="text-sm font-medium text-charcoal">
+                Word color
+              </legend>
+              <div className="mt-3 flex flex-wrap gap-2">
+                {filaments.map((filament) => (
                   <button
-                    key={s}
+                    key={`word-${filament.id}`}
                     type="button"
-                    onClick={() => setStyle(s)}
-                    className={`min-h-11 rounded-full px-3 py-2 text-xs font-semibold transition ${
-                      style === s
-                        ? "bg-accent text-accent-foreground"
-                        : "border border-border bg-background-elevated text-charcoal"
+                    onClick={() => setWordColor(filament.colorHex)}
+                    className={`flex min-h-12 items-center gap-2 rounded-full border px-3 py-2 text-sm ${
+                      wordColor.toUpperCase() === filament.colorHex.toUpperCase()
+                        ? "border-accent bg-warm-wash font-semibold text-charcoal"
+                        : "border-border bg-background-elevated text-charcoal"
                     }`}
                   >
-                    {s}
+                    <span
+                      className="h-5 w-5 rounded-full border border-border"
+                      style={{ background: filament.colorHex }}
+                    />
+                    {filament.colorName}
                   </button>
                 ))}
               </div>
             </fieldset>
-          </>
-        ) : null}
-
-        <fieldset className="mt-6">
-          <legend className="text-sm font-medium text-charcoal">
-            Shape style
-          </legend>
-          <p className="mt-1 text-xs text-soft-gray">
-            Natural contour follows the artwork outline. Other styles regenerate
-            the backing without changing the uploaded logo.
-          </p>
-          <div className="mt-2 flex flex-wrap gap-2">
-            {SHAPE_STYLE_OPTIONS.map((opt) => (
-              <button
-                key={opt.id}
-                type="button"
-                onClick={() => {
-                  setEditorTouched(true);
-                  setEditor((prev) => ({ ...prev, shapeStyle: opt.id }));
-                  setConfirmed(false);
-                }}
-                className={`min-h-11 rounded-full px-3 py-2 text-xs font-semibold transition ${
-                  editor.shapeStyle === opt.id
-                    ? "bg-accent text-accent-foreground"
-                    : "border border-border bg-background-elevated text-charcoal"
-                }`}
-              >
-                {opt.label}
-              </button>
-            ))}
-          </div>
-        </fieldset>
-
-        {editor.shapeStyle === "rounded_rectangle" ? (
-          <label className="mt-4 block text-sm font-medium text-charcoal">
-            Corner roundness
-            <input
-              type="range"
-              min={0}
-              max={100}
-              value={Math.round(editor.cornerRoundness * 100)}
-              onChange={(e) => {
-                setEditorTouched(true);
-                setEditor((prev) => ({
-                  ...prev,
-                  cornerRoundness: Number(e.target.value) / 100,
-                }));
-                setConfirmed(false);
-              }}
-              className="mt-2 w-full accent-[var(--accent)]"
-            />
-            <span className="mt-1 block text-xs text-soft-gray">
-              {Math.round(editor.cornerRoundness * 100)}% — square → circle / oval
-            </span>
-          </label>
-        ) : null}
-
-        <label className="mt-4 block text-sm font-medium text-charcoal">
-          Overall size
-          <input
-            type="range"
-            min={PRINT_LIMITS.minWidthMm}
-            max={PRINT_LIMITS.maxWidthMm}
-            step={1}
-            value={editor.sizeMm}
-            onChange={(e) => {
-              setEditorTouched(true);
-              setEditor((prev) => ({ ...prev, sizeMm: Number(e.target.value) }));
-              setConfirmed(false);
-            }}
-            className="mt-2 w-full accent-[var(--accent)]"
-          />
-          <span className="mt-1 block text-xs text-soft-gray">
-            {editor.sizeMm} mm including the keyring loop
-          </span>
-        </label>
-
-        <label className="mt-4 block text-sm font-medium text-charcoal">
-          Contour thickness
-          <input
-            type="range"
-            min={Math.round(PRINT_LIMITS.minBorderMm * 10)}
-            max={Math.round(PRINT_LIMITS.maxBorderMm * 10)}
-            step={1}
-            value={Math.round(editor.contourThicknessMm * 10)}
-            onChange={(e) => {
-              setEditorTouched(true);
-              setEditor((prev) => ({
-                ...prev,
-                contourThicknessMm: Number(e.target.value) / 10,
-              }));
-              setConfirmed(false);
-            }}
-            className="mt-2 w-full accent-[var(--accent)]"
-          />
-          <span className="mt-1 block text-xs text-soft-gray">
-            {editor.contourThicknessMm.toFixed(1)} mm
-          </span>
-        </label>
-
-        <label className="mt-4 block text-sm font-medium text-charcoal">
-          Contour smoothness
-          <input
-            type="range"
-            min={0}
-            max={100}
-            value={Math.round(editor.smoothness * 100)}
-            onChange={(e) => {
-              setEditorTouched(true);
-              setEditor((prev) => ({
-                ...prev,
-                smoothness: Number(e.target.value) / 100,
-              }));
-              setConfirmed(false);
-            }}
-            className="mt-2 w-full accent-[var(--accent)]"
-          />
-          <span className="mt-1 block text-xs text-soft-gray">
-            {Math.round(editor.smoothness * 100)}%
-          </span>
-        </label>
-
-        <label className="mt-4 block text-sm font-medium text-charcoal">
-          Backing color
-          <input
-            type="color"
-            value={editor.backingColor.toLowerCase()}
-            onChange={(e) => {
-              setEditorTouched(true);
-              setEditor((prev) => ({
-                ...prev,
-                backingColor: e.target.value.toUpperCase(),
-              }));
-              setConfirmed(false);
-            }}
-            className="mt-2 h-11 w-20 cursor-pointer rounded-lg border border-border bg-background-elevated"
-          />
-        </label>
-
-        <fieldset className="mt-4">
-          <legend className="text-sm font-medium text-charcoal">Loop side</legend>
-          <div className="mt-2 flex flex-wrap gap-2">
-            {HOLE_PLACEMENT_OPTIONS.map((opt) => (
-              <button
-                key={opt.id}
-                type="button"
-                onClick={() => {
-                  setEditorTouched(true);
-                  setEditor((prev) => ({ ...prev, loopPosition: opt.id }));
-                  setConfirmed(false);
-                }}
-                className={`min-h-11 rounded-full px-3 py-2 text-xs font-semibold transition ${
-                  holePlacement === opt.id
-                    ? "bg-accent text-accent-foreground"
-                    : "border border-border bg-background-elevated text-charcoal"
-                }`}
-              >
-                {opt.label}
-              </button>
-            ))}
-          </div>
-        </fieldset>
-
-        <label className="mt-4 block text-sm font-medium text-charcoal">
-          Loop diameter
-          <input
-            type="range"
-            min={PRINT_LIMITS.minHoleDiameterMm}
-            max={PRINT_LIMITS.maxHoleDiameterMm}
-            step={0.5}
-            value={editor.loopDiameterMm}
-            onChange={(e) => {
-              setEditorTouched(true);
-              setEditor((prev) => ({
-                ...prev,
-                loopDiameterMm: Number(e.target.value),
-              }));
-              setConfirmed(false);
-            }}
-            className="mt-2 w-full accent-[var(--accent)]"
-          />
-          <span className="mt-1 block text-xs text-soft-gray">
-            {editor.loopDiameterMm} mm
-          </span>
-        </label>
-
-        <label className="mt-4 block text-sm font-medium text-charcoal">
-          Bridge thickness
-          <input
-            type="range"
-            min={20}
-            max={80}
-            step={1}
-            value={Math.round(editor.bridgeThicknessMm * 10)}
-            onChange={(e) => {
-              setEditorTouched(true);
-              setEditor((prev) => ({
-                ...prev,
-                bridgeThicknessMm: Number(e.target.value) / 10,
-              }));
-              setConfirmed(false);
-            }}
-            className="mt-2 w-full accent-[var(--accent)]"
-          />
-          <span className="mt-1 block text-xs text-soft-gray">
-            {editor.bridgeThicknessMm.toFixed(1)} mm
-          </span>
-        </label>
+          ) : null}
+        </div>
 
         {progress ? <GenerationProgress progress={progress} /> : null}
 
-        {result?.maskReview?.required ? (
-          <MaskReviewPanel
-            review={result.maskReview}
-            busy={busy}
-            onConfirm={async (maskPngBase64) => {
-              setBusy(true);
-              setError(null);
-              try {
-                const res = await fetch("/api/studio/mask", {
-                  method: "POST",
-                  headers: { "Content-Type": "application/json" },
-                  body: JSON.stringify({
-                    designId: result.designId,
-                    maskPngBase64,
-                    originalDataUrl: result.maskReview?.originalDataUrl,
-                  }),
-                });
-                const data = await res.json();
-                if (!res.ok) {
-                  setError(data.error ?? "Could not save the mask");
-                  return;
-                }
-                setResult((prev) =>
-                  prev
-                    ? {
-                        ...prev,
-                        assetId:
-                          typeof data.assetId === "string"
-                            ? data.assetId
-                            : prev.assetId,
-                        previewUrl:
-                          typeof data.previewDataUrl === "string"
-                            ? data.previewDataUrl
-                            : prev.previewUrl,
-                        maskReview: prev.maskReview
-                          ? { ...prev.maskReview, required: false, reviewed: true }
-                          : prev.maskReview,
-                      }
-                    : prev,
-                );
-                setConfirmed(false);
-              } catch {
-                setError("Network error while saving the mask.");
-              } finally {
-                setBusy(false);
-              }
-            }}
-          />
+        {step === "result" ? (
+          <label className="mt-8 block text-sm font-medium text-charcoal">
+            Any changes?
+            <textarea
+              value={changes}
+              onChange={(e) => setChanges(e.target.value)}
+              rows={3}
+              className="mt-2 w-full resize-none rounded-xl border border-border bg-background-elevated px-3 py-2.5 text-sm outline-none ring-accent focus:ring-2"
+              placeholder="Describe any changes you want…"
+            />
+          </label>
         ) : null}
 
         <div className="mt-8 flex flex-wrap gap-3">
-          <button
-            type="button"
-            disabled={busy || !signedIn}
-            onClick={() => void onGenerate(false)}
-            className="min-h-12 rounded-full bg-accent px-5 py-3 text-sm font-semibold text-accent-foreground transition hover:bg-accent-hover disabled:opacity-50"
-          >
-            {busy
-              ? "Working…"
-              : mode === "plain_logo"
-                ? "Create from logo"
-                : "Generate image"}
-          </button>
-          {mode === "ai" ? (
+          {step === "settings" ? (
             <button
               type="button"
-              disabled={busy || !signedIn || !result}
-              onClick={() => void onGenerate(true)}
-              className="min-h-12 rounded-full border border-border bg-background-elevated px-5 py-3 text-sm font-semibold text-charcoal disabled:opacity-50"
+              disabled={busy || !signedIn || !canGenerate}
+              onClick={() => void onGenerate(false)}
+              className="min-h-12 rounded-full bg-accent px-5 py-3 text-sm font-semibold text-accent-foreground transition hover:bg-accent-hover disabled:opacity-50"
             >
-              Regenerate
+              {busy ? "Working…" : "Generate image"}
             </button>
           ) : null}
-          <button
-            type="button"
-            disabled={!canConfirm}
-            onClick={() => void onConfirm()}
-            className="min-h-12 rounded-full border border-accent px-5 py-3 text-sm font-semibold text-accent disabled:opacity-50"
-          >
-            {confirmed ? "Saved to My Designs" : "Confirm design"}
-          </button>
+          {step === "settings" && !canGenerate ? (
+            <p className="self-center text-sm text-muted">
+              Add a logo, words, or both to generate.
+            </p>
+          ) : null}
+          {step === "result" ? (
+            <>
+              <button
+                type="button"
+                disabled={
+                  busy || !signedIn || !canGenerate || changes.trim().length < 3
+                }
+                onClick={() => void onGenerate(true)}
+                className="min-h-12 rounded-full bg-accent px-5 py-3 text-sm font-semibold text-accent-foreground disabled:opacity-50"
+              >
+                {busy ? "Working…" : "Generate changes"}
+              </button>
+              <button
+                type="button"
+                disabled={!canConfirm}
+                onClick={() => void onConfirm()}
+                className="min-h-12 rounded-full border border-accent px-5 py-3 text-sm font-semibold text-accent disabled:opacity-50"
+              >
+                {confirmed ? "Saved to My Designs" : "Confirm design"}
+              </button>
+            </>
+          ) : null}
           {confirmed && result ? (
             <a
-              href={`/configure?design=${encodeURIComponent(result.designId)}&shape=${encodeURIComponent(shape)}&roundness=${encodeURIComponent(String(cornerRoundness))}&loop=${encodeURIComponent(holePlacement)}`}
+              href={configureHref}
               className="inline-flex min-h-12 items-center rounded-full bg-accent px-5 py-3 text-sm font-semibold text-accent-foreground transition hover:bg-accent-hover"
             >
               Continue to order
@@ -950,38 +491,27 @@ export function StudioClient({ signedIn, userEmail }: Props) {
           </p>
         ) : null}
 
-        {qualityIssues.length ? (
-          <ul className="mt-4 space-y-1 text-sm text-red-700" role="alert">
-            {qualityIssues.map((issue) => (
-              <li key={issue}>{issue}</li>
-            ))}
-          </ul>
-        ) : null}
-
-        {result ? (
+        {result && step === "result" ? (
           <div className="mt-6 space-y-3 rounded-2xl border border-border bg-background-elevated p-4">
             <p className="text-xs font-semibold uppercase tracking-wider text-soft-gray">
-              Latest image ·{" "}
-              <span className="text-charcoal">
-                {mode === "plain_logo" ? "plain logo" : result.provider}
-              </span>
+              AI generation
             </p>
             {result.previewUrl ? (
               // eslint-disable-next-line @next/next/no-img-element
               <img
                 src={result.previewUrl}
-                alt="Generated design"
+                alt="AI generated design"
                 className="max-h-64 w-full rounded-xl bg-warm-wash object-contain"
               />
             ) : null}
-            {result.warnings.length ? (
+            {result.warnings?.length ? (
               <ul className="space-y-1 text-xs text-amber-800">
                 {result.warnings.map((w) => (
                   <li key={w.code + w.message}>⚠ {w.message}</li>
                 ))}
               </ul>
             ) : (
-              <p className="text-xs text-muted">Ready for MakerWorld handoff.</p>
+              <p className="text-xs text-muted">Ready to confirm for printing.</p>
             )}
           </div>
         ) : null}
@@ -1031,7 +561,7 @@ export function StudioClient({ signedIn, userEmail }: Props) {
                     </p>
                     <p className="text-xs text-muted">{item.status}</p>
                     <a
-                      href={`/configure?design=${encodeURIComponent(item.id)}&shape=${encodeURIComponent(shape)}&roundness=${encodeURIComponent(String(cornerRoundness))}&loop=${encodeURIComponent(holePlacement)}`}
+                      href={`/configure?design=${encodeURIComponent(item.id)}&shape=contour&roundness=${encodeURIComponent(String(DEFAULT_EDITOR_SETTINGS.cornerRoundness))}&loop=${encodeURIComponent(DEFAULT_EDITOR_SETTINGS.loopPosition)}`}
                       className="text-xs font-semibold text-accent"
                     >
                       Order this design
@@ -1045,25 +575,24 @@ export function StudioClient({ signedIn, userEmail }: Props) {
       </section>
 
       <section className="lg:sticky lg:top-24 lg:self-start">
-        <DesignPreview2d
-          imageUrl={result?.maskReview?.required ? null : previewUrl}
-          bakedPlateUrl={result?.maskReview?.required ? null : bakedPlateUrl}
-          shape={shape}
-          cornerRoundness={cornerRoundness}
-          holePlacement={holePlacement}
-          contourStatus={result?.maskReview?.required ? null : contourStatus}
-          contourNote={
-            result?.maskReview?.required
-              ? "Review the foreground mask before the plate is generated."
-              : contourNote
-          }
-        />
-        <p className="mt-2 text-xs text-muted">
-          Adjust size, contour, backing, loop, and bridges. The uploaded logo
-          pixels stay original; changing these settings regenerates the backing
-          without another AI analysis. Confirm stores the approved silhouette
-          for MakerWorld.
-        </p>
+        <div className="rounded-2xl border border-border bg-background-elevated p-4">
+          <p className="text-xs font-semibold uppercase tracking-wider text-soft-gray">
+            Result
+          </p>
+          {step === "result" && result?.previewUrl ? (
+            // eslint-disable-next-line @next/next/no-img-element
+            <img
+              src={result.previewUrl}
+              alt="AI generated keychain design"
+              className="mt-3 max-h-[28rem] w-full rounded-xl bg-warm-wash object-contain"
+            />
+          ) : (
+            <p className="mt-3 text-sm text-muted">
+              Your AI image will show here after generation. Nothing is previewed
+              before that.
+            </p>
+          )}
+        </div>
       </section>
     </div>
   );

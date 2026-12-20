@@ -38,15 +38,48 @@ describe("prompt wrapping for manufacturable AI images", () => {
     expect(resolveStudioStyle("Flat illustration")).toBe("Flat vector");
   });
 
-  it("forbids redrawing an uploaded logo when a source image is present", () => {
+  it("asks the model to generate from a reference image when one is present", () => {
     const { wrapped } = wrapManufacturablePrompt({
       prompt: "make this logo chunky",
       style: "Bold outline",
       hasSourceImage: true,
     });
-    expect(wrapped).toMatch(/Do NOT redraw/i);
-    expect(wrapped).toMatch(/uploaded logo/i);
-    expect(wrapped).not.toMatch(/Faithfully restyle/i);
+    expect(wrapped).toMatch(/AI-generated image/i);
+    expect(wrapped).toMatch(/reference artwork/i);
+  });
+
+  it("uses only the colors passed from the live store list", () => {
+    const { wrapped } = wrapManufacturablePrompt({
+      prompt: "a green mascot",
+      style: "Clean logo",
+      allowedColors: [
+        { name: "Black", hex: "#1A1A1A" },
+        { name: "White", hex: "#F5F5F0" },
+      ],
+    });
+    expect(wrapped).toContain("Black #1A1A1A");
+    expect(wrapped).toContain("White #F5F5F0");
+    expect(wrapped).not.toContain("Purple #7C3AED");
+    expect(wrapped).not.toContain("Yellow #EAB308");
+  });
+
+  it("limits the prompt to owner-stocked store colors", () => {
+    const { wrapped } = wrapManufacturablePrompt({
+      prompt: "a green and orange mascot",
+      style: "Clean logo",
+    });
+    expect(wrapped).toMatch(/Use ONLY these store colors/i);
+    expect(wrapped).toContain("Black #1A1A1A");
+    expect(wrapped).toContain("White #F5F5F0");
+    expect(wrapped).toContain("Navy #1B2A4A");
+    expect(wrapped).toContain("Blue #2563EB");
+    expect(wrapped).toContain("Red #DC2626");
+    expect(wrapped).toContain("Yellow #EAB308");
+    expect(wrapped).toContain("Purple #7C3AED");
+    expect(wrapped).toContain("Gray #6B7280");
+    expect(wrapped).toMatch(/nearest listed store color/i);
+    expect(wrapped).toMatch(/Never add any hue that is not in this store color list/i);
+    expect(wrapped).not.toMatch(/Never add green/i);
   });
 
   it("steers text-only prompts toward the user's subject, not a fixed default", () => {

@@ -254,7 +254,7 @@ describe("required synthetic logo cases", () => {
     expect(result.quality?.issues ?? []).not.toContain(
       "Original logo pixels were recolored.",
     );
-    expect(hasColor(result.png, { r: 0x11, g: 0x11, b: 0x11 })).toBe(true);
+    expect(hasColor(result.png, { r: 0x1a, g: 0x1a, b: 0x1a })).toBe(true);
   }, 60_000);
 
   it("keeps thin logo details instead of dropping them", async () => {

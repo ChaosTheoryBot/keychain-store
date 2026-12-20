@@ -11,6 +11,7 @@ import { getPublicSupabaseEnv } from "@/lib/env";
 import { createClient } from "@/lib/supabase/server";
 import { DEFAULT_PRODUCT_ID } from "@/config/product";
 import { PRINT_DEFAULTS } from "@/config/print-defaults";
+import { loadAvailableFilaments } from "@/lib/studio/load-filaments";
 import { uuidLike } from "@/lib/validation/uuid";
 
 export const dynamic = "force-dynamic";
@@ -103,9 +104,11 @@ export async function POST(request: Request) {
     });
 
     if (full.success) {
+      const filaments = await loadAvailableFilaments(supabase);
       const validated = validateConfiguration(
         full.data,
         (pc?.constraints ?? null) as ProductConstraints | null,
+        filaments,
       );
       if (!validated.ok) {
         return NextResponse.json(

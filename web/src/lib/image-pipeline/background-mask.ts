@@ -136,7 +136,9 @@ export function analyzeBackgroundRemoval(
     );
   }
   if (cornerSpread > 48 && lightCorners > 0 && lightCorners < 4) {
-    reasons.push("Corner colors disagree, so the background cutout is uncertain.");
+    reasons.push(
+      "The corners of this image are different colors, so the automatic background cutout may be uncertain.",
+    );
   }
 
   const ambiguous = reasons.length > 0;

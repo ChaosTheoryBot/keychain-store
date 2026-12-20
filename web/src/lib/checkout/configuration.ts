@@ -1,7 +1,11 @@
 import { z } from "zod";
 import {
+  FILAMENT_INVENTORY,
   isAllowedFilamentHex,
   isAllowedFilamentName,
+  paletteHasHex,
+  paletteHasName,
+  type FilamentPaletteEntry,
 } from "@/config/filament-inventory";
 import { FALLBACK_CONSTRAINTS } from "@/config/product";
 import { PRINT_LIMITS } from "@/config/print-defaults";
@@ -248,6 +252,7 @@ function mergeConstraints(
 export function validateConfiguration(
   input: ConfigurationInput,
   constraintsRaw?: ProductConstraints | null,
+  inventory?: readonly FilamentPaletteEntry[],
 ): {
   ok: boolean;
   issues: ConfigValidationIssue[];
@@ -336,13 +341,18 @@ export function validateConfiguration(
     });
   }
 
-  // Closed inventory: every swatch must be one of the owner-stocked filaments.
+  // Closed inventory: every swatch must be one of the owner-added store colors.
+  const live = inventory && inventory.length > 0 ? inventory : FILAMENT_INVENTORY;
   const seenHex = new Set<string>();
   for (let i = 0; i < input.palette.length; i++) {
     const swatch = input.palette[i]!;
-    const hexOk = isAllowedFilamentHex(swatch.hex);
+    const hexOk = inventory?.length
+      ? paletteHasHex(swatch.hex, live)
+      : isAllowedFilamentHex(swatch.hex);
     const nameOk = swatch.filamentName
-      ? isAllowedFilamentName(swatch.filamentName)
+      ? inventory?.length
+        ? paletteHasName(swatch.filamentName, live)
+        : isAllowedFilamentName(swatch.filamentName)
       : true;
     if (!hexOk || !nameOk) {
       issues.push({

@@ -3,6 +3,11 @@ import {
   type StudioStyle,
 } from "@/config/studio";
 import { PRINT_DEFAULTS } from "@/config/print-defaults";
+import {
+  FILAMENT_INVENTORY,
+  formatAllowedColorList,
+  type FilamentPaletteEntry,
+} from "@/config/filament-inventory";
 
 /**
  * Wrap customer prompts so the in-house AI produces images that convert
@@ -56,6 +61,8 @@ export type PromptWrapInput = {
   /** True when the customer uploaded a logo/photo to restyle. */
   hasSourceImage?: boolean;
   maxColors?: number;
+  /** Only these store colors may appear in the generated image. */
+  allowedColors?: readonly FilamentPaletteEntry[];
 };
 
 export type WrappedPrompt = {
@@ -75,11 +82,21 @@ export function wrapManufacturablePrompt(input: PromptWrapInput): WrappedPrompt 
   const styleHint = STYLE_HINTS[style];
 
   const colorRule = `Hard limit: at most ${maxColors} distinct flat colors TOTAL (body/base + border + artwork + text share this AMS budget).`;
+  const allowed = formatAllowedColorList(
+    input.allowedColors?.length ? input.allowedColors : FILAMENT_INVENTORY,
+  );
+  const inventoryRule = [
+    `Use ONLY these store colors: ${allowed}.`,
+    "Do not invent, mix, or introduce any other color, tint, shade, or metallic.",
+    "If the user asks for a color that is not in this list, replace it with the nearest listed store color.",
+    "Never add any hue that is not in this store color list.",
+  ].join(" ");
 
   const mode = input.hasSourceImage
     ? [
-        "Do NOT redraw, restyle, reinterpret, or recreate the uploaded logo.",
-        "The uploaded artwork is authoritative. Return no replacement image.",
+        "Create a manufacturable keychain image from the provided reference artwork and the user request.",
+        "Follow the user's described subject and any requested changes.",
+        "The result must be an AI-generated image, not a raw copy of the upload.",
       ].join(" ")
     : [
         "Create an original manufacturable keychain illustration from the user request.",
@@ -94,6 +111,7 @@ export function wrapManufacturablePrompt(input: PromptWrapInput): WrappedPrompt 
       `Hard limit: at most ${PRINT_DEFAULTS.maxColors} distinct flat colors TOTAL — this counts the body/base, border, artwork regions, and any text as one shared palette (Bambu AMS 4 slots).`,
       colorRule,
     ),
+    inventoryRule,
     `Style preset: ${style}.`,
     `User request: ${user}`,
   ].join("\n\n");

@@ -1,7 +1,6 @@
 import { PNG } from "pngjs";
 import jpeg from "jpeg-js";
 import exifr from "exifr";
-import { studioConfig } from "@/config/studio";
 import {
   validateDimensions,
   validateUploadBasics,
@@ -220,11 +219,9 @@ async function decodeImage(
   if (mimeType === "image/jpeg") {
     const orientation =
       (await exifr.orientation(Buffer.from(bytes)).catch(() => 1)) ?? 1;
-    // Cap decoder memory roughly to maxPixels * 4 bytes (+ overhead).
-    const maxMemoryUsageInMB = Math.max(
-      32,
-      Math.ceil((studioConfig.uploads.maxPixels * 4) / (1024 * 1024)) + 16,
-    );
+    // Workers isolates are 128 MB. Cap JPEG decode well below that so a
+    // compressed photo cannot allocate the old 80 MB budget plus pipeline copies.
+    const maxMemoryUsageInMB = 40;
     const raw = jpeg.decode(Buffer.from(bytes), {
       useTArray: true,
       maxMemoryUsageInMB,

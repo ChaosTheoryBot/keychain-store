@@ -28,6 +28,7 @@ import {
 } from "@/lib/studio/editor-settings";
 import { parseHexColor } from "@/lib/studio/design-analysis/defaults";
 import { PRINT_DEFAULTS } from "@/config/print-defaults";
+import type { FilamentPaletteEntry } from "@/config/filament-inventory";
 
 export const AI_CONTOUR_MAX_ATTEMPTS = 1;
 
@@ -82,6 +83,8 @@ export type AiContourPipelineInput = {
   editorSettings?: Partial<EditorSettings> | null;
   /** Durable analysis from a previous request for the same image hash. */
   cachedAnalysis?: StoredDesignAnalysis | null;
+  /** Owner-added store colors. Backing snaps onto this list. */
+  inventory?: readonly FilamentPaletteEntry[];
 };
 
 function analysisFromCache(
@@ -140,10 +143,13 @@ export async function runAiContourPipeline(
   const decisions = analysis.decisions;
   const hasCustomerEdits = Boolean(input.editorSettings);
   const editor = hasCustomerEdits
-    ? normalizeEditorSettings({
-        ...seedEditorFromDecisions(decisions),
-        ...input.editorSettings,
-      })
+    ? normalizeEditorSettings(
+        {
+          ...seedEditorFromDecisions(decisions),
+          ...input.editorSettings,
+        },
+        input.inventory,
+      )
     : seedEditorFromDecisions(decisions, {
         shapeStyle: DEFAULT_EDITOR_SETTINGS.shapeStyle,
         smoothness: DEFAULT_EDITOR_SETTINGS.smoothness,

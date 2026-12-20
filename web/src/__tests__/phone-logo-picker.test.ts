@@ -45,8 +45,6 @@ describe("phone logo picker", () => {
       }
     }
 
-    expect(inputs.length).toBeGreaterThan(0);
-
     for (const input of inputs) {
       expect(input.block, `${input.file} must not set capture`).not.toMatch(/\bcapture\b/);
       const accept = input.block.match(/\baccept=["']([^"']*)["']/)?.[1] ?? "";
@@ -59,7 +57,7 @@ describe("phone logo picker", () => {
     const studio = inputs.find((input) =>
       input.file.replaceAll("\\", "/").endsWith("components/studio/studio-client.tsx"),
     );
-    expect(studio, "studio logo file input").toBeTruthy();
+    expect(studio, "studio logo upload must stay available").toBeTruthy();
     expect(studio!.block).toMatch(/accept=["'][^"']*image\//);
     expect(studio!.block).not.toMatch(/\bcapture=/);
   });

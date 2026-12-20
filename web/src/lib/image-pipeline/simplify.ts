@@ -1,5 +1,4 @@
 import { encodePng } from "@/lib/uploads/decode";
-import { quantizeRgba } from "@/lib/image-pipeline/quantize";
 import { quantizeToInventory } from "@/lib/image-pipeline/quantize-to-inventory";
 import { enforceManufacturingTolerance } from "@/lib/image-pipeline/printability";
 import { buildFilledSubjectMask } from "@/lib/image-pipeline/subject-mask";
@@ -15,6 +14,7 @@ import type {
 } from "@/lib/image-pipeline/types";
 import { PRINT_DEFAULTS } from "@/config/print-defaults";
 import { resolveMaxColors } from "@/config/studio";
+import { DEFAULT_FILAMENT_INVENTORY } from "@/lib/studio/default-filaments";
 
 export type SimplifyInput = {
   rgba: Uint8Array;
@@ -139,39 +139,21 @@ export function prepareManufacturableArtwork(
     });
   }
 
-  const inventory = input.inventory ?? [];
-  let colors: ManufacturableArtwork["colors"];
-  let finalRgba: Uint8Array;
-  let uniqueBefore = 0;
-
-  if (inventory.length > 0) {
-    // Snap every opaque pixel to nearest owner stock, then keep ≤ maxColors.
-    const snapped = quantizeToInventory(
-      printableRgba,
-      input.width,
-      input.height,
-      inventory,
-      maxColors,
-    );
-    colors = snapped.colors;
-    finalRgba = snapped.rgba;
-    uniqueBefore = snapped.uniqueBefore;
-  } else {
-    const quantized = quantizeRgba(
-      printableRgba,
-      input.width,
-      input.height,
-      maxColors,
-    );
-    uniqueBefore = quantized.uniqueBefore;
-    colors = quantized.palette.map((p) => ({
-      hex: p.hex,
-      filamentId: null as string | null,
-      filamentName: null as string | null,
-      pixelCount: p.count,
-    }));
-    finalRgba = quantized.rgba;
-  }
+  const inventory =
+    input.inventory && input.inventory.length > 0
+      ? input.inventory
+      : DEFAULT_FILAMENT_INVENTORY;
+  // Always snap to owner-stocked colors. Never invent a free palette.
+  const snapped = quantizeToInventory(
+    printableRgba,
+    input.width,
+    input.height,
+    inventory,
+    maxColors,
+  );
+  const colors = snapped.colors;
+  const finalRgba = snapped.rgba;
+  const uniqueBefore = snapped.uniqueBefore;
 
   if (uniqueBefore > maxColors) {
     warnings.push({
