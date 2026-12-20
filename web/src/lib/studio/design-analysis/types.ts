@@ -58,3 +58,12 @@ export type DesignAnalysisResult = {
   cacheHit: boolean;
   contentHash: string;
 };
+
+/** Durable cache record stored on the design (hash + schema version). */
+export type StoredDesignAnalysis = {
+  contentHash: string;
+  schemaVersion: number;
+  raw: DesignAnalysisJson;
+  usedVision: boolean;
+  model: string | null;
+};

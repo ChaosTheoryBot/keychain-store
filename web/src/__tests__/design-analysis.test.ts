@@ -1,7 +1,10 @@
 import { describe, expect, it } from "vitest";
 import {
+  DESIGN_ANALYSIS_SCHEMA_VERSION,
   defaultLoopSideForOrientation,
+  designAnalysisCacheKey,
   deterministicDesignDefaults,
+  isFreshStoredAnalysis,
   logoOrientationFromSize,
   parseDesignAnalysisJson,
   validateDesignDecisions,
@@ -66,5 +69,30 @@ describe("design analysis JSON", () => {
       loopOverride: "right",
     });
     expect(det.decisions.loopPosition).toBe("right");
+  });
+
+  it("treats stored analysis as stale when hash or schema version differs", () => {
+    const stored = {
+      contentHash: "abc",
+      schemaVersion: DESIGN_ANALYSIS_SCHEMA_VERSION,
+      raw: deterministicDesignDefaults({
+        rgba: new Uint8Array(16),
+        width: 2,
+        height: 2,
+      }).json,
+      usedVision: true,
+      model: "mock",
+    };
+    expect(isFreshStoredAnalysis(stored, "abc")).toBe(true);
+    expect(isFreshStoredAnalysis(stored, "other")).toBe(false);
+    expect(
+      isFreshStoredAnalysis(
+        { ...stored, schemaVersion: DESIGN_ANALYSIS_SCHEMA_VERSION + 1 },
+        "abc",
+      ),
+    ).toBe(false);
+    expect(designAnalysisCacheKey("abc")).toContain(
+      `v${DESIGN_ANALYSIS_SCHEMA_VERSION}`,
+    );
   });
 });

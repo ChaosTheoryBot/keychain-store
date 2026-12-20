@@ -114,7 +114,7 @@ export const configurationInputSchema = z.object({
   discountCode: z.string().max(64).optional().nullable(),
   complexity: z.boolean().optional(),
   /** Automatic conversion defaults — customer-facing knobs stay limited. */
-  holeDiameterMm: z.number().positive().max(5).optional(),
+  holeDiameterMm: z.number().positive().max(8).optional(),
   borderMm: z.number().positive().max(4).optional(),
   artworkHeightMm: z.number().positive().max(1.6).optional(),
   maxColors: z.number().int().min(1).max(4).optional(),

@@ -1,4 +1,12 @@
-export { analyzeLogoDesign, clearDesignAnalysisCacheForTests } from "@/lib/studio/design-analysis/analyze";
+export {
+  analyzeLogoDesign,
+  clearDesignAnalysisCacheForTests,
+  designAnalysisCacheKey,
+  isFreshStoredAnalysis,
+  logoContentHash,
+  parseStoredDesignAnalysis,
+  toStoredDesignAnalysis,
+} from "@/lib/studio/design-analysis/analyze";
 export {
   defaultLoopSideForOrientation,
   deterministicDesignDefaults,
@@ -11,6 +19,7 @@ export {
   type DesignAnalysisJson,
   type DesignAnalysisResult,
   type DesignDecisions,
+  type StoredDesignAnalysis,
 } from "@/lib/studio/design-analysis/types";
 export {
   designAnalysisSystemPrompt,

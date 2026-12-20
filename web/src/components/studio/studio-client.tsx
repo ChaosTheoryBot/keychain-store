@@ -6,16 +6,23 @@ import {
   STUDIO_STYLES,
   type StudioStyle,
 } from "@/config/studio";
-import { AMS_MAX_FILAMENT_COLORS } from "@/config/print-defaults";
 import {
-  DEFAULT_CORNER_ROUNDNESS,
-  HOLE_PLACEMENT_OPTIONS,
-  SHAPE_OPTIONS,
-} from "@/config/product";
+  AMS_MAX_FILAMENT_COLORS,
+  PRINT_LIMITS,
+} from "@/config/print-defaults";
+import { HOLE_PLACEMENT_OPTIONS } from "@/config/product";
+import {
+  DEFAULT_EDITOR_SETTINGS,
+  SHAPE_STYLE_OPTIONS,
+  editorSettingsEqual,
+  normalizeEditorSettings,
+  roundnessFromStyle,
+  shapeModeFromStyle,
+  type EditorSettings,
+} from "@/lib/studio/editor-settings";
 import { DesignPreview2d } from "@/components/studio/design-preview-2d";
 import { GenerationProgress } from "@/components/studio/generation-progress";
 import { QualityGatePanel } from "@/components/studio/quality-gate-panel";
-import type { LoopSide, ShapeMode } from "@/lib/preview/plate-geometry";
 import {
   assessArtworkQuality,
   type QualityAssessment,
@@ -89,10 +96,14 @@ export function StudioClient({ signedIn, userEmail }: Props) {
   const [result, setResult] = useState<GenResult | null>(null);
   const [history, setHistory] = useState<HistoryItem[]>([]);
   const [confirmed, setConfirmed] = useState(false);
-  const [shape, setShape] = useState<ShapeMode>("contour");
-  const [cornerRoundness, setCornerRoundness] = useState(DEFAULT_CORNER_ROUNDNESS);
-  const [holePlacement, setHolePlacement] = useState<LoopSide>("top");
-  const [loopTouched, setLoopTouched] = useState(false);
+  const [editor, setEditor] = useState<EditorSettings>(DEFAULT_EDITOR_SETTINGS);
+  const [editorTouched, setEditorTouched] = useState(false);
+  const shape = shapeModeFromStyle(editor.shapeStyle);
+  const cornerRoundness = roundnessFromStyle(
+    editor.shapeStyle,
+    editor.cornerRoundness,
+  );
+  const holePlacement = editor.loopPosition;
   const [bakedPlateUrl, setBakedPlateUrl] = useState<string | null>(null);
   const [contourStatus, setContourStatus] = useState<
     "idle" | "generating" | "ready" | "fallback" | null
@@ -128,8 +139,11 @@ export function StudioClient({ signedIn, userEmail }: Props) {
         targetWidthMm: 75,
       });
       setUploadQuality(assessment);
-      if (!loopTouched) {
-        setHolePlacement(imgW >= imgH * 1.2 ? "left" : "top");
+      if (!editorTouched) {
+        setEditor((prev) => ({
+          ...prev,
+          loopPosition: imgW >= imgH * 1.2 ? "left" : "top",
+        }));
       }
     } catch {
       setUploadQuality(null);
@@ -244,7 +258,12 @@ export function StudioClient({ signedIn, userEmail }: Props) {
   }
 
   const requestContour = useCallback(
-    async (designId: string, assetId: string | null | undefined, loop: LoopSide) => {
+    async (
+      designId: string,
+      assetId: string | null | undefined,
+      settings: EditorSettings,
+      sendEditor: boolean,
+    ) => {
       const reqId = ++contourReqRef.current;
       setContourStatus("generating");
       setContourNote(null);
@@ -255,11 +274,32 @@ export function StudioClient({ signedIn, userEmail }: Props) {
           body: JSON.stringify({
             designId,
             assetId: assetId || undefined,
-            holePlacement: loop,
+            holePlacement: settings.loopPosition,
+            ...(sendEditor
+              ? {
+                  sizeMm: settings.sizeMm,
+                  contourThicknessMm: settings.contourThicknessMm,
+                  smoothness: settings.smoothness,
+                  backingColor: settings.backingColor,
+                  loopDiameterMm: settings.loopDiameterMm,
+                  bridgeThicknessMm: settings.bridgeThicknessMm,
+                  shapeStyle: settings.shapeStyle,
+                  cornerRoundness: settings.cornerRoundness,
+                }
+              : {}),
           }),
         });
         const data = await res.json();
         if (reqId !== contourReqRef.current) return;
+        if (data.editorSettings && typeof data.editorSettings === "object") {
+          setEditor((prev) => {
+            if (sendEditor) return prev;
+            const next = normalizeEditorSettings(
+              data.editorSettings as EditorSettings,
+            );
+            return editorSettingsEqual(prev, next) ? prev : next;
+          });
+        }
         if (!res.ok) {
           setContourStatus("fallback");
           setContourNote(
@@ -299,23 +339,23 @@ export function StudioClient({ signedIn, userEmail }: Props) {
   );
 
   useEffect(() => {
-    if (!result?.designId || shape !== "contour" || !signedIn) {
-      if (shape === "shape") {
-        setBakedPlateUrl(null);
-        setContourStatus(null);
-        setContourNote(null);
-      }
+    if (!result?.designId || !signedIn) {
       return;
     }
     const handle = window.setTimeout(() => {
-      void requestContour(result.designId, result.assetId, holePlacement);
+      void requestContour(
+        result.designId,
+        result.assetId,
+        editor,
+        editorTouched,
+      );
     }, 280);
     return () => window.clearTimeout(handle);
   }, [
     result?.designId,
     result?.assetId,
-    shape,
-    holePlacement,
+    editor,
+    editorTouched,
     signedIn,
     requestContour,
   ]);
@@ -327,6 +367,8 @@ export function StudioClient({ signedIn, userEmail }: Props) {
     setBakedPlateUrl(null);
     setContourStatus(null);
     setContourNote(null);
+    setEditor(DEFAULT_EDITOR_SETTINGS);
+    setEditorTouched(false);
     const ticker = createStageTicker(setProgress);
     try {
       await createDesign(regenerate);
@@ -371,6 +413,13 @@ export function StudioClient({ signedIn, userEmail }: Props) {
         shape,
         cornerRoundness,
         holePlacement,
+        sizeMm: editor.sizeMm,
+        contourThicknessMm: editor.contourThicknessMm,
+        smoothness: editor.smoothness,
+        backingColor: editor.backingColor,
+        loopDiameterMm: editor.loopDiameterMm,
+        bridgeThicknessMm: editor.bridgeThicknessMm,
+        shapeStyle: editor.shapeStyle,
       };
       // Only send assetId when we have a real one — approve resolves from the
       // design when omitted (and local DEV_ONLY accepts non-uuid design ids).
@@ -556,23 +605,24 @@ export function StudioClient({ signedIn, userEmail }: Props) {
 
         <fieldset className="mt-6">
           <legend className="text-sm font-medium text-charcoal">
-            Keychain shape
+            Shape style
           </legend>
           <p className="mt-1 text-xs text-soft-gray">
-            Contour follows the artwork outline. Shape uses a rounded plate with
-            a loop on the side you pick.
+            Natural contour follows the artwork outline. Other styles regenerate
+            the backing without changing the uploaded logo.
           </p>
           <div className="mt-2 flex flex-wrap gap-2">
-            {SHAPE_OPTIONS.map((opt) => (
+            {SHAPE_STYLE_OPTIONS.map((opt) => (
               <button
                 key={opt.id}
                 type="button"
                 onClick={() => {
-                  setShape(opt.id);
+                  setEditorTouched(true);
+                  setEditor((prev) => ({ ...prev, shapeStyle: opt.id }));
                   setConfirmed(false);
                 }}
                 className={`min-h-11 rounded-full px-3 py-2 text-xs font-semibold transition ${
-                  shape === opt.id
+                  editor.shapeStyle === opt.id
                     ? "bg-accent text-accent-foreground"
                     : "border border-border bg-background-elevated text-charcoal"
                 }`}
@@ -583,25 +633,111 @@ export function StudioClient({ signedIn, userEmail }: Props) {
           </div>
         </fieldset>
 
-        {shape === "shape" ? (
+        {editor.shapeStyle === "rounded_rectangle" ? (
           <label className="mt-4 block text-sm font-medium text-charcoal">
             Corner roundness
             <input
               type="range"
               min={0}
               max={100}
-              value={Math.round(cornerRoundness * 100)}
+              value={Math.round(editor.cornerRoundness * 100)}
               onChange={(e) => {
-                setCornerRoundness(Number(e.target.value) / 100);
+                setEditorTouched(true);
+                setEditor((prev) => ({
+                  ...prev,
+                  cornerRoundness: Number(e.target.value) / 100,
+                }));
                 setConfirmed(false);
               }}
               className="mt-2 w-full accent-[var(--accent)]"
             />
             <span className="mt-1 block text-xs text-soft-gray">
-              {Math.round(cornerRoundness * 100)}% — square → circle / oval
+              {Math.round(editor.cornerRoundness * 100)}% — square → circle / oval
             </span>
           </label>
         ) : null}
+
+        <label className="mt-4 block text-sm font-medium text-charcoal">
+          Overall size
+          <input
+            type="range"
+            min={PRINT_LIMITS.minWidthMm}
+            max={PRINT_LIMITS.maxWidthMm}
+            step={1}
+            value={editor.sizeMm}
+            onChange={(e) => {
+              setEditorTouched(true);
+              setEditor((prev) => ({ ...prev, sizeMm: Number(e.target.value) }));
+              setConfirmed(false);
+            }}
+            className="mt-2 w-full accent-[var(--accent)]"
+          />
+          <span className="mt-1 block text-xs text-soft-gray">
+            {editor.sizeMm} mm
+          </span>
+        </label>
+
+        <label className="mt-4 block text-sm font-medium text-charcoal">
+          Contour thickness
+          <input
+            type="range"
+            min={Math.round(PRINT_LIMITS.minBorderMm * 10)}
+            max={Math.round(PRINT_LIMITS.maxBorderMm * 10)}
+            step={1}
+            value={Math.round(editor.contourThicknessMm * 10)}
+            onChange={(e) => {
+              setEditorTouched(true);
+              setEditor((prev) => ({
+                ...prev,
+                contourThicknessMm: Number(e.target.value) / 10,
+              }));
+              setConfirmed(false);
+            }}
+            className="mt-2 w-full accent-[var(--accent)]"
+          />
+          <span className="mt-1 block text-xs text-soft-gray">
+            {editor.contourThicknessMm.toFixed(1)} mm
+          </span>
+        </label>
+
+        <label className="mt-4 block text-sm font-medium text-charcoal">
+          Contour smoothness
+          <input
+            type="range"
+            min={0}
+            max={100}
+            value={Math.round(editor.smoothness * 100)}
+            onChange={(e) => {
+              setEditorTouched(true);
+              setEditor((prev) => ({
+                ...prev,
+                smoothness: Number(e.target.value) / 100,
+              }));
+              setConfirmed(false);
+            }}
+            className="mt-2 w-full accent-[var(--accent)]"
+          />
+          <span className="mt-1 block text-xs text-soft-gray">
+            {Math.round(editor.smoothness * 100)}%
+          </span>
+        </label>
+
+        <label className="mt-4 block text-sm font-medium text-charcoal">
+          Backing color
+          <input
+            type="color"
+            value={editor.backingColor.toLowerCase()}
+            onChange={(e) => {
+              setEditorTouched(true);
+              setEditor((prev) => ({
+                ...prev,
+                backingColor: e.target.value.toUpperCase(),
+              }));
+              setConfirmed(false);
+            }}
+            className="mt-2 h-11 w-20 cursor-pointer rounded-lg border border-border bg-background-elevated"
+          />
+        </label>
 
         <fieldset className="mt-4">
           <legend className="text-sm font-medium text-charcoal">Loop side</legend>
@@ -611,8 +747,8 @@ export function StudioClient({ signedIn, userEmail }: Props) {
                 key={opt.id}
                 type="button"
                 onClick={() => {
-                  setLoopTouched(true);
-                  setHolePlacement(opt.id);
+                  setEditorTouched(true);
+                  setEditor((prev) => ({ ...prev, loopPosition: opt.id }));
                   setConfirmed(false);
                 }}
                 className={`min-h-11 rounded-full px-3 py-2 text-xs font-semibold transition ${
@@ -626,6 +762,52 @@ export function StudioClient({ signedIn, userEmail }: Props) {
             ))}
           </div>
         </fieldset>
+
+        <label className="mt-4 block text-sm font-medium text-charcoal">
+          Loop diameter
+          <input
+            type="range"
+            min={PRINT_LIMITS.minHoleDiameterMm}
+            max={PRINT_LIMITS.maxHoleDiameterMm}
+            step={0.5}
+            value={editor.loopDiameterMm}
+            onChange={(e) => {
+              setEditorTouched(true);
+              setEditor((prev) => ({
+                ...prev,
+                loopDiameterMm: Number(e.target.value),
+              }));
+              setConfirmed(false);
+            }}
+            className="mt-2 w-full accent-[var(--accent)]"
+          />
+          <span className="mt-1 block text-xs text-soft-gray">
+            {editor.loopDiameterMm} mm
+          </span>
+        </label>
+
+        <label className="mt-4 block text-sm font-medium text-charcoal">
+          Bridge thickness
+          <input
+            type="range"
+            min={20}
+            max={80}
+            step={1}
+            value={Math.round(editor.bridgeThicknessMm * 10)}
+            onChange={(e) => {
+              setEditorTouched(true);
+              setEditor((prev) => ({
+                ...prev,
+                bridgeThicknessMm: Number(e.target.value) / 10,
+              }));
+              setConfirmed(false);
+            }}
+            className="mt-2 w-full accent-[var(--accent)]"
+          />
+          <span className="mt-1 block text-xs text-soft-gray">
+            {editor.bridgeThicknessMm.toFixed(1)} mm
+          </span>
+        </label>
 
         {progress ? <GenerationProgress progress={progress} /> : null}
 
@@ -771,17 +953,18 @@ export function StudioClient({ signedIn, userEmail }: Props) {
       <section className="lg:sticky lg:top-24 lg:self-start">
         <DesignPreview2d
           imageUrl={previewUrl}
-          bakedPlateUrl={shape === "contour" ? bakedPlateUrl : null}
+          bakedPlateUrl={bakedPlateUrl}
           shape={shape}
           cornerRoundness={cornerRoundness}
           holePlacement={holePlacement}
-          contourStatus={shape === "contour" ? contourStatus : null}
-          contourNote={shape === "contour" ? contourNote : null}
+          contourStatus={contourStatus}
+          contourNote={contourNote}
         />
         <p className="mt-2 text-xs text-muted">
-          Contour uses AI to build a tight die-cut plate (logo pixels stay
-          original) with a hanging loop; Shape uses a rounded plate. Confirm
-          stores the approved silhouette for MakerWorld.
+          Adjust size, contour, backing, loop, and bridges. The uploaded logo
+          pixels stay original; changing these settings regenerates the backing
+          without another AI analysis. Confirm stores the approved silhouette
+          for MakerWorld.
         </p>
       </section>
     </div>
