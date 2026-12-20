@@ -1,7 +1,10 @@
 import { ConfigureClient } from "@/components/configure/configure-client";
 import { FILAMENT_INVENTORY } from "@/config/filament-inventory";
+import { studioConfig } from "@/config/studio";
 import { getStripeEnv } from "@/lib/stripe/config";
 import { getPublicSupabaseEnv } from "@/lib/env";
+import { createSignedUrl } from "@/lib/storage/signed-url";
+import { customerPreviewAssetId } from "@/lib/studio/customer-preview";
 import { createClient, getSessionUser } from "@/lib/supabase/server";
 import { nfcFromDesignConfiguration } from "@/lib/studio/nfc";
 
@@ -33,6 +36,7 @@ export default async function ConfigurePage({
     color_hex: string;
   }[] = [];
   let reorderSnapshot: Record<string, unknown> | null = null;
+  let designPreviewUrl: string | null = null;
 
   // Studio → Configure handoff can pass Contour/Shape prefs in the query string.
   const queryShapePrefs: Record<string, unknown> = {};
@@ -96,8 +100,45 @@ export default async function ConfigurePage({
           }
         }
       }
+
     } catch {
       filaments = [];
+    }
+
+    if (sp.design && user) {
+      try {
+        const supabase = await createClient();
+        const { data: design } = await supabase
+          .from("designs")
+          .select("id, user_id, approved_asset_id, configuration")
+          .eq("id", sp.design)
+          .maybeSingle();
+        if (design?.user_id === user.id) {
+          const assetId = customerPreviewAssetId({
+            approvedAssetId: design.approved_asset_id as string | null,
+            configuration: design.configuration,
+          });
+          if (assetId) {
+            const { data: asset } = await supabase
+              .from("uploaded_assets")
+              .select("storage_bucket, storage_path, user_id")
+              .eq("id", assetId)
+              .maybeSingle();
+            if (asset?.storage_path && asset.user_id === user.id) {
+              const signed = await createSignedUrl(
+                supabase,
+                (asset.storage_bucket as string) ||
+                  studioConfig.storage.outputsBucket,
+                asset.storage_path as string,
+                studioConfig.storage.signedUrlSeconds,
+              );
+              if ("signedUrl" in signed) designPreviewUrl = signed.signedUrl;
+            }
+          }
+        }
+      } catch {
+        designPreviewUrl = null;
+      }
     }
   }
 
@@ -124,6 +165,7 @@ export default async function ConfigurePage({
         signedIn={Boolean(user)}
         userEmail={user?.email ?? null}
         designId={sp.design ?? null}
+        designPreviewUrl={designPreviewUrl}
         filaments={filaments}
         stripeConfigured={stripe.configured}
         initialReorder={

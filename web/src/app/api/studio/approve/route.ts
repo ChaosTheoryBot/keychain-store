@@ -257,6 +257,9 @@ export async function POST(request: Request) {
     mountType: approvedNfc.enabled ? "surface" : "none",
   };
   const resolvedAssetId =
+    (typeof prevConfigEarly.sourceAssetId === "string"
+      ? prevConfigEarly.sourceAssetId
+      : null) ??
     parsed.assetId ??
     (typeof prevConfigEarly.latestAssetId === "string"
       ? prevConfigEarly.latestAssetId
@@ -588,7 +591,8 @@ export async function POST(request: Request) {
     .from("designs")
     .update({
       status: "approved",
-      // Prefer baked plate+loop asset for MakerWorld download / preview.
+      // Keep the baked plate for MakerWorld download. Customer preview stays
+      // on the generated source asset.
       approved_asset_id: convertedAssetId ?? resolvedAssetId,
       configuration: {
         ...prevConfig,
@@ -639,24 +643,8 @@ export async function POST(request: Request) {
   });
 
   let previewUrl: string | null = null;
-  // Prefer baked plate+loop PNG for MakerWorld / studio preview.
-  if (convertedAssetId) {
-    const { data: converted } = await supabase
-      .from("uploaded_assets")
-      .select("storage_bucket, storage_path")
-      .eq("id", convertedAssetId)
-      .maybeSingle();
-    if (converted?.storage_path) {
-      const signed = await createSignedUrl(
-        supabase,
-        (converted.storage_bucket as string) ||
-          studioConfig.storage.outputsBucket,
-        converted.storage_path as string,
-      );
-      if ("signedUrl" in signed) previewUrl = signed.signedUrl;
-    }
-  }
-  if (!previewUrl && asset.storage_bucket && asset.storage_path) {
+  // Customer preview stays the generated design they confirmed.
+  if (asset.storage_bucket && asset.storage_path) {
     const signed = await createSignedUrl(
       supabase,
       asset.storage_bucket as string,
