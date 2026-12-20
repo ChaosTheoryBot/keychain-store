@@ -117,7 +117,9 @@ body {
 /**
  * Soft-edge hero banner: no card border/shadow.
  * Dual-axis + corner-friendly mask fades image pixels into the deep wash.
- * Image content itself is not altered.
+ * The top feather stays short: "CUSTOM KEYWORKS" sits about 4.6% from the
+ * top of the asset, so a long top fade made the brand name hard to read.
+ * Side and bottom fades stay long. Image content itself is not altered.
  */
 .hero-banner-blend {
   position: relative;
@@ -142,8 +144,8 @@ body {
     linear-gradient(
       to bottom,
       transparent 0%,
-      rgba(0, 0, 0, 0.4) 6%,
-      #000 14%,
+      rgba(0, 0, 0, 0.55) 1.4%,
+      #000 3.6%,
       #000 80%,
       rgba(0, 0, 0, 0.4) 91%,
       transparent 100%
@@ -162,8 +164,8 @@ body {
     linear-gradient(
       to bottom,
       transparent 0%,
-      rgba(0, 0, 0, 0.4) 6%,
-      #000 14%,
+      rgba(0, 0, 0, 0.55) 1.4%,
+      #000 3.6%,
       #000 80%,
       rgba(0, 0, 0, 0.4) 91%,
       transparent 100%
