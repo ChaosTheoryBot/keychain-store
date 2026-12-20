@@ -51,6 +51,8 @@ export type GenerateInput = {
     wordColor?: string;
     shapeStyle?: string;
     cornerRoundness?: number;
+    loopPosition?: string;
+    loopDiameterMm?: number;
   } | null;
 };
 
@@ -259,6 +261,8 @@ export async function runStudioGeneration(
                   backingColor: input.customerSettings.backgroundColor,
                   shapeStyle: input.customerSettings.shapeStyle,
                   cornerRoundness: input.customerSettings.cornerRoundness,
+                  loopPosition: input.customerSettings.loopPosition,
+                  loopDiameterMm: input.customerSettings.loopDiameterMm,
                 }
               : undefined,
             pivot: "2d_makerworld",
@@ -527,6 +531,8 @@ export async function runStudioGeneration(
                   backingColor: input.customerSettings.backgroundColor,
                   shapeStyle: input.customerSettings.shapeStyle,
                   cornerRoundness: input.customerSettings.cornerRoundness,
+                  loopPosition: input.customerSettings.loopPosition,
+                  loopDiameterMm: input.customerSettings.loopDiameterMm,
                 }
               : undefined,
             maskReviewRequired: prepared.warnings.some(

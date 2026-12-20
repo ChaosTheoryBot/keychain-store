@@ -8,7 +8,12 @@ import {
   snapHexToInventory,
   type FilamentPaletteEntry,
 } from "@/config/filament-inventory";
-import type { ShapeStyle } from "@/lib/studio/editor-settings";
+import { clampHoleDiameterMm } from "@/config/print-defaults";
+import {
+  DEFAULT_EDITOR_SETTINGS,
+  type ShapeStyle,
+} from "@/lib/studio/editor-settings";
+import type { LoopSide } from "@/lib/preview/plate-geometry";
 
 export const CUSTOMER_SHAPES = ["corner", "rounded", "contour"] as const;
 export type CustomerShape = (typeof CUSTOMER_SHAPES)[number];
@@ -19,6 +24,25 @@ export const CUSTOMER_SHAPE_OPTIONS: { id: CustomerShape; label: string }[] = [
   { id: "contour", label: "Contour" },
 ];
 
+export const CUSTOMER_LOOP_SIDES = ["top", "left", "right", "bottom"] as const;
+export type CustomerLoopSide = (typeof CUSTOMER_LOOP_SIDES)[number];
+
+export const CUSTOMER_LOOP_SIDE_OPTIONS: {
+  id: CustomerLoopSide;
+  label: string;
+}[] = [
+  { id: "top", label: "Top" },
+  { id: "left", label: "Left" },
+  { id: "right", label: "Right" },
+  { id: "bottom", label: "Bottom" },
+];
+
+/** Previous studio defaults: top loop, 5 mm hole. */
+export const DEFAULT_CUSTOMER_LOOP_SIDE: CustomerLoopSide =
+  DEFAULT_EDITOR_SETTINGS.loopPosition;
+export const DEFAULT_CUSTOMER_LOOP_DIAMETER_MM =
+  DEFAULT_EDITOR_SETTINGS.loopDiameterMm;
+
 export type StudioSettingsInput = {
   hasLogo: boolean;
   words?: string | null;
@@ -27,11 +51,29 @@ export type StudioSettingsInput = {
   backgroundHex: string;
   wordColorName?: string | null;
   wordColorHex?: string | null;
+  loopSide?: CustomerLoopSide | LoopSide | string | null;
+  loopDiameterMm?: number | string | null;
   changes?: string | null;
 };
 
 export function isCustomerShape(value: unknown): value is CustomerShape {
   return CUSTOMER_SHAPES.includes(value as CustomerShape);
+}
+
+export function isCustomerLoopSide(value: unknown): value is CustomerLoopSide {
+  return CUSTOMER_LOOP_SIDES.includes(value as CustomerLoopSide);
+}
+
+export function resolveCustomerLoopSide(value: unknown): CustomerLoopSide {
+  return isCustomerLoopSide(value) ? value : DEFAULT_CUSTOMER_LOOP_SIDE;
+}
+
+export function resolveCustomerLoopDiameterMm(value: unknown): number {
+  const parsed = Number(value);
+  if (!Number.isFinite(parsed) || parsed <= 0) {
+    return DEFAULT_CUSTOMER_LOOP_DIAMETER_MM;
+  }
+  return clampHoleDiameterMm(parsed);
 }
 
 export function customerShapeToEditor(shape: CustomerShape): {
@@ -74,6 +116,8 @@ export function resolveStoreColor(
 export function composeStudioInstructions(input: StudioSettingsInput): string {
   const words = input.words?.trim() ?? "";
   const changes = input.changes?.trim() ?? "";
+  const loopSide = resolveCustomerLoopSide(input.loopSide);
+  const loopDiameterMm = resolveCustomerLoopDiameterMm(input.loopDiameterMm);
   const shapeLabel =
     input.shape === "corner"
       ? "square plate with sharp corners"
@@ -92,6 +136,10 @@ export function composeStudioInstructions(input: StudioSettingsInput): string {
     `Plate shape: ${shapeLabel}.`,
     `Background / base color: ${input.backgroundName} ${input.backgroundHex}. Fill the plate with this store color.`,
     "Assign logo and artwork colors automatically from the store colors. Do not ask the customer to pick logo colors.",
+    "Every generated keychain must include one integrated hanging loop with a clear hole. Do not omit the loop.",
+    `Loop side: ${loopSide}. Place the hanging loop on the ${loopSide} edge of the plate.`,
+    `Loop diameter: ${loopDiameterMm} mm inner hole. Draw the loop to this size.`,
+    "Draw only one hanging loop. Do not add a metal split ring or loose keychain hardware.",
   ];
 
   if (words) {
