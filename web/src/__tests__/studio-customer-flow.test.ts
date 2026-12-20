@@ -59,6 +59,9 @@ describe("customer studio settings flow", () => {
     );
     expect(client).toMatch(/disabled=\{busy \|\| !signedIn \|\| !canGenerate\}/);
     expect(client).toMatch(/Add a logo, words, or both to generate/);
+    expect(client).toMatch(/Remove logo/);
+    expect(client).toMatch(/logoInputRef\.current\.value = ""/);
+    expect(client).toMatch(/setLogoFile\(null\)/);
 
     const route = readFileSync(
       join(__dirname, "../app/api/studio/generate/route.ts"),

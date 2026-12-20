@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { DEFAULT_STUDIO_STYLE } from "@/config/studio";
 import { DEFAULT_EDITOR_SETTINGS } from "@/lib/studio/editor-settings";
 import { GenerationProgress } from "@/components/studio/generation-progress";
@@ -67,6 +67,7 @@ const FALLBACK_COLORS: FilamentOption[] = [
 export function StudioClient({ signedIn, userEmail }: Props) {
   const [step, setStep] = useState<Step>("settings");
   const [logoFile, setLogoFile] = useState<File | null>(null);
+  const logoInputRef = useRef<HTMLInputElement>(null);
   const [words, setWords] = useState("");
   const [shape, setShape] = useState<CustomerShape>("contour");
   const [filaments, setFilaments] = useState<FilamentOption[]>(FALLBACK_COLORS);
@@ -79,6 +80,11 @@ export function StudioClient({ signedIn, userEmail }: Props) {
   const [result, setResult] = useState<GenResult | null>(null);
   const [history, setHistory] = useState<HistoryItem[]>([]);
   const [confirmed, setConfirmed] = useState(false);
+
+  function clearLogo() {
+    setLogoFile(null);
+    if (logoInputRef.current) logoInputRef.current.value = "";
+  }
 
   const loadHistory = useCallback(async () => {
     if (!signedIn) return;
@@ -287,24 +293,36 @@ export function StudioClient({ signedIn, userEmail }: Props) {
         )}
 
         <div className="mt-8 space-y-6">
-          <label className="block text-sm font-medium text-charcoal">
-            Logo
-            <input
-              type="file"
-              accept="image/png,image/jpeg,image/webp,image/*"
-              className="mt-2 block w-full text-sm text-charcoal file:mr-3 file:rounded-full file:border-0 file:bg-accent file:px-4 file:py-2 file:text-sm file:font-semibold file:text-accent-foreground"
-              onChange={(e) => setLogoFile(e.target.files?.[0] ?? null)}
-            />
-            <span className="mt-1 block text-xs text-muted">
+          <div className="block text-sm font-medium text-charcoal">
+            <label className="block">
+              Logo
+              <input
+                ref={logoInputRef}
+                type="file"
+                accept="image/png,image/jpeg,image/webp,image/*"
+                className="mt-2 block w-full text-sm text-charcoal file:mr-3 file:rounded-full file:border-0 file:bg-accent file:px-4 file:py-2 file:text-sm file:font-semibold file:text-accent-foreground"
+                onChange={(e) => setLogoFile(e.target.files?.[0] ?? null)}
+              />
+            </label>
+            <span className="mt-1 block text-xs font-normal text-muted">
               Choose a file or photo. A logo is enough on its own, or you can
               add words instead.
             </span>
             {logoFile ? (
-              <span className="mt-1 block text-xs text-charcoal">
-                Selected: {logoFile.name}
-              </span>
+              <div className="mt-2 flex flex-wrap items-center gap-3">
+                <span className="text-xs font-normal text-charcoal">
+                  Selected: {logoFile.name}
+                </span>
+                <button
+                  type="button"
+                  onClick={clearLogo}
+                  className="min-h-10 rounded-full border border-border px-4 py-2 text-sm font-semibold text-charcoal"
+                >
+                  Remove logo
+                </button>
+              </div>
             ) : null}
-          </label>
+          </div>
 
           <label className="block text-sm font-medium text-charcoal">
             Words
