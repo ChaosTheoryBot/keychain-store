@@ -16,18 +16,32 @@ export function contrastBackdropForLogo(
 ): Rgb {
   let hasDark = false;
   let hasLight = false;
+  let opaque = 0;
+  let transparent = 0;
+  let lumSum = 0;
   const total = width * height;
   for (let i = 0; i < total; i++) {
     const o = i * 4;
-    if ((rgba[o + 3] ?? 0) < MIN_ALPHA) continue;
+    if ((rgba[o + 3] ?? 0) < MIN_ALPHA) {
+      transparent++;
+      continue;
+    }
+    opaque++;
     const lum = luminance({
       r: rgba[o] ?? 0,
       g: rgba[o + 1] ?? 0,
       b: rgba[o + 2] ?? 0,
     });
+    lumSum += lum;
     if (lum < 40) hasDark = true;
     if (lum > 215) hasLight = true;
-    if (hasDark && hasLight) break;
+  }
+  // Cutout uploads can store light lettering as transparency. A few light
+  // fringe pixels must not flip the plate to black and hide those words.
+  if (transparent > total * 0.2 && opaque > 0) {
+    return lumSum / opaque >= 150
+      ? { r: 26, g: 26, b: 26 }
+      : { r: 245, g: 245, b: 240 };
   }
   if (hasDark && hasLight) return { r: 128, g: 128, b: 128 };
   if (hasLight) return { r: 26, g: 26, b: 26 };

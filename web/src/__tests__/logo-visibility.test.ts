@@ -43,4 +43,33 @@ describe("logo visibility for generation", () => {
     expect(flat[clear]).toBe(245);
     expect(flat[clear + 3]).toBe(255);
   });
+
+  it("keeps transparent light lettering readable after a flatten drops dark specks", () => {
+    const width = 40;
+    const height = 20;
+    const rgba = new Uint8Array(width * height * 4);
+    for (let y = 4; y < 16; y++) {
+      for (let x = 4; x < 36; x++) {
+        const o = (y * width + x) * 4;
+        rgba[o] = 0;
+        rgba[o + 1] = 92;
+        rgba[o + 2] = 174;
+        rgba[o + 3] = 255;
+      }
+    }
+    // Light fringe on the bar, letter holes stay transparent.
+    rgba[(4 * width + 4) * 4] = 255;
+    rgba[(4 * width + 4) * 4 + 1] = 250;
+    rgba[(4 * width + 4) * 4 + 2] = 230;
+    for (let y = 8; y < 12; y++) {
+      for (let x = 16; x < 24; x++) {
+        rgba[(y * width + x) * 4 + 3] = 0;
+      }
+    }
+    expect(contrastBackdropForLogo(rgba, width, height)).toEqual({
+      r: 245,
+      g: 245,
+      b: 240,
+    });
+  });
 });

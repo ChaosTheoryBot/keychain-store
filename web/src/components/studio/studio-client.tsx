@@ -16,6 +16,7 @@ import {
   type LogoColorAnalysis,
 } from "@/lib/studio/logo-colors";
 import { flattenLogoOntoContrast } from "@/lib/studio/logo-visibility";
+import { simplifyUploadedLogoIfNeeded } from "@/lib/image-pipeline/flatten-logo";
 import {
   createStageTicker,
   type StageProgress,
@@ -104,6 +105,7 @@ export function StudioClient({ signedIn, userEmail }: Props) {
     null,
   );
   const [logoAnalyzing, setLogoAnalyzing] = useState(false);
+  const [logoSimplified, setLogoSimplified] = useState(false);
   const [logoRevision, setLogoRevision] = useState(0);
   const [changes, setChanges] = useState("");
   const [busy, setBusy] = useState(false);
@@ -119,6 +121,7 @@ export function StudioClient({ signedIn, userEmail }: Props) {
     setLogoFile(null);
     setLogoRgba(null);
     setLogoAnalysis(null);
+    setLogoSimplified(false);
     setLogoRevision(0);
     setConfirmed(false);
     if (logoInputRef.current) logoInputRef.current.value = "";
@@ -169,6 +172,7 @@ export function StudioClient({ signedIn, userEmail }: Props) {
     if (!logoFile) {
       setLogoRgba(null);
       setLogoAnalysis(null);
+      setLogoSimplified(false);
       setLogoAnalyzing(false);
       return;
     }
@@ -177,15 +181,22 @@ export function StudioClient({ signedIn, userEmail }: Props) {
     void decodeLogoFile(logoFile)
       .then((decoded) => {
         if (cancelled) return;
-        setLogoRgba(decoded.rgba);
+        const prepared = simplifyUploadedLogoIfNeeded(
+          decoded.rgba,
+          decoded.width,
+          decoded.height,
+        );
+        setLogoRgba(prepared.rgba);
+        setLogoSimplified(prepared.simplified);
         setLogoAnalysis(
-          analyzeLogoElements(decoded.rgba, decoded.width, decoded.height),
+          analyzeLogoElements(prepared.rgba, decoded.width, decoded.height),
         );
       })
       .catch(() => {
         if (cancelled) return;
         setLogoRgba(null);
         setLogoAnalysis(null);
+        setLogoSimplified(false);
         setError("Could not read that logo. Try a PNG, JPEG, or WebP file.");
       })
       .finally(() => {
@@ -509,6 +520,13 @@ export function StudioClient({ signedIn, userEmail }: Props) {
             {logoAnalyzing ? (
               <p className="mt-2 text-xs font-normal text-muted">
                 Reading logo colors…
+              </p>
+            ) : null}
+            {logoSimplified ? (
+              <p className="mt-2 text-sm font-normal text-charcoal" role="status">
+                This upload was simplified into solid colors so it can be used
+                as a logo. The words and graphic are kept. You can still click
+                each element to change its color.
               </p>
             ) : null}
             {logoAnalysis && logoAnalysis.detectedCount > 4 ? (

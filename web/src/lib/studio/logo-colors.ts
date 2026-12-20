@@ -373,6 +373,36 @@ export function mergeLogoWordElements(
   const splitWordBounds = split.wordElementIds
     .map((id) => elementBounds(analysis.labels, analysis.width, id))
     .filter((box): box is ElementBounds => box != null);
+  const letterSizedIds = analysis.elements
+    .filter((element) => letterSized(element.id))
+    .map((element) => element.id);
+  // Pie-slice graphic regions can look letter-sized by bounding box. If those
+  // boxes overlap, they are one graphic, not separate words.
+  if (split.wordElementIds.length < 2 && letterSizedIds.length >= 2) {
+    let overlappingPairs = 0;
+    let pairs = 0;
+    for (let i = 0; i < letterSizedIds.length; i++) {
+      const a = elementBounds(
+        analysis.labels,
+        analysis.width,
+        letterSizedIds[i]!,
+      );
+      if (!a) continue;
+      for (let j = i + 1; j < letterSizedIds.length; j++) {
+        const b = elementBounds(
+          analysis.labels,
+          analysis.width,
+          letterSizedIds[j]!,
+        );
+        if (!b) continue;
+        pairs++;
+        const overlapX = Math.min(a.maxX, b.maxX) - Math.max(a.minX, b.minX) + 1;
+        const overlapY = Math.min(a.maxY, b.maxY) - Math.max(a.minY, b.minY) + 1;
+        if (overlapX > 0 && overlapY > 0) overlappingPairs++;
+      }
+    }
+    if (pairs > 0 && overlappingPairs / pairs > 0.4) return analysis;
+  }
   const letterIds =
     split.wordElementIds.length >= 2
       ? [
@@ -393,9 +423,7 @@ export function mergeLogoWordElements(
             })
             .map((element) => element.id),
         ]
-      : analysis.elements
-          .filter((element) => letterSized(element.id))
-          .map((element) => element.id);
+      : letterSizedIds;
   if (letterIds.length < 2) return analysis;
 
   const wordIds = new Set(letterIds);
