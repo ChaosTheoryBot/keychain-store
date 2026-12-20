@@ -61,17 +61,17 @@ const ALL_LOOP_SIDES = ["top", "left", "right", "bottom"] as const;
 /** Fallback constraints when DB config is unavailable (dev / tests). */
 export const FALLBACK_CONSTRAINTS = {
   min_width_mm: 25,
-  max_width_mm: 60,
+  max_width_mm: 75,
   min_height_mm: 25,
-  max_height_mm: 60,
-  /** Owner decision: fixed 4 mm thickness (range kept for legacy DB rows). */
+  max_height_mm: 75,
+  /** Spec default 2 mm; range kept so legacy 4 mm snapshots still validate. */
   min_thickness_mm: 2,
   max_thickness_mm: 6,
-  default_thickness_mm: 4,
-  default_width_mm: 60,
-  default_height_mm: 60,
+  default_thickness_mm: 2,
+  default_width_mm: 75,
+  default_height_mm: 75,
   hole_diameter_mm: 5,
-  ring_wall_mm: 3,
+  ring_wall_mm: 2.5,
   /** AMS hard limit — total filaments incl. base/body, border, artwork, text. */
   max_colors: 4,
   min_quantity: 1,

@@ -39,6 +39,18 @@ export type BakePlateInput = {
   outSizePx?: number;
   /** Bridge shallow letter openings (default true). */
   bridgeShallowGaps?: boolean;
+  /** Contour offset / plate margin in mm. */
+  marginMm?: number;
+  maxBodyMm?: number;
+  holeDiameterMm?: number;
+  holeWallMm?: number;
+  /** Solid backing RGB. Defaults to warm off-white for Shape/legacy bakes. */
+  backingColor?: { r: number; g: number; b: number };
+  /**
+   * When true, copy nearest original logo pixels (no bilinear blend).
+   * Uploaded-logo composites must keep brand colors.
+   */
+  preserveOriginalPixels?: boolean;
 };
 
 export type BakePlateResult = {
@@ -51,6 +63,11 @@ export type BakePlateResult = {
   cornerRoundness: number;
   holePlacement: LoopSide;
   marginMm: number;
+  exterior: Point2[];
+  hole: { x: number; y: number; radiusMm: number };
+  artCenter: Point2;
+  artHalfW: number;
+  artHalfH: number;
 };
 
 function pointInPoly(pt: Point2, poly: Point2[]): boolean {
@@ -84,16 +101,11 @@ function sampleArt(
   bounds: ReturnType<typeof artBounds>,
   u: number,
   v: number,
+  nearest: boolean,
 ): [number, number, number, number] {
   // u,v in 0..1 over art bounds (v=0 top)
   const x = bounds.minX + u * (bounds.w - 1);
   const y = bounds.minY + v * (bounds.h - 1);
-  const x0 = Math.floor(x);
-  const y0 = Math.floor(y);
-  const x1 = Math.min(srcW - 1, x0 + 1);
-  const y1 = Math.min(srcH - 1, y0 + 1);
-  const tx = x - x0;
-  const ty = y - y0;
   const pick = (xx: number, yy: number) => {
     const i = (yy * srcW + xx) * 4;
     return [
@@ -103,6 +115,17 @@ function sampleArt(
       rgba[i + 3] ?? 0,
     ] as const;
   };
+  if (nearest) {
+    const xn = Math.min(srcW - 1, Math.max(0, Math.round(x)));
+    const yn = Math.min(srcH - 1, Math.max(0, Math.round(y)));
+    return [...pick(xn, yn)];
+  }
+  const x0 = Math.floor(x);
+  const y0 = Math.floor(y);
+  const x1 = Math.min(srcW - 1, x0 + 1);
+  const y1 = Math.min(srcH - 1, y0 + 1);
+  const tx = x - x0;
+  const ty = y - y0;
   const c00 = pick(x0, y0);
   const c10 = pick(x1, y0);
   const c01 = pick(x0, y1);
@@ -132,18 +155,20 @@ export function bakeKeychainPlatePng(input: BakePlateInput): BakePlateResult {
     input.height,
     shape === "contour" ? "subject" : "alpha",
   );
-  const marginMm = clampPlateMarginMm(PRINT_DEFAULTS.borderMm);
+  const marginMm = clampPlateMarginMm(input.marginMm ?? PRINT_DEFAULTS.borderMm);
   const artSized = sizeArtMmForPlate(bounds.w, bounds.h, {
-    maxBodyMm: PRINT_DEFAULTS.widthMm,
+    maxBodyMm: input.maxBodyMm ?? PRINT_DEFAULTS.widthMm,
     marginMm,
     roundness: cornerRoundness,
     mode: shape,
   });
-  const wallMm = clampLoopWallMm(PRINT_DEFAULTS.holeWallMm);
+  const wallMm = clampLoopWallMm(input.holeWallMm ?? PRINT_DEFAULTS.holeWallMm);
   const holeDiameterMm = Math.max(
-    PRINT_DEFAULTS.holeDiameterMm,
+    input.holeDiameterMm ?? PRINT_DEFAULTS.holeDiameterMm,
     MANUFACTURING_TOLERANCE_MM,
   );
+  const backing = input.backingColor ?? { r: 245, g: 245, b: 240 };
+  const nearest = Boolean(input.preserveOriginalPixels);
 
   let exterior: Point2[];
   let hole: { x: number; y: number; radiusMm: number };
@@ -279,10 +304,9 @@ export function bakeKeychainPlatePng(input: BakePlateInput): BakePlateResult {
         1 -
         (mm.y - artCenter.y + artSafeHalfH) / Math.max(artSafeHalfH * 2, 1e-3);
       if (u < 0 || u > 1 || v < 0 || v > 1) {
-        // Plate margin band (opaque silhouette for MakerWorld)
-        png.data[i] = 245;
-        png.data[i + 1] = 245;
-        png.data[i + 2] = 240;
+        png.data[i] = backing.r;
+        png.data[i + 1] = backing.g;
+        png.data[i + 2] = backing.b;
         png.data[i + 3] = edgeAlpha;
         continue;
       }
@@ -293,18 +317,18 @@ export function bakeKeychainPlatePng(input: BakePlateInput): BakePlateResult {
         bounds,
         u,
         v,
+        nearest,
       );
       if (a < 16) {
-        // Transparent logo pixels → plate body shows through
-        png.data[i] = 245;
-        png.data[i + 1] = 245;
-        png.data[i + 2] = 240;
+        png.data[i] = backing.r;
+        png.data[i + 1] = backing.g;
+        png.data[i + 2] = backing.b;
         png.data[i + 3] = edgeAlpha;
       } else {
         png.data[i] = r;
         png.data[i + 1] = g;
         png.data[i + 2] = b;
-        png.data[i + 3] = edgeAlpha;
+        png.data[i + 3] = nearest ? 255 : edgeAlpha;
       }
     }
   }
@@ -319,5 +343,10 @@ export function bakeKeychainPlatePng(input: BakePlateInput): BakePlateResult {
     cornerRoundness,
     holePlacement,
     marginMm,
+    exterior,
+    hole,
+    artCenter,
+    artHalfW: artSafeHalfW,
+    artHalfH: artSafeHalfH,
   };
 }

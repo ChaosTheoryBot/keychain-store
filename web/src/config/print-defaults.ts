@@ -1,6 +1,9 @@
 /**
  * Sensible P1S + AMS defaults for the MakerWorld-style customer flow.
  * Clamped by FALLBACK_CONSTRAINTS so every order stays printable.
+ *
+ * Design-engine increment: spec defaults for the 2D PNG (75 mm, 1.5 mm
+ * contour, 2 mm body, 2.5 mm loop wall) without removing customer controls.
  */
 
 /**
@@ -10,25 +13,30 @@
 export const AMS_MAX_FILAMENT_COLORS = 4 as const;
 
 export const PRINT_DEFAULTS = {
-  /** Default footprint; max is 60×60 mm (owner). */
-  widthMm: 60,
-  heightMm: 60,
-  /** Owner decision: 4 mm total body thickness. */
-  thicknessMm: 4,
+  /** Default footprint; spec max overall width is 75 mm. */
+  widthMm: 75,
+  heightMm: 75,
+  /** Spec: backing thickness for eventual 3D conversion. */
+  thicknessMm: 2,
   /** Raised artwork / color-layer height on top of the body. */
-  artworkHeightMm: 0.8,
+  artworkHeightMm: 0.6,
   /**
-   * Outward silhouette border. Must be ≥ hole wall clearance (3 mm) so the
-   * ring keeps enough material around a 5 mm hole.
+   * Exterior contour offset. Spec default 1.5 mm.
+   * Loop wall is independent so a 5 mm hole can still keep ≥2.5 mm of material.
    */
-  borderMm: 3,
-  /** Owner decision: 5 mm keyring hole. */
+  borderMm: 1.5,
+  /** Spec / owner: 5 mm keyring hole. */
   holeDiameterMm: 5,
   /**
-   * Minimum solid material around the ring hole (owner: ≥3 mm).
+   * Minimum solid material around the ring hole (spec ≥2.5 mm).
    * Always clamped ≥ manufacturing nozzle tolerance (0.4 mm).
    */
-  holeWallMm: 3,
+  holeWallMm: 2.5,
+  /** Spec: outer loop diameter 10 mm (hole 5 + 2×2.5 wall). */
+  loopOuterDiameterMm: 10,
+  /** Spec: minimum connection neck and structural bridge. */
+  loopNeckMm: 5,
+  minBridgeWidthMm: 2,
   /** Same as AMS_MAX_FILAMENT_COLORS — total slots, not artwork-only. */
   maxColors: AMS_MAX_FILAMENT_COLORS,
   removeBackground: true,
@@ -36,21 +44,21 @@ export const PRINT_DEFAULTS = {
   basePriceCents: 1499,
 } as const;
 
-/** Max printable footprint (owner decision). */
-export const PRINT_MAX_SIZE_MM = 60 as const;
+/** Max printable footprint (spec default). */
+export const PRINT_MAX_SIZE_MM = 75 as const;
 
 export const PRINT_LIMITS = {
   minWidthMm: 25,
   maxWidthMm: PRINT_MAX_SIZE_MM,
   minHeightMm: 25,
   maxHeightMm: PRINT_MAX_SIZE_MM,
-  minThicknessMm: 4,
-  maxThicknessMm: 4,
+  minThicknessMm: 2,
+  maxThicknessMm: 6,
   minHoleDiameterMm: 5,
   maxHoleDiameterMm: 5,
-  minHoleWallMm: 3,
-  minBorderMm: 3,
-  maxBorderMm: 3,
+  minHoleWallMm: 2.5,
+  minBorderMm: 0.4,
+  maxBorderMm: 4,
   minArtworkHeightMm: 0.4,
   maxArtworkHeightMm: 1.6,
   /** Keep artwork height below ~half of thickness so the body stays solid. */

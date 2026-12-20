@@ -7,3 +7,4 @@ export {
 } from "@/lib/studio/ai-contour/pipeline";
 export { compositeAiContourPlate } from "@/lib/studio/ai-contour/mask-composite";
 export { runDeterministicContourChecks } from "@/lib/studio/ai-contour/checks";
+export { analyzeLogoDesign } from "@/lib/studio/design-analysis";

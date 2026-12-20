@@ -38,16 +38,15 @@ describe("prompt wrapping for manufacturable AI images", () => {
     expect(resolveStudioStyle("Flat illustration")).toBe("Flat vector");
   });
 
-  it("uses faithful logo-restyle mode when a source image is present", () => {
+  it("forbids redrawing an uploaded logo when a source image is present", () => {
     const { wrapped } = wrapManufacturablePrompt({
       prompt: "make this logo chunky",
       style: "Bold outline",
       hasSourceImage: true,
     });
-    expect(wrapped).toMatch(/Faithfully restyle/i);
-    expect(wrapped).toMatch(/logo/i);
-    expect(wrapped).toMatch(/do NOT invent a different subject/i);
-    expect(wrapped).not.toMatch(/Invent a single clear subject/i);
+    expect(wrapped).toMatch(/Do NOT redraw/i);
+    expect(wrapped).toMatch(/uploaded logo/i);
+    expect(wrapped).not.toMatch(/Faithfully restyle/i);
   });
 
   it("steers text-only prompts toward the user's subject, not a fixed default", () => {

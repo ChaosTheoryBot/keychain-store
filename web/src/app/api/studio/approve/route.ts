@@ -130,6 +130,7 @@ export async function POST(request: Request) {
       cornerRoundness: localRoundness,
       holePlacement: localHole,
       forceGeometricContour: true,
+      preserveOriginalPixels: true,
     });
     conversion.snapshot.palette = palette;
     if (parsed?.text) conversion.snapshot.text = parsed.text;
@@ -313,6 +314,11 @@ export async function POST(request: Request) {
       cornerRoundness: parsed.cornerRoundness,
       holePlacement: parsed.holePlacement,
       precomputedContour: precomputed,
+      preserveOriginalPixels: Boolean(
+        prevConfigEarly.preserveOriginalPixels ||
+          prevConfigEarly.mode === "plain_logo" ||
+          prevConfigEarly.mode === "preserve_upload",
+      ),
     });
 
     if (parsed.palette?.length) {

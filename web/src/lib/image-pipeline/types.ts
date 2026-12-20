@@ -23,7 +23,9 @@ export type PipelineWarning =
       code: "gaps_closed" | "narrow_gaps" | "features_thickened" | "strokes_below_tolerance";
       message: string;
       detail?: { toleranceMm?: number; pixelsChanged?: number };
-    };
+    }
+  | { code: "background_ambiguous"; message: string }
+  | { code: "logo_preserved"; message: string };
 
 export type ManufacturableArtwork = {
   width: number;

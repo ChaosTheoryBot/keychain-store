@@ -92,6 +92,7 @@ export function StudioClient({ signedIn, userEmail }: Props) {
   const [shape, setShape] = useState<ShapeMode>("contour");
   const [cornerRoundness, setCornerRoundness] = useState(DEFAULT_CORNER_ROUNDNESS);
   const [holePlacement, setHolePlacement] = useState<LoopSide>("top");
+  const [loopTouched, setLoopTouched] = useState(false);
   const [bakedPlateUrl, setBakedPlateUrl] = useState<string | null>(null);
   const [contourStatus, setContourStatus] = useState<
     "idle" | "generating" | "ready" | "fallback" | null
@@ -116,15 +117,20 @@ export function StudioClient({ signedIn, userEmail }: Props) {
       const ctx = canvas.getContext("2d");
       if (!ctx) return;
       ctx.drawImage(bmp, 0, 0);
+      const imgW = bmp.width;
+      const imgH = bmp.height;
       bmp.close();
       const img = ctx.getImageData(0, 0, canvas.width, canvas.height);
       const assessment = assessArtworkQuality({
         rgba: new Uint8Array(img.data.buffer),
         width: img.width,
         height: img.height,
-        targetWidthMm: 60,
+        targetWidthMm: 75,
       });
       setUploadQuality(assessment);
+      if (!loopTouched) {
+        setHolePlacement(imgW >= imgH * 1.2 ? "left" : "top");
+      }
     } catch {
       setUploadQuality(null);
     }
@@ -430,8 +436,8 @@ export function StudioClient({ signedIn, userEmail }: Props) {
           Design your 2D image
         </h1>
         <p className="mt-3 max-w-xl text-muted">
-          AI design or plain logo upload. Max 4 colors. We&apos;ll print each
-          confirmed image as a keychain.
+          AI design or logo upload. Uploaded logos keep their original pixels.
+          We&apos;ll print each confirmed image as a keychain.
         </p>
 
         {!signedIn ? (
@@ -481,8 +487,8 @@ export function StudioClient({ signedIn, userEmail }: Props) {
           </div>
           <p className="mt-2 text-xs text-soft-gray">
             {mode === "ai"
-              ? "Describe what you want, or upload a logo to restyle."
-              : "Your logo becomes the design — no AI restyle."}
+              ? "Describe an original design, or upload a logo to keep it unchanged."
+              : "Your logo becomes the design — original pixels are kept."}
           </p>
         </fieldset>
 
@@ -605,6 +611,7 @@ export function StudioClient({ signedIn, userEmail }: Props) {
                 key={opt.id}
                 type="button"
                 onClick={() => {
+                  setLoopTouched(true);
                   setHolePlacement(opt.id);
                   setConfirmed(false);
                 }}

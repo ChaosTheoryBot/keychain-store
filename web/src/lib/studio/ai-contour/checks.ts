@@ -120,7 +120,7 @@ export function runDeterministicContourChecks(opts: {
     artCenter: opts.artCenter ?? { x: 0, y: 0 },
     artHalfW: opts.artHalfW ?? opts.widthMm * 0.35,
     artHalfH: opts.artHalfH ?? opts.heightMm * 0.35,
-    marginMm: opts.marginMm ?? 3,
+    marginMm: opts.marginMm ?? 1.5,
   });
   if (!margin.ok) {
     issues.push(...margin.issues);

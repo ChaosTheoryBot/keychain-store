@@ -386,7 +386,8 @@ export function unifySubjectMaskForContour(
   marginPx: number,
   bridgePx: number,
 ): Uint8Array {
-  const minPixels = Math.max(8, Math.floor((width * height) * 0.00015));
+  // Keep isolated dots (spec); drop only 1–2 px crumbs.
+  const minPixels = Math.max(3, Math.floor(width * height * 0.00002));
   let unified = dropTinyComponents(mask, width, height, minPixels);
   // Cap morph radii on thin/wide rasters (erode treats OOB as empty).
   const short = Math.max(8, Math.min(width, height));
@@ -539,8 +540,8 @@ export function extractSilhouetteFromRgba(
   targetWidthMm: number,
   targetHeightMm: number,
   holeDiameterMm = 5,
-  borderMm = 3,
-  ringWallMm = 3,
+  borderMm = 1.5,
+  ringWallMm = 2.5,
   holePlacement: HolePlacement = "top",
   opts?: { bridgeShallowGaps?: boolean },
 ): SilhouettePath | null {
@@ -677,9 +678,9 @@ export async function extractSilhouetteFromImageUrl(
   targetWidthMm: number,
   targetHeightMm: number,
   holeDiameterMm = 5,
-  borderMm = 3,
+  borderMm = 1.5,
   holePlacement: HolePlacement = "top",
-  ringWallMm = 3,
+  ringWallMm = 2.5,
 ): Promise<SilhouettePath | null> {
   const img = await loadImage(url);
   // Higher raster for smooth curves (512 still showed letter-notch jaggies).

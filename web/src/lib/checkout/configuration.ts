@@ -115,7 +115,7 @@ export const configurationInputSchema = z.object({
   complexity: z.boolean().optional(),
   /** Automatic conversion defaults — customer-facing knobs stay limited. */
   holeDiameterMm: z.number().positive().max(5).optional(),
-  borderMm: z.number().positive().max(3).optional(),
+  borderMm: z.number().positive().max(4).optional(),
   artworkHeightMm: z.number().positive().max(1.6).optional(),
   maxColors: z.number().int().min(1).max(4).optional(),
 });
@@ -416,8 +416,8 @@ export function validateConfiguration(
     holePlacement: input.holePlacement,
     cornerRoundness: input.cornerRoundness ?? FALLBACK_CONSTRAINTS.default_corner_roundness,
     holeDiameterMm: input.holeDiameterMm ?? 5,
-    borderMm: input.borderMm ?? 3,
-    artworkHeightMm: input.artworkHeightMm ?? 0.8,
+    borderMm: input.borderMm ?? 1.5,
+    artworkHeightMm: input.artworkHeightMm ?? 0.6,
     maxColors: amsMax,
     quantity: input.quantity,
     nfc: {
