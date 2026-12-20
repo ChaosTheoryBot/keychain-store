@@ -10,9 +10,7 @@ import {
   analyzeLogoElements,
   designExceedsColorLimit,
   recolorLogoElement,
-  splitLogoWordsAndGraphic,
   uniqueDesignColors,
-  wordRemapCanFitDesign,
   type LogoColorAnalysis,
 } from "@/lib/studio/logo-colors";
 import { flattenLogoOntoContrast } from "@/lib/studio/logo-visibility";
@@ -226,7 +224,7 @@ export function StudioClient({ signedIn, userEmail }: Props) {
       setError("Wait for the logo colors to finish loading.");
       return null;
     }
-    if (colorBlocked) {
+    if (overColorLimit) {
       setError(
         "This design uses more than 4 colors. Click each logo element and change it to a store color until the whole design uses at most 4 colors.",
       );
@@ -303,7 +301,7 @@ export function StudioClient({ signedIn, userEmail }: Props) {
       return;
     }
     if (!result) return;
-    if (colorBlocked) {
+    if (overColorLimit) {
       setError(
         "This design uses more than 4 colors. Change the colors until the whole design uses at most 4 store colors.",
       );
@@ -392,34 +390,16 @@ export function StudioClient({ signedIn, userEmail }: Props) {
     logoHexes,
   });
   const overColorLimit = designExceedsColorLimit(designColors);
-  const logoSplit = logoAnalysis
-    ? splitLogoWordsAndGraphic(logoAnalysis, filaments)
-    : null;
-  const wordRemapCanFit = Boolean(
-    logoSplit &&
-      wordRemapCanFitDesign({
-        backgroundHex: snapHexToInventory(backgroundColor, filaments),
-        wordHex: words.trim()
-          ? snapHexToInventory(wordColor, filaments)
-          : null,
-        borderHex: borderEnabled
-          ? snapHexToInventory(borderColor, filaments)
-          : null,
-        graphicHexes: logoSplit.graphicHexes,
-        logoWordHexes: logoSplit.wordHexes,
-      }),
-  );
-  const colorBlocked = overColorLimit && !wordRemapCanFit;
   const logoReady = !logoFile || (Boolean(logoAnalysis) && !logoAnalyzing);
   const canGenerate =
-    hasLogoOrWords(Boolean(logoFile), words) && logoReady && !colorBlocked;
+    hasLogoOrWords(Boolean(logoFile), words) && logoReady && !overColorLimit;
   const inputsChanged = studioLogoOrWordsChanged(generatedInputs, {
     logoKey: currentLogoKey,
     words,
   });
   const canGenerateAgain = step === "result" && inputsChanged;
   const canConfirm =
-    signedIn && !busy && !confirmed && result != null && !colorBlocked;
+    signedIn && !busy && !confirmed && result != null && !overColorLimit;
   const configureHref = result
     ? `/configure?design=${encodeURIComponent(result.designId)}&shape=${encodeURIComponent(editor.plateShape)}&roundness=${encodeURIComponent(String(editor.cornerRoundness))}&loop=${encodeURIComponent(loopSide)}`
     : "/configure";
@@ -691,17 +671,10 @@ export function StudioClient({ signedIn, userEmail }: Props) {
           <p className="text-xs text-muted">
             Design colors: {designColors.length} of 4
           </p>
-          {colorBlocked ? (
+          {overColorLimit ? (
             <p className="text-sm text-amber-800" role="status">
               This design uses more than 4 colors. Change the logo, border,
               background, or word colors until it uses at most 4 store colors.
-            </p>
-          ) : null}
-          {overColorLimit && wordRemapCanFit ? (
-            <p className="text-sm text-amber-800" role="status">
-              The logo words use an extra color. They will be redrawn in a
-              store color already used by the graphic or background so the
-              design stays within 4 colors.
             </p>
           ) : null}
         </div>

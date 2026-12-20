@@ -114,8 +114,8 @@ describe("customer studio settings flow", () => {
     expect(client).toMatch(/form\.set\("borderEnabled"/);
     expect(client).toMatch(/LogoColorPreview/);
     expect(client).toMatch(/more than 4 colors/);
-    expect(client).toMatch(/!colorBlocked/);
-    expect(client).toMatch(/wordRemapCanFit/);
+    expect(client).toMatch(/!overColorLimit/);
+    expect(client).toMatch(/recolorLogoElement/);
 
     const route = readFileSync(
       join(__dirname, "../app/api/studio/generate/route.ts"),

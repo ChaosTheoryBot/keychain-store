@@ -164,13 +164,13 @@ export function analyzeLogoElements(
     });
   }
 
-  return {
+  return mergeLogoWordElements({
     width,
     height,
     detectedCount: palette.length,
     elements,
     labels,
-  };
+  });
 }
 
 export type LogoWordSplit = {
@@ -298,6 +298,203 @@ export function splitLogoWordsAndGraphic(
     graphicElementIds,
     wordHexes: [...wordHexes],
     graphicHexes: [...graphicHexes],
+  };
+}
+
+type ElementBounds = {
+  minX: number;
+  minY: number;
+  maxX: number;
+  maxY: number;
+};
+
+function boundsHeight(bounds: ElementBounds): number {
+  return bounds.maxY - bounds.minY + 1;
+}
+
+function median(values: number[]): number {
+  if (values.length === 0) return 0;
+  const sorted = [...values].sort((a, b) => a - b);
+  const mid = Math.floor(sorted.length / 2);
+  if (sorted.length % 2 === 0) {
+    return ((sorted[mid - 1] ?? 0) + (sorted[mid] ?? 0)) / 2;
+  }
+  return sorted[mid] ?? 0;
+}
+
+function sameTextLine(a: ElementBounds, b: ElementBounds): boolean {
+  const overlapY = Math.min(a.maxY, b.maxY) - Math.max(a.minY, b.minY) + 1;
+  const minHeight = Math.min(boundsHeight(a), boundsHeight(b));
+  if (overlapY >= Math.max(1, minHeight * 0.35)) return true;
+
+  // Dots, accents, and broken strokes sit just above or below a letter.
+  const overlapX = Math.min(a.maxX, b.maxX) - Math.max(a.minX, b.minX) + 1;
+  const gapY = Math.max(a.minY, b.minY) - Math.min(a.maxY, b.maxY) - 1;
+  const maxHeight = Math.max(boundsHeight(a), boundsHeight(b));
+  const smallerWidth = Math.min(a.maxX - a.minX + 1, b.maxX - b.minX + 1);
+  return (
+    overlapX >= Math.max(1, smallerWidth * 0.4) &&
+    gapY >= 0 &&
+    gapY <= Math.max(2, minHeight * 0.35) &&
+    minHeight <= maxHeight * 0.55
+  );
+}
+
+function horizontalGap(left: ElementBounds, right: ElementBounds): number {
+  if (left.maxX < right.minX) return right.minX - left.maxX - 1;
+  if (right.maxX < left.minX) return left.minX - right.maxX - 1;
+  return 0;
+}
+
+function wordBreakGap(gaps: number[], lineHeight: number): number {
+  const typical =
+    gaps.length >= 3
+      ? median([...gaps].sort((a, b) => a - b).slice(0, -1))
+      : lineHeight * 0.12;
+  return Math.max(typical * 2.2, lineHeight * 0.32, 6);
+}
+
+/**
+ * Join lettering into whole words. Baymont and Mortgage stay separate elements,
+ * and a click on any letter or stroke recolors that whole word.
+ */
+export function mergeLogoWordElements(
+  analysis: LogoColorAnalysis,
+): LogoColorAnalysis {
+  if (analysis.elements.length < 2) return analysis;
+  const split = splitLogoWordsAndGraphic(analysis, [{ hex: "#1A1A1A" }]);
+  const letterSized = (id: number): boolean => {
+    const box = elementBounds(analysis.labels, analysis.width, id);
+    if (!box) return false;
+    const height = boundsHeight(box);
+    const width = box.maxX - box.minX + 1;
+    return height <= analysis.height * 0.55 && width <= analysis.width * 0.45;
+  };
+  const splitWordBounds = split.wordElementIds
+    .map((id) => elementBounds(analysis.labels, analysis.width, id))
+    .filter((box): box is ElementBounds => box != null);
+  const letterIds =
+    split.wordElementIds.length >= 2
+      ? [
+          ...split.wordElementIds,
+          ...analysis.elements
+            .filter((element) => {
+              if (split.wordElementIds.includes(element.id)) return false;
+              if (!letterSized(element.id)) return false;
+              const box = elementBounds(
+                analysis.labels,
+                analysis.width,
+                element.id,
+              );
+              return (
+                box != null &&
+                splitWordBounds.some((wordBox) => sameTextLine(box, wordBox))
+              );
+            })
+            .map((element) => element.id),
+        ]
+      : analysis.elements
+          .filter((element) => letterSized(element.id))
+          .map((element) => element.id);
+  if (letterIds.length < 2) return analysis;
+
+  const wordIds = new Set(letterIds);
+  const bounds = new Map<number, ElementBounds>();
+  for (const id of letterIds) {
+    const box = elementBounds(analysis.labels, analysis.width, id);
+    if (box) bounds.set(id, box);
+  }
+  const ids = letterIds.filter((id) => bounds.has(id));
+  if (ids.length < 2) return analysis;
+
+  const parent = new Map<number, number>(ids.map((id) => [id, id]));
+  const find = (id: number): number => {
+    let current = id;
+    while (parent.get(current) !== current) current = parent.get(current)!;
+    return current;
+  };
+  const union = (a: number, b: number) => {
+    const rootA = find(a);
+    const rootB = find(b);
+    if (rootA !== rootB) parent.set(rootB, rootA);
+  };
+
+  for (let i = 0; i < ids.length; i++) {
+    for (let j = i + 1; j < ids.length; j++) {
+      const a = bounds.get(ids[i]!)!;
+      const b = bounds.get(ids[j]!)!;
+      if (sameTextLine(a, b)) union(ids[i]!, ids[j]!);
+    }
+  }
+
+  const lines = new Map<number, number[]>();
+  for (const id of ids) {
+    const root = find(id);
+    const line = lines.get(root) ?? [];
+    line.push(id);
+    lines.set(root, line);
+  }
+
+  const groups: number[][] = [];
+  for (const line of lines.values()) {
+    const ordered = [...line].sort(
+      (a, b) => bounds.get(a)!.minX - bounds.get(b)!.minX,
+    );
+    const gaps: number[] = [];
+    for (let i = 1; i < ordered.length; i++) {
+      gaps.push(
+        horizontalGap(bounds.get(ordered[i - 1]!)!, bounds.get(ordered[i]!)!),
+      );
+    }
+    const lineHeight = median(ordered.map((id) => boundsHeight(bounds.get(id)!)));
+    const breakGap = wordBreakGap(gaps, lineHeight);
+    let current = [ordered[0]!];
+    for (let i = 1; i < ordered.length; i++) {
+      if ((gaps[i - 1] ?? 0) > breakGap) {
+        groups.push(current);
+        current = [ordered[i]!];
+      } else {
+        current.push(ordered[i]!);
+      }
+    }
+    groups.push(current);
+  }
+
+  const remap = new Map<number, number>();
+  const elements: LogoColorElement[] = [];
+  const claimed = new Set<number>();
+  for (const group of groups) {
+    const id = elements.length;
+    let pixelCount = 0;
+    const hex = analysis.elements.find((element) => element.id === group[0])!.hex;
+    for (const oldId of group) {
+      claimed.add(oldId);
+      remap.set(oldId, id);
+      pixelCount +=
+        analysis.elements.find((element) => element.id === oldId)?.pixelCount ??
+        0;
+    }
+    elements.push({ id, hex, pixelCount });
+  }
+  for (const element of analysis.elements) {
+    if (wordIds.has(element.id) && claimed.has(element.id)) continue;
+    const id = elements.length;
+    remap.set(element.id, id);
+    elements.push({ ...element, id });
+  }
+
+  const labels = new Int32Array(analysis.labels.length);
+  labels.fill(-1);
+  for (let i = 0; i < analysis.labels.length; i++) {
+    const oldId = analysis.labels[i] ?? -1;
+    if (oldId < 0) continue;
+    labels[i] = remap.get(oldId) ?? -1;
+  }
+
+  return {
+    ...analysis,
+    elements,
+    labels,
   };
 }
 

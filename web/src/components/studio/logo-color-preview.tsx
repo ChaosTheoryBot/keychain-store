@@ -44,12 +44,17 @@ export function LogoColorPreview({
     ctx.putImageData(image, 0, 0);
   }, [rgba, width, height]);
 
+  useEffect(() => {
+    setSelectedId(null);
+  }, [labels, elements]);
+
   const selected = elements.find((element) => element.id === selectedId) ?? null;
 
   return (
     <div className="mt-3 space-y-2">
       <p className="text-xs font-normal text-muted">
-        Click a logo element to see its color and change it to a store color.
+        Click a logo element to see its color and change it. Each word is one
+        element, so the whole word changes together.
       </p>
       <canvas
         ref={canvasRef}
@@ -59,17 +64,19 @@ export function LogoColorPreview({
           const canvas = canvasRef.current;
           if (!canvas) return;
           const rect = canvas.getBoundingClientRect();
-          const x = Math.min(
-            width - 1,
-            Math.max(0, Math.floor(((event.clientX - rect.left) / rect.width) * width)),
-          );
-          const y = Math.min(
-            height - 1,
-            Math.max(
-              0,
-              Math.floor(((event.clientY - rect.top) / rect.height) * height),
-            ),
-          );
+          const scale = Math.min(rect.width / width, rect.height / height);
+          const drawW = width * scale;
+          const drawH = height * scale;
+          const offsetX = (rect.width - drawW) / 2;
+          const offsetY = (rect.height - drawH) / 2;
+          const localX = event.clientX - rect.left - offsetX;
+          const localY = event.clientY - rect.top - offsetY;
+          if (localX < 0 || localY < 0 || localX >= drawW || localY >= drawH) {
+            setSelectedId(null);
+            return;
+          }
+          const x = Math.min(width - 1, Math.max(0, Math.floor(localX / scale)));
+          const y = Math.min(height - 1, Math.max(0, Math.floor(localY / scale)));
           const id = labels[y * width + x] ?? -1;
           setSelectedId(id >= 0 ? id : null);
         }}
