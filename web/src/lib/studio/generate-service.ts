@@ -43,6 +43,15 @@ export type GenerateInput = {
   sourceFilename?: string | null;
   /** Skip AI — use the uploaded logo as the flat 2D design. */
   plainLogo?: boolean;
+  /** Customer studio settings stored with the design for confirm/checkout. */
+  customerSettings?: {
+    words?: string;
+    shape?: string;
+    backgroundColor?: string;
+    wordColor?: string;
+    shapeStyle?: string;
+    cornerRoundness?: number;
+  } | null;
 };
 
 export type GenerateSuccess = {
@@ -244,6 +253,14 @@ export async function runStudioGeneration(
             maxColors: input.maxColors ?? studioConfig.maxColorsDefault,
             mode: input.plainLogo ? "plain_logo" : "ai",
             preserveOriginalPixels: Boolean(input.plainLogo),
+            customerSettings: input.customerSettings ?? null,
+            editorSettings: input.customerSettings
+              ? {
+                  backingColor: input.customerSettings.backgroundColor,
+                  shapeStyle: input.customerSettings.shapeStyle,
+                  cornerRoundness: input.customerSettings.cornerRoundness,
+                }
+              : undefined,
             pivot: "2d_makerworld",
           },
         })
@@ -504,6 +521,14 @@ export async function runStudioGeneration(
             mode: input.plainLogo ? "plain_logo" : "ai",
             preserveOriginalPixels: Boolean(input.plainLogo),
             originalUploadPath,
+            customerSettings: input.customerSettings ?? null,
+            editorSettings: input.customerSettings
+              ? {
+                  backingColor: input.customerSettings.backgroundColor,
+                  shapeStyle: input.customerSettings.shapeStyle,
+                  cornerRoundness: input.customerSettings.cornerRoundness,
+                }
+              : undefined,
             maskReviewRequired: prepared.warnings.some(
               (w) => w.code === "background_ambiguous",
             ),

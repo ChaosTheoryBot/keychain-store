@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useState } from "react";
 import { DEFAULT_STUDIO_STYLE } from "@/config/studio";
 import { DEFAULT_EDITOR_SETTINGS } from "@/lib/studio/editor-settings";
 import { GenerationProgress } from "@/components/studio/generation-progress";
@@ -10,8 +10,9 @@ import {
 } from "@/lib/studio/generation-stages";
 import { resolveConfirmAssetId } from "@/lib/studio/confirm-asset";
 import {
-  composeCustomerPrompt,
-  promptMeetsMinimum,
+  CUSTOMER_SHAPE_OPTIONS,
+  customerShapeToEditor,
+  type CustomerShape,
 } from "@/lib/studio/customer-flow";
 import { readStudioJson } from "@/lib/studio/read-json";
 
@@ -29,6 +30,12 @@ type HistoryItem = {
   approved_asset_id?: string | null;
 };
 
+type FilamentOption = {
+  id: string;
+  colorName: string;
+  colorHex: string;
+};
+
 type GenResult = {
   designId: string;
   generationId: string;
@@ -43,21 +50,28 @@ type Props = {
   userEmail: string | null;
 };
 
-type Step = "prompt" | "ask_changes" | "change_prompt" | "result";
+type Step = "settings" | "result";
 
-const PROMPT_PLACEHOLDER =
-  "Describe the keychain design you want…";
-
-const PROMPT_MIN_HEIGHT_PX = 72;
-const PROMPT_MAX_HEIGHT_PX = 240;
+const FALLBACK_COLORS: FilamentOption[] = [
+  { id: "fil-black", colorName: "Black", colorHex: "#1A1A1A" },
+  { id: "fil-white", colorName: "White", colorHex: "#F5F5F0" },
+  { id: "fil-navy", colorName: "Navy", colorHex: "#1B2A4A" },
+  { id: "fil-blue", colorName: "Blue", colorHex: "#2563EB" },
+  { id: "fil-red", colorName: "Red", colorHex: "#DC2626" },
+  { id: "fil-yellow", colorName: "Yellow", colorHex: "#EAB308" },
+  { id: "fil-purple", colorName: "Purple", colorHex: "#7C3AED" },
+  { id: "fil-gray", colorName: "Gray", colorHex: "#6B7280" },
+];
 
 export function StudioClient({ signedIn, userEmail }: Props) {
-  const [step, setStep] = useState<Step>("prompt");
-  const [prompt, setPrompt] = useState("");
+  const [step, setStep] = useState<Step>("settings");
+  const [logoFile, setLogoFile] = useState<File | null>(null);
+  const [words, setWords] = useState("");
+  const [shape, setShape] = useState<CustomerShape>("contour");
+  const [filaments, setFilaments] = useState<FilamentOption[]>(FALLBACK_COLORS);
+  const [backgroundColor, setBackgroundColor] = useState("#1A1A1A");
+  const [wordColor, setWordColor] = useState("#F5F5F0");
   const [changes, setChanges] = useState("");
-  const [promptFocused, setPromptFocused] = useState(false);
-  const promptRef = useRef<HTMLTextAreaElement>(null);
-  const changeRef = useRef<HTMLTextAreaElement>(null);
   const [busy, setBusy] = useState(false);
   const [progress, setProgress] = useState<StageProgress | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -77,45 +91,54 @@ export function StudioClient({ signedIn, userEmail }: Props) {
     }
   }, [signedIn]);
 
-  useLayoutEffect(() => {
-    const el = step === "change_prompt" ? changeRef.current : promptRef.current;
-    if (!el) return;
-    el.style.height = "auto";
-    const next = Math.min(
-      PROMPT_MAX_HEIGHT_PX,
-      Math.max(PROMPT_MIN_HEIGHT_PX, el.scrollHeight),
-    );
-    el.style.height = `${next}px`;
-  }, [prompt, changes, step]);
-
   useEffect(() => {
     void loadHistory();
   }, [loadHistory]);
 
-  async function createDesign(
-    regenerate = false,
-  ): Promise<GenResult | null> {
+  useEffect(() => {
+    void (async () => {
+      try {
+        const res = await fetch("/api/studio/filaments");
+        if (!res.ok) return;
+        const data = await readStudioJson(res);
+        const list = (data.filaments as FilamentOption[] | undefined) ?? [];
+        if (list.length === 0) return;
+        setFilaments(list);
+        setBackgroundColor((current) =>
+          list.some((f) => f.colorHex.toUpperCase() === current.toUpperCase())
+            ? current
+            : list[0]!.colorHex,
+        );
+        setWordColor((current) =>
+          list.some((f) => f.colorHex.toUpperCase() === current.toUpperCase())
+            ? current
+            : (list[1] ?? list[0]!).colorHex,
+        );
+      } catch {
+        /* keep fallback store colors */
+      }
+    })();
+  }, []);
+
+  async function createDesign(regenerate = false): Promise<GenResult | null> {
     if (!signedIn) {
       setError("Sign in required. Anonymous generation is disabled.");
       return null;
     }
-    const finalPrompt = composeCustomerPrompt(
-      prompt,
-      step === "change_prompt" || changes.trim() ? changes : "",
-    );
-    if (!promptMeetsMinimum(finalPrompt)) {
-      setError(
-        "Add a short prompt (at least 3 characters). The example hint is not submitted.",
-      );
+    if (words.trim().length > 48) {
+      setError("Words must be 48 characters or fewer.");
       return null;
     }
 
     const form = new FormData();
-    form.set("prompt", finalPrompt);
     form.set("style", DEFAULT_STUDIO_STYLE);
-    if (regenerate && result?.designId) {
-      form.set("designId", result.designId);
-    }
+    form.set("shape", shape);
+    form.set("words", words.trim());
+    form.set("backgroundColor", backgroundColor);
+    if (words.trim()) form.set("wordColor", wordColor);
+    if (regenerate && changes.trim()) form.set("changes", changes.trim());
+    if (regenerate && result?.designId) form.set("designId", result.designId);
+    if (logoFile) form.set("file", logoFile);
 
     const res = await fetch("/api/studio/generate", {
       method: "POST",
@@ -168,18 +191,18 @@ export function StudioClient({ signedIn, userEmail }: Props) {
         approvedAssetId: match?.approved_asset_id,
       });
 
-      const editor = DEFAULT_EDITOR_SETTINGS;
+      const editor = customerShapeToEditor(shape);
       const body: Record<string, unknown> = {
         designId: result.designId,
-        shape: "contour",
+        shape: editor.plateShape,
         cornerRoundness: editor.cornerRoundness,
-        holePlacement: editor.loopPosition,
-        sizeMm: editor.sizeMm,
-        contourThicknessMm: editor.contourThicknessMm,
-        smoothness: editor.smoothness,
-        backingColor: editor.backingColor,
-        loopDiameterMm: editor.loopDiameterMm,
-        bridgeThicknessMm: editor.bridgeThicknessMm,
+        holePlacement: DEFAULT_EDITOR_SETTINGS.loopPosition,
+        sizeMm: DEFAULT_EDITOR_SETTINGS.sizeMm,
+        contourThicknessMm: DEFAULT_EDITOR_SETTINGS.contourThicknessMm,
+        smoothness: DEFAULT_EDITOR_SETTINGS.smoothness,
+        backingColor: backgroundColor,
+        loopDiameterMm: DEFAULT_EDITOR_SETTINGS.loopDiameterMm,
+        bridgeThicknessMm: DEFAULT_EDITOR_SETTINGS.bridgeThicknessMm,
         shapeStyle: editor.shapeStyle,
       };
       if (assetId) body.assetId = assetId;
@@ -219,7 +242,11 @@ export function StudioClient({ signedIn, userEmail }: Props) {
     }
   }
 
+  const editor = customerShapeToEditor(shape);
   const canConfirm = signedIn && !busy && !confirmed && result != null;
+  const configureHref = result
+    ? `/configure?design=${encodeURIComponent(result.designId)}&shape=${encodeURIComponent(editor.plateShape)}&roundness=${encodeURIComponent(String(editor.cornerRoundness))}&loop=${encodeURIComponent(DEFAULT_EDITOR_SETTINGS.loopPosition)}`
+    : "/configure";
 
   return (
     <div className="mx-auto grid max-w-6xl gap-10 px-4 py-10 sm:px-6 lg:grid-cols-[1.05fr_0.95fr] lg:py-14">
@@ -231,8 +258,9 @@ export function StudioClient({ signedIn, userEmail }: Props) {
           Design your keychain
         </h1>
         <p className="mt-3 max-w-xl text-muted">
-          Start with a prompt. We generate the image with AI using only the
-          store colors, then you can confirm it for printing.
+          Choose a logo, words, shape, and store colors. Those settings are the
+          instructions for the AI. After the image is generated, you can ask for
+          changes.
         </p>
 
         {!signedIn ? (
@@ -251,114 +279,140 @@ export function StudioClient({ signedIn, userEmail }: Props) {
           <p className="mt-4 text-sm text-muted">Signed in as {userEmail}</p>
         )}
 
-        {step === "prompt" ? (
+        <div className="mt-8 space-y-6">
+          <label className="block text-sm font-medium text-charcoal">
+            Logo (optional)
+            <input
+              type="file"
+              accept="image/png,image/jpeg,image/webp,image/*"
+              className="mt-2 block w-full text-sm text-charcoal file:mr-3 file:rounded-full file:border-0 file:bg-accent file:px-4 file:py-2 file:text-sm file:font-semibold file:text-accent-foreground"
+              onChange={(e) => setLogoFile(e.target.files?.[0] ?? null)}
+            />
+            <span className="mt-1 block text-xs text-muted">
+              Choose a file or photo. A logo is optional if you want a keychain
+              without one.
+            </span>
+            {logoFile ? (
+              <span className="mt-1 block text-xs text-charcoal">
+                Selected: {logoFile.name}
+              </span>
+            ) : null}
+          </label>
+
+          <label className="block text-sm font-medium text-charcoal">
+            Words (optional)
+            <input
+              type="text"
+              value={words}
+              maxLength={48}
+              onChange={(e) => setWords(e.target.value)}
+              className="mt-2 w-full rounded-xl border border-border bg-background-elevated px-3 py-2.5 text-sm outline-none ring-accent focus:ring-2"
+              placeholder="Add words if you want them on the keychain"
+            />
+          </label>
+
+          <fieldset>
+            <legend className="text-sm font-medium text-charcoal">Shape</legend>
+            <div className="mt-2 flex flex-wrap gap-2">
+              {CUSTOMER_SHAPE_OPTIONS.map((option) => (
+                <button
+                  key={option.id}
+                  type="button"
+                  onClick={() => setShape(option.id)}
+                  className={`min-h-12 rounded-full px-5 py-3 text-sm font-semibold ${
+                    shape === option.id
+                      ? "bg-accent text-accent-foreground"
+                      : "border border-border bg-background-elevated text-charcoal"
+                  }`}
+                >
+                  {option.label}
+                </button>
+              ))}
+            </div>
+          </fieldset>
+
+          <fieldset>
+            <legend className="text-sm font-medium text-charcoal">
+              Background color
+            </legend>
+            <p className="mt-1 text-xs text-muted">
+              Only store colors can be used. Logo colors are assigned
+              automatically.
+            </p>
+            <div className="mt-3 flex flex-wrap gap-2">
+              {filaments.map((filament) => (
+                <button
+                  key={`bg-${filament.id}`}
+                  type="button"
+                  onClick={() => setBackgroundColor(filament.colorHex)}
+                  className={`flex min-h-12 items-center gap-2 rounded-full border px-3 py-2 text-sm ${
+                    backgroundColor.toUpperCase() ===
+                    filament.colorHex.toUpperCase()
+                      ? "border-accent bg-warm-wash font-semibold text-charcoal"
+                      : "border-border bg-background-elevated text-charcoal"
+                  }`}
+                >
+                  <span
+                    className="h-5 w-5 rounded-full border border-border"
+                    style={{ background: filament.colorHex }}
+                  />
+                  {filament.colorName}
+                </button>
+              ))}
+            </div>
+          </fieldset>
+
+          {words.trim() ? (
+            <fieldset>
+              <legend className="text-sm font-medium text-charcoal">
+                Word color
+              </legend>
+              <div className="mt-3 flex flex-wrap gap-2">
+                {filaments.map((filament) => (
+                  <button
+                    key={`word-${filament.id}`}
+                    type="button"
+                    onClick={() => setWordColor(filament.colorHex)}
+                    className={`flex min-h-12 items-center gap-2 rounded-full border px-3 py-2 text-sm ${
+                      wordColor.toUpperCase() === filament.colorHex.toUpperCase()
+                        ? "border-accent bg-warm-wash font-semibold text-charcoal"
+                        : "border-border bg-background-elevated text-charcoal"
+                    }`}
+                  >
+                    <span
+                      className="h-5 w-5 rounded-full border border-border"
+                      style={{ background: filament.colorHex }}
+                    />
+                    {filament.colorName}
+                  </button>
+                ))}
+              </div>
+            </fieldset>
+          ) : null}
+        </div>
+
+        {progress ? <GenerationProgress progress={progress} /> : null}
+
+        {step === "result" ? (
           <label className="mt-8 block text-sm font-medium text-charcoal">
-            Prompt
+            Any changes?
             <textarea
-              ref={promptRef}
-              value={prompt}
-              onChange={(e) => setPrompt(e.target.value)}
-              onFocus={() => setPromptFocused(true)}
-              onBlur={() => setPromptFocused(false)}
+              value={changes}
+              onChange={(e) => setChanges(e.target.value)}
               rows={3}
-              className="mt-2 w-full resize-none overflow-y-auto rounded-xl border border-border bg-background-elevated px-3 py-2.5 text-sm outline-none ring-accent focus:ring-2"
-              style={{
-                minHeight: PROMPT_MIN_HEIGHT_PX,
-                maxHeight: PROMPT_MAX_HEIGHT_PX,
-              }}
-              placeholder={promptFocused ? "" : PROMPT_PLACEHOLDER}
+              className="mt-2 w-full resize-none rounded-xl border border-border bg-background-elevated px-3 py-2.5 text-sm outline-none ring-accent focus:ring-2"
+              placeholder="Describe any changes you want…"
             />
           </label>
         ) : null}
 
-        {step === "ask_changes" ? (
-          <div className="mt-8 rounded-2xl border border-border bg-background-elevated p-4">
-            <p className="text-sm font-medium text-charcoal">
-              Should there be any changes?
-            </p>
-            <p className="mt-2 text-sm text-muted">{prompt.trim()}</p>
-            <div className="mt-4 flex flex-wrap gap-3">
-              <button
-                type="button"
-                disabled={busy || !signedIn}
-                onClick={() => {
-                  setChanges("");
-                  void onGenerate(false);
-                }}
-                className="min-h-12 rounded-full bg-accent px-5 py-3 text-sm font-semibold text-accent-foreground disabled:opacity-50"
-              >
-                No, generate
-              </button>
-              <button
-                type="button"
-                disabled={busy || !signedIn}
-                onClick={() => {
-                  setStep("change_prompt");
-                  setError(null);
-                }}
-                className="min-h-12 rounded-full border border-border bg-background-elevated px-5 py-3 text-sm font-semibold text-charcoal disabled:opacity-50"
-              >
-                Yes, I want changes
-              </button>
-            </div>
-          </div>
-        ) : null}
-
-        {step === "change_prompt" ? (
-          <div className="mt-8">
-            <p className="text-sm text-muted">Original prompt: {prompt.trim()}</p>
-            <label className="mt-4 block text-sm font-medium text-charcoal">
-              What should change?
-              <textarea
-                ref={changeRef}
-                value={changes}
-                onChange={(e) => setChanges(e.target.value)}
-                rows={3}
-                className="mt-2 w-full resize-none overflow-y-auto rounded-xl border border-border bg-background-elevated px-3 py-2.5 text-sm outline-none ring-accent focus:ring-2"
-                style={{
-                  minHeight: PROMPT_MIN_HEIGHT_PX,
-                  maxHeight: PROMPT_MAX_HEIGHT_PX,
-                }}
-                placeholder="Describe the changes…"
-              />
-            </label>
-          </div>
-        ) : null}
-
-        {progress ? <GenerationProgress progress={progress} /> : null}
-
         <div className="mt-8 flex flex-wrap gap-3">
-          {step === "prompt" ? (
+          {step === "settings" ? (
             <button
               type="button"
               disabled={busy || !signedIn}
-              onClick={() => {
-                if (!promptMeetsMinimum(prompt)) {
-                  setError(
-                    "Add a short prompt (at least 3 characters). The example hint is not submitted.",
-                  );
-                  return;
-                }
-                setError(null);
-                setStep("ask_changes");
-              }}
+              onClick={() => void onGenerate(false)}
               className="min-h-12 rounded-full bg-accent px-5 py-3 text-sm font-semibold text-accent-foreground transition hover:bg-accent-hover disabled:opacity-50"
-            >
-              Continue
-            </button>
-          ) : null}
-          {step === "change_prompt" ? (
-            <button
-              type="button"
-              disabled={busy || !signedIn}
-              onClick={() => {
-                if (!promptMeetsMinimum(changes)) {
-                  setError("Describe the changes in a short prompt.");
-                  return;
-                }
-                void onGenerate(Boolean(result));
-              }}
-              className="min-h-12 rounded-full bg-accent px-5 py-3 text-sm font-semibold text-accent-foreground disabled:opacity-50"
             >
               {busy ? "Working…" : "Generate image"}
             </button>
@@ -367,14 +421,11 @@ export function StudioClient({ signedIn, userEmail }: Props) {
             <>
               <button
                 type="button"
-                disabled={busy || !signedIn}
-                onClick={() => {
-                  setConfirmed(false);
-                  setStep("ask_changes");
-                }}
-                className="min-h-12 rounded-full border border-border bg-background-elevated px-5 py-3 text-sm font-semibold text-charcoal disabled:opacity-50"
+                disabled={busy || !signedIn || changes.trim().length < 3}
+                onClick={() => void onGenerate(true)}
+                className="min-h-12 rounded-full bg-accent px-5 py-3 text-sm font-semibold text-accent-foreground disabled:opacity-50"
               >
-                Ask for changes
+                {busy ? "Working…" : "Generate changes"}
               </button>
               <button
                 type="button"
@@ -388,7 +439,7 @@ export function StudioClient({ signedIn, userEmail }: Props) {
           ) : null}
           {confirmed && result ? (
             <a
-              href={`/configure?design=${encodeURIComponent(result.designId)}&shape=contour&roundness=${encodeURIComponent(String(DEFAULT_EDITOR_SETTINGS.cornerRoundness))}&loop=${encodeURIComponent(DEFAULT_EDITOR_SETTINGS.loopPosition)}`}
+              href={configureHref}
               className="inline-flex min-h-12 items-center rounded-full bg-accent px-5 py-3 text-sm font-semibold text-accent-foreground transition hover:bg-accent-hover"
             >
               Continue to order

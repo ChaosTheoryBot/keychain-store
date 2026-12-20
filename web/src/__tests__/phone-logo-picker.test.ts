@@ -57,9 +57,8 @@ describe("phone logo picker", () => {
     const studio = inputs.find((input) =>
       input.file.replaceAll("\\", "/").endsWith("components/studio/studio-client.tsx"),
     );
-    if (studio) {
-      expect(studio.block).toMatch(/accept=["'][^"']*image\//);
-      expect(studio.block).not.toMatch(/\bcapture=/);
-    }
+    expect(studio, "studio logo upload must stay available").toBeTruthy();
+    expect(studio!.block).toMatch(/accept=["'][^"']*image\//);
+    expect(studio!.block).not.toMatch(/\bcapture=/);
   });
 });

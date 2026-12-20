@@ -1,20 +1,80 @@
 import { describe, expect, it } from "vitest";
 import {
-  composeCustomerPrompt,
-  promptMeetsMinimum,
+  composeStudioInstructions,
+  customerShapeToEditor,
+  resolveStoreColor,
 } from "@/lib/studio/customer-flow";
 import { fitRgbaToMaxEdge } from "@/lib/image-pipeline/fit-rgba";
 import { buildMaskReviewPayload } from "@/lib/studio/logo-artwork";
 import { readStudioJson } from "@/lib/studio/read-json";
+import { DEFAULT_FILAMENT_INVENTORY } from "@/lib/studio/default-filaments";
 
-describe("customer studio prompt flow", () => {
-  it("starts from the prompt and appends later changes", () => {
-    expect(composeCustomerPrompt("  navy rocket  ")).toBe("navy rocket");
-    expect(composeCustomerPrompt("navy rocket", "make it red")).toBe(
-      "navy rocket\n\nChanges: make it red",
+describe("customer studio settings flow", () => {
+  it("turns settings into the first AI instructions without a free prompt", () => {
+    const instructions = composeStudioInstructions({
+      hasLogo: true,
+      words: "Go Team",
+      shape: "rounded",
+      backgroundName: "Navy",
+      backgroundHex: "#1B2A4A",
+      wordColorName: "White",
+      wordColorHex: "#F5F5F0",
+    });
+    expect(instructions).toMatch(/uploaded logo/i);
+    expect(instructions).toContain('Include these words exactly: "Go Team"');
+    expect(instructions).toMatch(/rounded rectangle/i);
+    expect(instructions).toContain("Navy #1B2A4A");
+    expect(instructions).toContain("White #F5F5F0");
+    expect(instructions).toMatch(/automatically/i);
+    expect(instructions).not.toMatch(/Describe the keychain/i);
+  });
+
+  it("allows a keychain with no logo and no words", () => {
+    const instructions = composeStudioInstructions({
+      hasLogo: false,
+      shape: "corner",
+      backgroundName: "Black",
+      backgroundHex: "#1A1A1A",
+    });
+    expect(instructions).toMatch(/No logo was uploaded/i);
+    expect(instructions).toMatch(/No words were requested/i);
+    expect(instructions).toMatch(/sharp corners/i);
+  });
+
+  it("appends change requests only after generation", () => {
+    const instructions = composeStudioInstructions({
+      hasLogo: false,
+      words: "Ace",
+      shape: "contour",
+      backgroundName: "White",
+      backgroundHex: "#F5F5F0",
+      wordColorName: "Red",
+      wordColorHex: "#DC2626",
+      changes: "make the letters bigger",
+    });
+    expect(instructions).toContain(
+      "Customer changes after the last generation: make the letters bigger",
     );
-    expect(promptMeetsMinimum("ab")).toBe(false);
-    expect(promptMeetsMinimum("abc")).toBe(true);
+  });
+
+  it("maps customer shapes onto plate settings", () => {
+    expect(customerShapeToEditor("corner")).toEqual({
+      shapeStyle: "square",
+      cornerRoundness: 0,
+      plateShape: "shape",
+    });
+    expect(customerShapeToEditor("rounded").shapeStyle).toBe("rounded_rectangle");
+    expect(customerShapeToEditor("contour").plateShape).toBe("contour");
+  });
+
+  it("snaps an unlisted background onto a store color", () => {
+    const snapped = resolveStoreColor("#00FF00", DEFAULT_FILAMENT_INVENTORY);
+    expect(
+      DEFAULT_FILAMENT_INVENTORY.some(
+        (f) => f.colorHex.toUpperCase() === snapped.hex,
+      ),
+    ).toBe(true);
+    expect(snapped.hex).not.toBe("#00FF00");
   });
 });
 
