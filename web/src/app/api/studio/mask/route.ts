@@ -18,6 +18,7 @@ import { encodePng } from "@/lib/uploads/decode";
 import {
   buildMaskReviewPayload,
   downloadPng,
+  pngFromDataUrl,
 } from "@/lib/studio/logo-artwork";
 import {
   buildUserObjectPath,
@@ -28,8 +29,9 @@ import { checksumBytes } from "@/lib/studio/request-hash";
 export const dynamic = "force-dynamic";
 
 const postSchema = z.object({
-  designId: z.string().uuid(),
+  designId: z.string().min(1),
   maskPngBase64: z.string().min(16),
+  originalDataUrl: z.string().min(16).optional(),
 });
 
 async function loadDesignArtwork(
@@ -143,9 +145,38 @@ export async function POST(request: Request) {
 
   const { configured } = getPublicSupabaseEnv();
   if (!configured || mode === "dev_only_local") {
+    const original = parsed.originalDataUrl
+      ? pngFromDataUrl(parsed.originalDataUrl)
+      : null;
+    const maskPng = pngFromDataUrl(parsed.maskPngBase64);
+    if (!original || !maskPng) {
+      return NextResponse.json(
+        { error: "Mask or original logo is not a readable PNG", code: "bad_mask" },
+        { status: 400 },
+      );
+    }
+    if (maskPng.width !== original.width || maskPng.height !== original.height) {
+      return NextResponse.json(
+        { error: "Mask size must match the uploaded logo", code: "mask_size" },
+        { status: 400 },
+      );
+    }
+    const mask = maskFromPngRgba(
+      Uint8Array.from(maskPng.data),
+      maskPng.width,
+      maskPng.height,
+    );
+    const masked = applyForegroundMask(
+      Uint8Array.from(original.data),
+      mask,
+      original.width,
+      original.height,
+    );
+    const maskedPng = encodePng(masked, original.width, original.height);
     return NextResponse.json({
       ok: true,
       designId: parsed.designId,
+      previewDataUrl: `data:image/png;base64,${maskedPng.toString("base64")}`,
       mode: "dev_only_local",
     });
   }

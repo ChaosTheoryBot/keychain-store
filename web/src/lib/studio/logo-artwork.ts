@@ -4,13 +4,50 @@ import { studioConfig } from "@/config/studio";
 import {
   analyzeBackgroundRemoval,
   applyForegroundMask,
-  encodeMaskPng,
-  encodeOverlayPng,
   maskFromPngRgba,
 } from "@/lib/image-pipeline/background-mask";
 import { prepareManufacturableArtwork } from "@/lib/image-pipeline/simplify";
 import { DEFAULT_FILAMENT_INVENTORY } from "@/lib/studio/default-filaments";
 import { AMS_MAX_FILAMENT_COLORS } from "@/config/print-defaults";
+import { encodePng } from "@/lib/uploads/decode";
+
+export function encodeMaskPng(
+  mask: Uint8Array,
+  width: number,
+  height: number,
+): Buffer {
+  const rgba = new Uint8Array(width * height * 4);
+  for (let i = 0; i < mask.length; i++) {
+    const v = mask[i] ? 255 : 0;
+    const o = i * 4;
+    rgba[o] = v;
+    rgba[o + 1] = v;
+    rgba[o + 2] = v;
+    rgba[o + 3] = 255;
+  }
+  return encodePng(rgba, width, height);
+}
+
+export function encodeOverlayPng(
+  rgba: Uint8Array,
+  mask: Uint8Array,
+  width: number,
+  height: number,
+): Buffer {
+  const out = new Uint8Array(rgba);
+  for (let i = 0; i < mask.length; i++) {
+    const o = i * 4;
+    if (!mask[i]) {
+      out[o] = Math.round((out[o] ?? 0) * 0.35 + 180);
+      out[o + 1] = Math.round((out[o + 1] ?? 0) * 0.35);
+      out[o + 2] = Math.round((out[o + 2] ?? 0) * 0.35);
+      out[o + 3] = 255;
+    } else {
+      out[o + 3] = 255;
+    }
+  }
+  return encodePng(out, width, height);
+}
 
 export type MaskReviewPayload = {
   required: boolean;
@@ -25,6 +62,18 @@ export type MaskReviewPayload = {
 
 export function dataUrlFromPng(png: Buffer): string {
   return `data:image/png;base64,${png.toString("base64")}`;
+}
+
+export function pngFromDataUrl(dataUrl: string): PNG | null {
+  const trimmed = dataUrl.trim();
+  const comma = trimmed.indexOf(",");
+  const b64 = comma >= 0 ? trimmed.slice(comma + 1) : trimmed;
+  if (b64.length < 16 || b64.length > 14_000_000) return null;
+  try {
+    return PNG.sync.read(Buffer.from(b64, "base64"));
+  } catch {
+    return null;
+  }
 }
 
 export function buildMaskReviewPayload(opts: {

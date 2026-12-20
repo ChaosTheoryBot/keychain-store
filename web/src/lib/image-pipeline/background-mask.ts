@@ -4,7 +4,6 @@
  * customer can review the mask instead of losing logo pixels.
  */
 
-import { encodePng } from "@/lib/uploads/decode";
 import { buildFilledSubjectMask } from "@/lib/image-pipeline/subject-mask";
 
 export type BackgroundMaskAnalysis = {
@@ -114,30 +113,36 @@ export function analyzeBackgroundRemoval(
     ...corners.map((c) => colorDist(c, corners[0]!)),
   );
 
+  const remainingWhiteShare = nearWhiteShare(proposed.rgba);
+  const originalWhiteShare = nearWhiteShare(rgba);
   const keptRatio = opaqueBefore === 0 ? 1 : opaqueAfter / opaqueBefore;
-  const whiteShare = nearWhiteShare(rgba);
 
-  if (keptRatio < 0.2) {
+  if (opaqueAfter === 0) {
+    reasons.push("No foreground pixels remained after the automatic cutout.");
     reasons.push(
       "Background removal would erase most of the logo, which often happens with white artwork on a white background.",
     );
-  }
-  if (lightCorners >= 3 && whiteShare > 0.35 && keptRatio < 0.55) {
+  } else if (lightCorners >= 3 && remainingWhiteShare > 0.82) {
     reasons.push(
       "White foreground and a white background are hard to separate automatically.",
+    );
+  } else if (
+    lightCorners >= 3 &&
+    originalWhiteShare > 0.9 &&
+    keptRatio > 0.92
+  ) {
+    reasons.push(
+      "The automatic cutout barely changed this mostly white image, so the foreground is uncertain.",
     );
   }
   if (cornerSpread > 48 && lightCorners > 0 && lightCorners < 4) {
     reasons.push("Corner colors disagree, so the background cutout is uncertain.");
   }
-  if (opaqueAfter === 0) {
-    reasons.push("No foreground pixels remained after the automatic cutout.");
-  }
 
   const ambiguous = reasons.length > 0;
-  const mask = ambiguous
-    ? maskFromAlpha(rgba, width, height)
-    : proposed.mask;
+  // Review starts from the automatic cutout so the customer can restore
+  // pixels the flood-fill removed. Original RGB stays untouched until then.
+  const mask = proposed.mask;
   const outRgba = ambiguous ? new Uint8Array(rgba) : proposed.rgba;
 
   return {
@@ -179,42 +184,4 @@ export function maskFromPngRgba(
     mask[i] = a >= 32 && lum >= 128 ? 1 : 0;
   }
   return mask;
-}
-
-export function encodeMaskPng(
-  mask: Uint8Array,
-  width: number,
-  height: number,
-): Buffer {
-  const rgba = new Uint8Array(width * height * 4);
-  for (let i = 0; i < mask.length; i++) {
-    const v = mask[i] ? 255 : 0;
-    const o = i * 4;
-    rgba[o] = v;
-    rgba[o + 1] = v;
-    rgba[o + 2] = v;
-    rgba[o + 3] = 255;
-  }
-  return encodePng(rgba, width, height);
-}
-
-export function encodeOverlayPng(
-  rgba: Uint8Array,
-  mask: Uint8Array,
-  width: number,
-  height: number,
-): Buffer {
-  const out = new Uint8Array(rgba);
-  for (let i = 0; i < mask.length; i++) {
-    const o = i * 4;
-    if (!mask[i]) {
-      out[o] = Math.round((out[o] ?? 0) * 0.35 + 180);
-      out[o + 1] = Math.round((out[o + 1] ?? 0) * 0.35);
-      out[o + 2] = Math.round((out[o + 2] ?? 0) * 0.35);
-      out[o + 3] = 255;
-    } else {
-      out[o + 3] = 255;
-    }
-  }
-  return encodePng(out, width, height);
 }

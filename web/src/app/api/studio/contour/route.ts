@@ -16,6 +16,7 @@ import {
   loadMaskFromConfig,
   prepareDesignArtwork,
   downloadPng,
+  pngFromDataUrl,
 } from "@/lib/studio/logo-artwork";
 import { studioConfig } from "@/config/studio";
 import {
@@ -40,8 +41,10 @@ export const dynamic = "force-dynamic";
 export const maxDuration = 120;
 
 const bodySchema = z.object({
-  designId: z.string().uuid(),
-  assetId: z.string().uuid().optional().nullable(),
+  designId: z.string().min(1),
+  assetId: z.string().min(1).optional().nullable(),
+  /** Local/dev only: data URL of the current logo preview. */
+  logoDataUrl: z.string().min(16).optional(),
   holePlacement: z.enum(["top", "left", "right", "bottom"]).optional(),
   /** When true, skip OpenAI (tests). */
   forceGeometric: z.boolean().optional(),
@@ -111,44 +114,50 @@ export async function POST(request: Request) {
   const holePlacement = parsed.holePlacement ?? "top";
   const { configured } = getPublicSupabaseEnv();
 
-  // Dev-local path without Supabase: geometric-only demo plate.
+  // Dev-local path without Supabase: bake from the current logo preview.
   if (!configured || mode === "dev_only_local") {
-    const png = new PNG({ width: 96, height: 96, colorType: 6 });
-    png.data.fill(0);
-    for (let y = 16; y < 80; y++) {
-      for (let x = 20; x < 76; x++) {
-        const i = (y * 96 + x) * 4;
-        png.data[i] = 245;
-        png.data[i + 1] = 245;
-        png.data[i + 2] = 240;
-        png.data[i + 3] = 255;
-      }
+    const decoded = parsed.logoDataUrl ? pngFromDataUrl(parsed.logoDataUrl) : null;
+    if (!decoded) {
+      return NextResponse.json(
+        {
+          error: "No artwork yet. Generate or confirm the foreground mask first.",
+          code: "missing_artwork",
+        },
+        { status: 400 },
+      );
     }
-    for (let y = 8; y < 28; y++) {
-      for (let x = 40; x < 56; x++) {
-        const dx = x - 48;
-        const dy = y - 18;
-        if (dx * dx + dy * dy < 49) {
-          const i = (y * 96 + x) * 4;
-          png.data[i + 3] = 0;
-        }
-      }
-    }
-    const bytes = PNG.sync.write(png);
-    const b64 = Buffer.from(bytes).toString("base64");
+    const prepared = prepareDesignArtwork({
+      rgba: Uint8Array.from(decoded.data),
+      width: decoded.width,
+      height: decoded.height,
+      preserveOriginalPixels: true,
+    });
+    const art = PNG.sync.read(prepared.png);
+    const contour = await runAiContourPipeline({
+      logoRgba: Uint8Array.from(art.data),
+      logoWidth: art.width,
+      logoHeight: art.height,
+      holePlacement,
+      forceGeometric: true,
+      preserveOriginalPixels: true,
+      editorSettings: editorFromBody(parsed),
+    });
     return NextResponse.json({
       ok: true,
       designId: parsed.designId,
-      source: "geometric",
-      usedFallback: true,
-      userNote: "Standard outline used — AI Contour unavailable or not approved.",
-      previewDataUrl: `data:image/png;base64,${b64}`,
+      source: contour.source,
+      usedFallback: contour.usedFallback,
+      userNote: contour.userNote,
+      previewDataUrl: `data:image/png;base64,${contour.png.toString("base64")}`,
       previewUrl: null,
-      attempts: 0,
-      bestScore: 0,
-      totalLatencyMs: 0,
-      totalCostCents: 0,
-      holePlacement,
+      attempts: contour.attempts.length,
+      bestScore: contour.bestScore,
+      totalLatencyMs: contour.totalLatencyMs,
+      totalCostCents: contour.totalCostCents,
+      holePlacement: contour.holePlacement,
+      editorSettings: contour.editorSettings ?? null,
+      quality: contour.quality ?? null,
+      qualityOk: contour.quality?.ok !== false,
       mode: "dev_only_local",
     });
   }

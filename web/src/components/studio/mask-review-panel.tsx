@@ -132,12 +132,13 @@ export function MaskReviewPanel({ review, busy, onConfirm }: Props) {
 
   return (
     <div className="mt-6 rounded-2xl border border-amber-300 bg-amber-50 p-4">
-      <p className="text-sm font-semibold text-charcoal">
+      <p className="text-sm font-semibold text-amber-950">
         Review the foreground mask
       </p>
-      <p className="mt-1 text-xs text-soft-gray">
+      <p className="mt-1 text-xs text-amber-950">
         Background removal is uncertain for this logo. Paint what to keep, then
         confirm. White artwork on a white background often needs this step.
+        Tinted areas will be removed.
       </p>
       {review.reasons.length ? (
         <ul className="mt-2 space-y-1 text-xs text-amber-900">
@@ -148,7 +149,14 @@ export function MaskReviewPanel({ review, busy, onConfirm }: Props) {
       ) : null}
       <canvas
         ref={canvasRef}
-        className="mt-3 max-h-72 w-full cursor-crosshair rounded-xl bg-warm-wash object-contain"
+        className="mt-3 max-h-72 w-full cursor-crosshair rounded-xl object-contain"
+        style={{
+          backgroundColor: "#c8c5be",
+          backgroundImage:
+            "linear-gradient(45deg, #9e9a91 25%, transparent 25%), linear-gradient(-45deg, #9e9a91 25%, transparent 25%), linear-gradient(45deg, transparent 75%, #9e9a91 75%), linear-gradient(-45deg, transparent 75%, #9e9a91 75%)",
+          backgroundSize: "16px 16px",
+          backgroundPosition: "0 0, 0 8px, 8px -8px, -8px 0",
+        }}
         onPointerDown={(e) => {
           drawing.current = true;
           paintAt(e.clientX, e.clientY);
@@ -186,7 +194,7 @@ export function MaskReviewPanel({ review, busy, onConfirm }: Props) {
         >
           Remove
         </button>
-        <label className="text-xs text-charcoal">
+        <label className="text-xs text-amber-950">
           Brush
           <input
             type="range"

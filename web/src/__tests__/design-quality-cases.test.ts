@@ -168,6 +168,10 @@ describe("design quality cases", () => {
     const analysis = analyzeBackgroundRemoval(rgba, w, h);
     expect(analysis.ambiguous).toBe(true);
 
+    const navyOnWhite = blank(w, h, { r: 255, g: 255, b: 255, a: 255 });
+    paintRect(navyOnWhite, w, 20, 20, 44, 44, { r: 18, g: 42, b: 92 });
+    expect(analyzeBackgroundRemoval(navyOnWhite, w, h).ambiguous).toBe(false);
+
     const prepared = prepareManufacturableArtwork({
       rgba,
       width: w,
@@ -271,5 +275,8 @@ describe("design quality cases", () => {
     expect(quality.issues).not.toContain("Keyring hole is not open.");
     expect(quality.issues).not.toContain("Exterior background is not transparent.");
     expect(quality.issues).not.toContain("Original logo pixels were recolored.");
+    expect(quality.issues).not.toContain(
+      "Final dimensions do not match the configured physical size.",
+    );
   });
 });

@@ -100,9 +100,10 @@ export function runDesignQualityChecks(opts: {
     issues.push("Original foreground elements disappeared.");
   }
 
+  // Configured size is the body target. Overall plate size includes the loop.
   if (
     opts.configuredSizeMm &&
-    Math.max(opts.widthMm, opts.heightMm) > opts.configuredSizeMm + 12
+    Math.max(opts.widthMm, opts.heightMm) > opts.configuredSizeMm + 24
   ) {
     issues.push("Final dimensions do not match the configured physical size.");
   }

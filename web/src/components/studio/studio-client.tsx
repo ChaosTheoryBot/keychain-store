@@ -253,6 +253,7 @@ export function StudioClient({ signedIn, userEmail }: Props) {
     if (!res.ok) {
       if (data.quality) setUploadQuality(data.quality as QualityAssessment);
       setError(data.error ?? "Generation failed");
+      setBakedPlateUrl(null);
       return null;
     }
     const next = data as GenResult;
@@ -270,6 +271,7 @@ export function StudioClient({ signedIn, userEmail }: Props) {
       assetId: string | null | undefined,
       settings: EditorSettings,
       sendEditor: boolean,
+      logoDataUrl?: string | null,
     ) => {
       const reqId = ++contourReqRef.current;
       setContourStatus("generating");
@@ -282,6 +284,10 @@ export function StudioClient({ signedIn, userEmail }: Props) {
             designId,
             assetId: assetId || undefined,
             holePlacement: settings.loopPosition,
+            ...(typeof logoDataUrl === "string" &&
+            logoDataUrl.startsWith("data:image")
+              ? { logoDataUrl }
+              : {}),
             ...(sendEditor
               ? {
                   sizeMm: settings.sizeMm,
@@ -373,6 +379,7 @@ export function StudioClient({ signedIn, userEmail }: Props) {
         result.assetId,
         editor,
         editorTouched,
+        result.previewUrl,
       );
     }, 280);
     return () => window.clearTimeout(handle);
@@ -380,6 +387,7 @@ export function StudioClient({ signedIn, userEmail }: Props) {
     result?.designId,
     result?.assetId,
     result?.maskReview?.required,
+    result?.previewUrl,
     editor,
     editorTouched,
     signedIn,
@@ -839,6 +847,56 @@ export function StudioClient({ signedIn, userEmail }: Props) {
 
         {progress ? <GenerationProgress progress={progress} /> : null}
 
+        {result?.maskReview?.required ? (
+          <MaskReviewPanel
+            review={result.maskReview}
+            busy={busy}
+            onConfirm={async (maskPngBase64) => {
+              setBusy(true);
+              setError(null);
+              try {
+                const res = await fetch("/api/studio/mask", {
+                  method: "POST",
+                  headers: { "Content-Type": "application/json" },
+                  body: JSON.stringify({
+                    designId: result.designId,
+                    maskPngBase64,
+                    originalDataUrl: result.maskReview?.originalDataUrl,
+                  }),
+                });
+                const data = await res.json();
+                if (!res.ok) {
+                  setError(data.error ?? "Could not save the mask");
+                  return;
+                }
+                setResult((prev) =>
+                  prev
+                    ? {
+                        ...prev,
+                        assetId:
+                          typeof data.assetId === "string"
+                            ? data.assetId
+                            : prev.assetId,
+                        previewUrl:
+                          typeof data.previewDataUrl === "string"
+                            ? data.previewDataUrl
+                            : prev.previewUrl,
+                        maskReview: prev.maskReview
+                          ? { ...prev.maskReview, required: false, reviewed: true }
+                          : prev.maskReview,
+                      }
+                    : prev,
+                );
+                setConfirmed(false);
+              } catch {
+                setError("Network error while saving the mask.");
+              } finally {
+                setBusy(false);
+              }
+            }}
+          />
+        ) : null}
+
         <div className="mt-8 flex flex-wrap gap-3">
           <button
             type="button"
@@ -890,55 +948,6 @@ export function StudioClient({ signedIn, userEmail }: Props) {
           <p className="mt-4 text-sm text-red-700" role="alert">
             {error}
           </p>
-        ) : null}
-
-        {result?.maskReview?.required ? (
-          <MaskReviewPanel
-            review={result.maskReview}
-            busy={busy}
-            onConfirm={async (maskPngBase64) => {
-              setBusy(true);
-              setError(null);
-              try {
-                const res = await fetch("/api/studio/mask", {
-                  method: "POST",
-                  headers: { "Content-Type": "application/json" },
-                  body: JSON.stringify({
-                    designId: result.designId,
-                    maskPngBase64,
-                  }),
-                });
-                const data = await res.json();
-                if (!res.ok) {
-                  setError(data.error ?? "Could not save the mask");
-                  return;
-                }
-                setResult((prev) =>
-                  prev
-                    ? {
-                        ...prev,
-                        assetId:
-                          typeof data.assetId === "string"
-                            ? data.assetId
-                            : prev.assetId,
-                        previewUrl:
-                          typeof data.previewDataUrl === "string"
-                            ? data.previewDataUrl
-                            : prev.previewUrl,
-                        maskReview: prev.maskReview
-                          ? { ...prev.maskReview, required: false, reviewed: true }
-                          : prev.maskReview,
-                      }
-                    : prev,
-                );
-                setConfirmed(false);
-              } catch {
-                setError("Network error while saving the mask.");
-              } finally {
-                setBusy(false);
-              }
-            }}
-          />
         ) : null}
 
         {qualityIssues.length ? (
@@ -1037,7 +1046,7 @@ export function StudioClient({ signedIn, userEmail }: Props) {
 
       <section className="lg:sticky lg:top-24 lg:self-start">
         <DesignPreview2d
-          imageUrl={previewUrl}
+          imageUrl={result?.maskReview?.required ? null : previewUrl}
           bakedPlateUrl={result?.maskReview?.required ? null : bakedPlateUrl}
           shape={shape}
           cornerRoundness={cornerRoundness}
