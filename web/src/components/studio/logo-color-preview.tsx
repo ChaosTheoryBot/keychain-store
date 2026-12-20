@@ -160,15 +160,22 @@ export function LogoColorPreview({
       </div>
       <div
         ref={viewportRef}
-        className={`rounded-xl bg-warm-wash ${
+        className={`rounded-xl ${
           zoom > 1
             ? "max-h-[min(70vh,32rem)] overflow-auto"
             : "overflow-hidden"
         }`}
+        style={{
+          backgroundColor: "#2a2a2a",
+          backgroundImage:
+            "linear-gradient(45deg, #3a3a3a 25%, transparent 25%), linear-gradient(-45deg, #3a3a3a 25%, transparent 25%), linear-gradient(45deg, transparent 75%, #3a3a3a 75%), linear-gradient(-45deg, transparent 75%, #3a3a3a 75%)",
+          backgroundSize: "16px 16px",
+          backgroundPosition: "0 0, 0 8px, 8px -8px, -8px 0",
+        }}
       >
         <canvas
           ref={canvasRef}
-          className={`cursor-pointer ${
+          className={`cursor-pointer bg-transparent ${
             zoom > 1
               ? "max-h-none max-w-none"
               : "max-h-56 w-full object-contain"

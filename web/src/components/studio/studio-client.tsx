@@ -21,7 +21,6 @@ import {
   undoLogoColorHistory,
   type LogoColorSnapshot,
 } from "@/lib/studio/logo-color-history";
-import { flattenLogoOntoContrast } from "@/lib/studio/logo-visibility";
 import { cleanUploadedLogo } from "@/lib/image-pipeline/clean-uploaded-logo";
 import { ProtectedArtwork } from "@/components/studio/protected-artwork";
 import {
@@ -599,11 +598,7 @@ export function StudioClient({ signedIn, userEmail }: Props) {
             ) : null}
             {logoRgba && logoAnalysis && logoAnalysis.elements.length > 0 ? (
               <LogoColorPreview
-                rgba={flattenLogoOntoContrast(
-                  logoRgba,
-                  logoAnalysis.width,
-                  logoAnalysis.height,
-                )}
+                rgba={logoRgba}
                 width={logoAnalysis.width}
                 height={logoAnalysis.height}
                 labels={logoAnalysis.labels}

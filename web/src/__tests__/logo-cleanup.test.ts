@@ -114,6 +114,35 @@ describe("uploaded logo cleanup", () => {
     const cleaned = cleanUploadedLogo(rgba, width, height);
     expect(cleaned.simplified).toBe(true);
     expect(cleaned.uniqueAfter).toBeLessThan(cleaned.uniqueBefore);
+    expect(cleaned.uniqueAfter).toBeLessThanOrEqual(4);
+    const sample = (x: number, y: number) => {
+      const o = (y * width + x) * 4;
+      return {
+        r: cleaned.rgba[o] ?? 0,
+        g: cleaned.rgba[o + 1] ?? 0,
+        b: cleaned.rgba[o + 2] ?? 0,
+      };
+    };
+    const left = sample(40, 100);
+    const mid = sample(160, 100);
+    const right = sample(280, 100);
+    const dist = (
+      a: { r: number; g: number; b: number },
+      b: { r: number; g: number; b: number },
+    ) => Math.hypot(a.r - b.r, a.g - b.g, a.b - b.b);
+    expect(dist(left, right)).toBeGreaterThan(40);
+    let solid = 0;
+    let checked = 0;
+    for (let y = 30; y < 170; y++) {
+      for (let x = 30; x < 290; x++) {
+        const here = sample(x, y);
+        const next = sample(x + 1, y);
+        checked++;
+        if (dist(here, next) === 0) solid++;
+      }
+    }
+    expect(solid / checked).toBeGreaterThan(0.96);
+    expect(mid.r + mid.g + mid.b).toBeGreaterThan(0);
   });
 
   it("leaves a flat logo unsimplified", () => {
@@ -135,6 +164,18 @@ describe("uploaded logo cleanup", () => {
       (r, g, b) => r > 150 && g < 80 && b < 90,
     );
     expect(red).toBeGreaterThan(200);
+  });
+
+  it("clears a dark uploaded background through the full cleanup path", () => {
+    const logo = loadPng("fixtures/logos/regression/07-white-on-dark.png");
+    const cleaned = cleanUploadedLogo(logo.rgba, logo.width, logo.height);
+    expect(cleaned.backgroundRemoved).toBe(true);
+    expect(cleaned.rgba[3]).toBe(0);
+    const white = countOpaque(
+      cleaned.rgba,
+      (r, g, b) => r > 220 && g > 220 && b > 220,
+    );
+    expect(white).toBeGreaterThan(200);
   });
 
   it("removes a dark logo background around white lettering", () => {
@@ -234,5 +275,11 @@ describe("customer download lock", () => {
     }
     expect(admin).toMatch(/Download design image/);
     expect(admin).toMatch(/Download artwork/);
+    const preview = readFileSync(
+      join(__dirname, "../components/studio/logo-color-preview.tsx"),
+      "utf8",
+    );
+    expect(preview).toMatch(/linear-gradient\(45deg, #3a3a3a 25%/);
+    expect(studio).not.toMatch(/flattenLogoOntoContrast\(\s*logoRgba/);
   });
 });
