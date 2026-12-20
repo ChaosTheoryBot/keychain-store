@@ -50,29 +50,29 @@ export function ShippingLabelsPrint({ labels }: { labels: Label[] }) {
           {labels.map((l) => (
             <article
               key={l.orderId}
-              className="break-inside-avoid rounded-xl border-2 border-dashed border-charcoal/40 bg-white p-6 text-charcoal"
+              className="shipping-label-card break-inside-avoid rounded-xl border-2 border-dashed p-6"
             >
-              <div className="flex justify-between gap-4 text-xs uppercase tracking-wider text-soft-gray">
+              <div className="shipping-label-kicker flex justify-between gap-4 text-xs uppercase tracking-wider">
                 <span>Order {l.orderId.slice(0, 8)}</span>
                 <span>{l.status}</span>
               </div>
               <div className="mt-4 grid gap-6 sm:grid-cols-2">
                 <div>
-                  <p className="text-[11px] font-semibold uppercase tracking-wider text-soft-gray">
+                  <p className="shipping-label-kicker text-[11px] font-semibold uppercase tracking-wider">
                     From
                   </p>
-                  <pre className="mt-2 whitespace-pre-wrap font-sans text-sm leading-relaxed">
+                  <pre className="shipping-label-address mt-2 whitespace-pre-wrap font-sans text-sm leading-relaxed">
                     {block(l.from)}
                   </pre>
                 </div>
                 <div>
-                  <p className="text-[11px] font-semibold uppercase tracking-wider text-soft-gray">
+                  <p className="shipping-label-kicker text-[11px] font-semibold uppercase tracking-wider">
                     To
                   </p>
-                  <pre className="mt-2 whitespace-pre-wrap font-sans text-sm leading-relaxed">
+                  <pre className="shipping-label-address mt-2 whitespace-pre-wrap font-sans text-sm leading-relaxed">
                     {block(l.to) || l.email}
                   </pre>
-                  <p className="mt-2 text-xs text-muted">{l.email}</p>
+                  <p className="shipping-label-email mt-2 text-xs">{l.email}</p>
                 </div>
               </div>
             </article>

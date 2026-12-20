@@ -184,3 +184,39 @@ input::placeholder,
 textarea::placeholder {
   color: color-mix(in srgb, var(--muted) 85%, transparent);
 }
+
+/*
+ * Shipping labels sit on a white card. Theme tokens such as --charcoal,
+ * --muted, and --soft-gray are light colors for the dark page, so they
+ * disappear on that card. Use explicit dark ink on screen and in print.
+ */
+.shipping-label-card {
+  background: #ffffff;
+  color: #111827;
+  border-color: #4b5563;
+}
+
+.shipping-label-kicker,
+.shipping-label-email {
+  color: #374151;
+}
+
+.shipping-label-address,
+.shipping-label-card pre {
+  color: #111827;
+}
+
+@media print {
+  .shipping-label-card {
+    background: #ffffff !important;
+    color: #111827 !important;
+    border-color: #111827 !important;
+    -webkit-print-color-adjust: exact;
+    print-color-adjust: exact;
+  }
+
+  .shipping-label-card,
+  .shipping-label-card * {
+    color: #111827 !important;
+  }
+}
