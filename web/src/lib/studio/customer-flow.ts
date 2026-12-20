@@ -53,6 +53,8 @@ export type StudioSettingsInput = {
   wordColorHex?: string | null;
   loopSide?: CustomerLoopSide | LoopSide | string | null;
   loopDiameterMm?: number | string | null;
+  logoWidthPx?: number | null;
+  logoHeightPx?: number | null;
   borderEnabled?: boolean;
   borderName?: string | null;
   borderHex?: string | null;
@@ -123,9 +125,23 @@ export function composeStudioInstructions(input: StudioSettingsInput): string {
   const words = input.words?.trim() ?? "";
   const changes = input.changes?.trim() ?? "";
   const loopSide = resolveCustomerLoopSide(input.loopSide);
+  const logoWidthPx =
+    typeof input.logoWidthPx === "number" && input.logoWidthPx > 0
+      ? Math.round(input.logoWidthPx)
+      : null;
+  const logoHeightPx =
+    typeof input.logoHeightPx === "number" && input.logoHeightPx > 0
+      ? Math.round(input.logoHeightPx)
+      : null;
+  const logoSizeNote =
+    logoWidthPx && logoHeightPx
+      ? ` The uploaded logo is ${logoWidthPx} by ${logoHeightPx} pixels.`
+      : "";
   const shapeLabel =
     input.shape === "corner"
-      ? "square plate with sharp corners"
+      ? input.hasLogo
+        ? `rectangle plate with sharp corners, sized to the uploaded logo's width, height, and proportions.${logoSizeNote} A wide logo needs a wide plate and a tall logo needs a tall plate. Do not make the plate square unless the logo itself is square.`
+        : "rectangle plate with sharp corners, sized to the requested words. Do not make the plate square unless the words themselves form a square."
       : input.shape === "rounded"
         ? "rounded rectangle plate"
         : "contour plate that follows the subject outline";

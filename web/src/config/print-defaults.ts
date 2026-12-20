@@ -12,6 +12,13 @@
  */
 export const AMS_MAX_FILAMENT_COLORS = 4 as const;
 
+/**
+ * Printed body thickness required by the live catalog (exactly 4 mm).
+ * Cart checkout must send this value. `PRINT_DEFAULTS.thicknessMm` is the
+ * 2 mm 2D backing used for eventual conversion, which the catalog rejects.
+ */
+export const CATALOG_THICKNESS_MM = 4 as const;
+
 export const PRINT_DEFAULTS = {
   /** Default footprint; spec max overall width is 75 mm. */
   widthMm: 75,

@@ -4,6 +4,7 @@ import { requireStudioUser } from "@/lib/studio/authz";
 import { resolveStudioSession } from "@/lib/studio/session";
 import { getPublicSupabaseEnv } from "@/lib/env";
 import { createClient } from "@/lib/supabase/server";
+import { nfcFromDesignConfiguration } from "@/lib/studio/nfc";
 
 export const dynamic = "force-dynamic";
 
@@ -52,11 +53,23 @@ export async function POST(request: Request) {
   }
 
   const supabase = await createClient();
+  const { data: design } = await supabase
+    .from("designs")
+    .select("configuration, user_id")
+    .eq("id", parsed.designId)
+    .maybeSingle();
+  const nfc =
+    design?.user_id === authz.user.id
+      ? nfcFromDesignConfiguration(design.configuration)
+      : { enabled: false, targetUrl: null };
+  const nfcNote = nfc.enabled
+    ? ` NFC tag requested. Link: ${nfc.targetUrl ?? "(missing)"}.`
+    : " No NFC tag.";
   await supabase.from("customer_messages").insert({
     user_id: authz.user.id,
     email: authz.user.email ?? null,
     subject: "New design confirmed",
-    body: `Customer confirmed design ${parsed.designId} for MakerWorld handoff.`,
+    body: `Customer confirmed design ${parsed.designId} for MakerWorld handoff.${nfcNote}`,
     status: "open",
   });
 

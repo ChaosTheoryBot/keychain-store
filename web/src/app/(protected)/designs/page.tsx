@@ -5,6 +5,7 @@ import { getPublicSupabaseEnv } from "@/lib/env";
 import { createClient, getSessionUser } from "@/lib/supabase/server";
 import { createSignedUrl } from "@/lib/storage/signed-url";
 import { studioConfig } from "@/config/studio";
+import { customerPreviewAssetId } from "@/lib/studio/customer-preview";
 
 export const dynamic = "force-dynamic";
 
@@ -31,7 +32,10 @@ export default async function DesignsPage() {
   const rows = [];
   for (const d of designs ?? []) {
     let previewUrl: string | null = null;
-    const assetId = d.approved_asset_id as string | null;
+    const assetId = customerPreviewAssetId({
+      approvedAssetId: d.approved_asset_id as string | null,
+      configuration: d.configuration,
+    });
     if (assetId) {
       const { data: asset } = await supabase
         .from("uploaded_assets")

@@ -4,6 +4,7 @@ import { studioConfig } from "@/config/studio";
 import { createSignedUrl } from "@/lib/storage/signed-url";
 import { getPublicSupabaseEnv } from "@/lib/env";
 import { resolveStudioSession } from "@/lib/studio/session";
+import { customerPreviewAssetId } from "@/lib/studio/customer-preview";
 import { createClient } from "@/lib/supabase/server";
 
 export const dynamic = "force-dynamic";
@@ -42,18 +43,11 @@ export async function GET() {
 
   const withPreviews = await Promise.all(
     (designs ?? []).map(async (design) => {
-      const cfg = (design.configuration ?? {}) as {
-        latestAssetId?: string;
-        colors?: unknown;
-        warnings?: unknown;
-        style?: string;
-        conversion?: { convertedAssetId?: string | null };
-      };
       let previewUrl: string | null = null;
-      const assetId =
-        cfg.conversion?.convertedAssetId ??
-        design.approved_asset_id ??
-        cfg.latestAssetId;
+      const assetId = customerPreviewAssetId({
+        approvedAssetId: design.approved_asset_id as string | null,
+        configuration: design.configuration,
+      });
       if (assetId) {
         const { data: asset } = await supabase
           .from("uploaded_assets")

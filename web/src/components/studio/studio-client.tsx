@@ -3,6 +3,8 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { DEFAULT_STUDIO_STYLE } from "@/config/studio";
 import { snapHexToInventory } from "@/config/filament-inventory";
+import { NFC_SURCHARGE_CENTS, formatUsd } from "@/config/pricing-2d";
+import { studioNfcLinkIssue } from "@/lib/studio/nfc";
 import { DEFAULT_EDITOR_SETTINGS } from "@/lib/studio/editor-settings";
 import { GenerationProgress } from "@/components/studio/generation-progress";
 import { LogoColorPreview } from "@/components/studio/logo-color-preview";
@@ -95,6 +97,8 @@ export function StudioClient({ signedIn, userEmail }: Props) {
   const [wordColor, setWordColor] = useState("#F5F5F0");
   const [borderEnabled, setBorderEnabled] = useState(false);
   const [borderColor, setBorderColor] = useState("#F5F5F0");
+  const [nfcEnabled, setNfcEnabled] = useState(false);
+  const [nfcUrl, setNfcUrl] = useState("");
   const [logoRgba, setLogoRgba] = useState<Uint8Array | null>(null);
   const [logoAnalysis, setLogoAnalysis] = useState<LogoColorAnalysis | null>(
     null,
@@ -231,6 +235,11 @@ export function StudioClient({ signedIn, userEmail }: Props) {
       );
       return null;
     }
+    const nfcIssue = studioNfcLinkIssue(nfcEnabled, nfcUrl);
+    if (nfcIssue) {
+      setError(nfcIssue.message);
+      return null;
+    }
 
     const generatedLogoKey = currentLogoKey;
     const generatedWords = words.trim();
@@ -253,6 +262,8 @@ export function StudioClient({ signedIn, userEmail }: Props) {
     form.set("loopSide", loopSide);
     form.set("borderEnabled", borderEnabled ? "1" : "0");
     if (borderEnabled) form.set("borderColor", borderColor);
+    form.set("nfcEnabled", nfcEnabled ? "1" : "0");
+    if (nfcEnabled) form.set("nfcUrl", nfcUrl.trim());
     if (words.trim()) form.set("wordColor", wordColor);
     if (regenerate && changes.trim()) form.set("changes", changes.trim());
     if (regenerate && result?.designId) form.set("designId", result.designId);
@@ -324,6 +335,11 @@ export function StudioClient({ signedIn, userEmail }: Props) {
       );
       return;
     }
+    const nfcIssue = studioNfcLinkIssue(nfcEnabled, nfcUrl);
+    if (nfcIssue) {
+      setError(nfcIssue.message);
+      return;
+    }
 
     setError(null);
     setBusy(true);
@@ -347,6 +363,8 @@ export function StudioClient({ signedIn, userEmail }: Props) {
         backingColor: backgroundColor,
         borderEnabled,
         borderColor: borderEnabled ? borderColor : undefined,
+        nfcEnabled,
+        nfcUrl: nfcEnabled ? nfcUrl.trim() : null,
         loopDiameterMm: DEFAULT_EDITOR_SETTINGS.loopDiameterMm,
         bridgeThicknessMm: DEFAULT_EDITOR_SETTINGS.bridgeThicknessMm,
         shapeStyle: editor.shapeStyle,
@@ -408,8 +426,13 @@ export function StudioClient({ signedIn, userEmail }: Props) {
   });
   const overColorLimit = designExceedsColorLimit(designColors);
   const logoReady = !logoFile || (Boolean(logoAnalysis) && !logoAnalyzing);
+  const nfcIssue = studioNfcLinkIssue(nfcEnabled, nfcUrl);
+  const nfcReady = nfcIssue == null;
   const canGenerate =
-    hasLogoOrWords(Boolean(logoFile), words) && logoReady && !overColorLimit;
+    hasLogoOrWords(Boolean(logoFile), words) &&
+    logoReady &&
+    !overColorLimit &&
+    nfcReady;
   const inputsChanged = studioDesignInputsChanged(generatedInputs, {
     logoKey: currentLogoKey,
     words,
@@ -422,7 +445,12 @@ export function StudioClient({ signedIn, userEmail }: Props) {
   });
   const canGenerateAgain = step === "result" && inputsChanged;
   const canConfirm =
-    signedIn && !busy && !confirmed && result != null && !overColorLimit;
+    signedIn &&
+    !busy &&
+    !confirmed &&
+    result != null &&
+    !overColorLimit &&
+    nfcReady;
   const configureHref = result
     ? `/configure?design=${encodeURIComponent(result.designId)}&shape=${encodeURIComponent(editor.plateShape)}&roundness=${encodeURIComponent(String(editor.cornerRoundness))}&loop=${encodeURIComponent(loopSide)}`
     : "/configure";
@@ -698,6 +726,65 @@ export function StudioClient({ signedIn, userEmail }: Props) {
             ) : null}
           </fieldset>
 
+          <fieldset>
+            <legend className="text-sm font-medium text-charcoal">NFC tag</legend>
+            <p className="mt-1 text-xs text-muted">
+              Add a thin NFC sticker so the keychain can open a web address you
+              choose. Existing checkout price: +{formatUsd(NFC_SURCHARGE_CENTS)}{" "}
+              each.
+            </p>
+            <div className="mt-2 flex flex-wrap gap-2">
+              <button
+                type="button"
+                onClick={() => {
+                  setNfcEnabled(false);
+                  setConfirmed(false);
+                }}
+                className={`min-h-12 rounded-full px-5 py-3 text-sm font-semibold ${
+                  !nfcEnabled
+                    ? "bg-accent text-accent-foreground"
+                    : "border border-border bg-background-elevated text-charcoal"
+                }`}
+              >
+                No
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  setNfcEnabled(true);
+                  setConfirmed(false);
+                }}
+                className={`min-h-12 rounded-full px-5 py-3 text-sm font-semibold ${
+                  nfcEnabled
+                    ? "bg-accent text-accent-foreground"
+                    : "border border-border bg-background-elevated text-charcoal"
+                }`}
+              >
+                Yes
+              </button>
+            </div>
+            {nfcEnabled ? (
+              <label className="mt-3 block text-sm font-medium text-charcoal">
+                NFC link
+                <input
+                  type="url"
+                  inputMode="url"
+                  value={nfcUrl}
+                  onChange={(e) => {
+                    setNfcUrl(e.target.value);
+                    setConfirmed(false);
+                  }}
+                  placeholder="https://yoursite.com"
+                  className="mt-2 w-full rounded-xl border border-border bg-background-elevated px-3 py-2.5 text-sm outline-none ring-accent focus:ring-2"
+                  aria-required="true"
+                />
+                <span className="mt-1 block text-xs font-normal text-muted">
+                  Required. Enter the web address this tag should open.
+                </span>
+              </label>
+            ) : null}
+          </fieldset>
+
           <p className="text-xs text-muted">
             Design colors: {designColors.length} of 4
           </p>
@@ -767,6 +854,11 @@ export function StudioClient({ signedIn, userEmail }: Props) {
           {step === "settings" && !hasLogoOrWords(Boolean(logoFile), words) ? (
             <p className="self-center text-sm text-muted">
               Add a logo, words, or both to generate.
+            </p>
+          ) : null}
+          {nfcIssue ? (
+            <p className="self-center text-sm text-amber-800" role="status">
+              {nfcIssue.message}
             </p>
           ) : null}
           {canGenerateAgain ? (
