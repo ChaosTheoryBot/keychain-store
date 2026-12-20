@@ -130,7 +130,7 @@ export function OrderDetailClient({ detail }: Props) {
         body = await res.json().catch(() => ({}));
       }
       if (!res.ok) {
-        setError(body.error ?? `Reject failed (${res.status})`);
+        setError(body.error ?? `Could not reject order (${res.status})`);
         return;
       }
       router.refresh();

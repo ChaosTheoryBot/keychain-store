@@ -35,32 +35,43 @@ export async function POST(request: Request, ctx: Ctx) {
     return NextResponse.json({ error: "Invalid body" }, { status: 400 });
   }
 
-  const supabase = createServiceRoleClient() ?? (await createClient());
-  const stripe = getStripe();
+  try {
+    const supabase = createServiceRoleClient() ?? (await createClient());
+    const stripe = getStripe();
 
-  const result = await rejectOwnerOrder(supabase, stripe, {
-    orderId,
-    actorId: authz.user.id,
-    confirmRefund,
-  });
+    const result = await rejectOwnerOrder(supabase, stripe, {
+      orderId,
+      actorId: authz.user.id,
+      confirmRefund,
+    });
 
-  if (!result.ok) {
+    if (!result.ok) {
+      return NextResponse.json(
+        {
+          error: result.error,
+          code: result.code,
+          orderStatus: result.orderStatus ?? null,
+        },
+        { status: result.status },
+      );
+    }
+
+    return NextResponse.json({
+      ok: true,
+      orderId: result.orderId,
+      status: result.status,
+      refunded: result.refunded,
+      alreadyProcessed: result.alreadyProcessed,
+      amountRefundedCents: result.amountRefundedCents,
+    });
+  } catch (err) {
+    const message =
+      err instanceof Error && err.message
+        ? err.message
+        : "Could not reject order";
     return NextResponse.json(
-      {
-        error: result.error,
-        code: result.code,
-        orderStatus: result.orderStatus ?? null,
-      },
-      { status: result.status },
+      { error: message, code: "reject_failed" },
+      { status: 500 },
     );
   }
-
-  return NextResponse.json({
-    ok: true,
-    orderId: result.orderId,
-    status: result.status,
-    refunded: result.refunded,
-    alreadyProcessed: result.alreadyProcessed,
-    amountRefundedCents: result.amountRefundedCents,
-  });
 }

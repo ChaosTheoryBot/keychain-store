@@ -20,6 +20,9 @@ export function getStripe(): Stripe | null {
       apiVersion: "2026-02-25.clover",
       typescript: true,
       appInfo: { name: "keychain-store", version: "0.4.1" },
+      // Default Node HTTP hangs on Cloudflare Workers and the runtime cancels
+      // the request ("code had hung and would never generate a response").
+      httpClient: Stripe.createFetchHttpClient(),
     });
   }
   return stripeSingleton;

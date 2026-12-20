@@ -1,5 +1,9 @@
 import { afterEach, describe, expect, it } from "vitest";
 import {
+  getStripe,
+  resetStripeClientForTests,
+} from "@/lib/stripe/client";
+import {
   assertStripeSafeForEnvironment,
   getStripeEnv,
   isStripeTestMode,
@@ -20,6 +24,7 @@ afterEach(() => {
     else process.env[k] = saved[k];
     delete saved[k];
   }
+  resetStripeClientForTests();
 });
 
 function setEnv(partial: Partial<Record<(typeof KEYS)[number], string>>) {
@@ -63,5 +68,17 @@ describe("Stripe env / test-mode guards", () => {
       NEXT_PUBLIC_STRIPE_PUBLISHABLE_KEY: "",
     });
     expect(getStripeEnv().publishableKey).toBe("pk_test_alias_not_real");
+  });
+
+  it("uses the fetch HTTP client so Cloudflare Workers can call Stripe", () => {
+    setEnv({
+      STRIPE_SECRET_KEY: "sk_test_placeholder_not_real",
+    });
+    const stripe = getStripe();
+    expect(stripe).not.toBeNull();
+    const httpClient = stripe!.getApiField("httpClient") as {
+      getClientName: () => string;
+    };
+    expect(httpClient.getClientName()).toBe("fetch");
   });
 });

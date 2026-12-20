@@ -132,7 +132,9 @@ export function OrdersAdminClient({ orders }: { orders: AdminOrderRow[] }) {
           data = await res.json().catch(() => ({}));
         }
         if (!res.ok) {
-          setMessage(data.error ?? "Could not reject order");
+          setMessage(
+            data.error ?? `Could not reject order (${res.status})`,
+          );
           return;
         }
         window.location.reload();

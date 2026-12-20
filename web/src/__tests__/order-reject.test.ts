@@ -295,6 +295,42 @@ describe("owner order reject", () => {
     expect(db.__tables.payments).toHaveLength(0);
   });
 
+  it("returns a migration error when orders.is_test cannot be loaded", async () => {
+    const db = {
+      from() {
+        return {
+          select() {
+            return {
+              eq() {
+                return {
+                  maybeSingle: async () => ({
+                    data: null,
+                    error: {
+                      message: "column orders.is_test does not exist",
+                    },
+                  }),
+                };
+              },
+            };
+          },
+        };
+      },
+    };
+    const stripe = mockStripe();
+    const result = await rejectOwnerOrder(db as never, stripe, {
+      orderId: unpaidOrder.id,
+      actorId: owner.id,
+    });
+    expect(result.ok).toBe(false);
+    if (!result.ok) {
+      expect(result.code).toBe("migration_required");
+      expect(result.status).toBe(503);
+      expect(result.error).toMatch(/20261214220000_orders_is_test/);
+    }
+    expect(stripe.refundsCreate).not.toHaveBeenCalled();
+    expect(stripe.expire).not.toHaveBeenCalled();
+  });
+
   it("requires confirmation before refunding a paid order", async () => {
     const db = createMemorySupabase({ order: paidOrder });
     const stripe = mockStripe({ sessionPaid: true });
