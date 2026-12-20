@@ -25,7 +25,8 @@ export type PipelineWarning =
       detail?: { toleranceMm?: number; pixelsChanged?: number };
     }
   | { code: "background_ambiguous"; message: string }
-  | { code: "logo_preserved"; message: string };
+  | { code: "logo_preserved"; message: string }
+  | { code: "logo_simplified"; message: string };
 
 export type ManufacturableArtwork = {
   width: number;

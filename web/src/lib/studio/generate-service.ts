@@ -9,6 +9,7 @@ import { prepareManufacturableArtwork } from "@/lib/image-pipeline/simplify";
 import type { PipelineWarning } from "@/lib/image-pipeline/types";
 import { decodeAndValidateUpload, encodePng } from "@/lib/uploads/decode";
 import { fitRgbaToMaxEdge } from "@/lib/image-pipeline/fit-rgba";
+import { simplifyUploadedLogoIfNeeded } from "@/lib/image-pipeline/flatten-logo";
 import { flattenLogoOntoContrast } from "@/lib/studio/logo-visibility";
 import type { GenerationStageId } from "@/lib/studio/generation-stages";
 import {
@@ -148,6 +149,7 @@ export async function runStudioGeneration(
     null;
 
   let uploadQuality: QualityAssessment | null = null;
+  let logoSimplified = false;
   const completedStages: GenerationStageId[] = ["validate"];
 
   if (input.sourceBytes && input.sourceBytes.length > 0) {
@@ -169,9 +171,15 @@ export async function runStudioGeneration(
       sourceDecoded.widthPx,
       sourceDecoded.heightPx,
     );
+    const simplified = simplifyUploadedLogoIfNeeded(
+      fitted.rgba,
+      fitted.width,
+      fitted.height,
+    );
+    logoSimplified = simplified.simplified;
     sourceDecoded = {
       ...sourceDecoded,
-      rgba: fitted.rgba,
+      rgba: simplified.rgba,
       widthPx: fitted.width,
       heightPx: fitted.height,
     };
@@ -181,6 +189,29 @@ export async function runStudioGeneration(
       height: sourceDecoded.heightPx,
       targetWidthMm: 40,
     });
+    // After a photo/gradient flatten — or on an already-flat logo — do not
+    // stop the customer with the old photo/gradient message. Low contrast on a
+    // now-flat logo is a warning so a usable simplified upload can continue.
+    if (uploadQuality.metrics.uniqueColorsApprox <= 120) {
+      for (const reason of uploadQuality.reasons) {
+        if (
+          reason.severity === "reject" &&
+          (reason.code === "photo_like" || reason.code === "low_contrast")
+        ) {
+          reason.severity = "warning";
+        }
+      }
+      const hasReject = uploadQuality.reasons.some((r) => r.severity === "reject");
+      const hasWarn = uploadQuality.reasons.some((r) => r.severity === "warning");
+      uploadQuality = {
+        ...uploadQuality,
+        outcome: hasReject
+          ? "reject"
+          : hasWarn
+            ? "accept_with_warning"
+            : "accept",
+      };
+    }
     completedStages.push("quality");
     if (uploadQuality.outcome === "reject") {
       const top = uploadQuality.reasons.find((r) => r.severity === "reject");
@@ -609,6 +640,13 @@ export async function runStudioGeneration(
       code: "low_contrast" as const,
       message: r.message,
     }));
+    if (logoSimplified) {
+      qualityWarnings.unshift({
+        code: "logo_simplified",
+        message:
+          "This upload was simplified into solid colors so it can be used as a logo. The words and graphic were kept.",
+      });
+    }
 
     return {
       ok: true,
