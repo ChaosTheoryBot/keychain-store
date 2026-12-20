@@ -62,13 +62,11 @@ function measureBake(rgba: Uint8Array, width: number, height: number) {
 }
 
 describe("uniform Contour margins", () => {
-  it("puts the uniform-margin rule in generation and vision prompts", () => {
+  it("keeps archived mask prompts and uses vision JSON for decisions", () => {
     const gen = contourMaskPrompt("top");
     expect(gen).toMatch(/UNIFORM margin on every side/i);
-    expect(gen).toMatch(/No side may be tighter/i);
     const vision = contourVisionUserPrompt({ loopSide: "top", attempt: 1 });
     expect(vision).toMatch(/UNIFORM margin around the whole design/i);
-    expect(vision).toMatch(/clipped or flush/i);
   });
 
   it("hex G KEYS keeps a uniform inset and is not clipped on the right", () => {

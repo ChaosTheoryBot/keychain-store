@@ -100,7 +100,7 @@ export async function runStudioGeneration(
   const gate = await gateGeneration(supabase, input.userId, {
     isAuthenticated: true,
     role: input.user?.role ?? null,
-    plainLogo: Boolean(input.plainLogo),
+    plainLogo: Boolean(input.plainLogo || input.sourceBytes?.length),
   });
   if (!gate.ok) {
     return {
@@ -178,8 +178,11 @@ export async function runStudioGeneration(
     }
   }
 
-  const resolved = input.plainLogo ? null : resolveImageGenerator();
-  if (!input.plainLogo) {
+  const preserveUpload = Boolean(input.sourceBytes?.length);
+  // Uploaded logos are never sent to image generation or edit.
+  const resolved =
+    input.plainLogo || preserveUpload ? null : resolveImageGenerator();
+  if (!input.plainLogo && !preserveUpload) {
     if (!resolved || !resolved.ok) {
       return {
         ok: false,
@@ -194,7 +197,8 @@ export async function runStudioGeneration(
     }
   }
 
-  const modelId = input.plainLogo
+  const preserveUploadEarly = Boolean(input.sourceBytes?.length);
+  const modelId = input.plainLogo || preserveUploadEarly
     ? "plain_logo"
     : resolved && resolved.ok
       ? resolved.generator.id
@@ -211,16 +215,22 @@ export async function runStudioGeneration(
           user_id: input.userId,
           title: prompt.slice(0, 80),
           status: "generating",
-          input_mode: input.plainLogo
-            ? "photo_upload"
-            : sourceDecoded
+          input_mode:
+            input.plainLogo || input.sourceBytes?.length
               ? "photo_upload"
               : "ai_prompt",
           prompt,
           configuration: {
             style: input.style,
             maxColors: input.maxColors ?? studioConfig.maxColorsDefault,
-            mode: input.plainLogo ? "plain_logo" : "ai",
+            mode: input.plainLogo
+              ? "plain_logo"
+              : input.sourceBytes?.length
+                ? "preserve_upload"
+                : "ai",
+            preserveOriginalPixels: Boolean(
+              input.plainLogo || input.sourceBytes?.length,
+            ),
             pivot: "2d_makerworld",
           },
         })
@@ -289,10 +299,12 @@ export async function runStudioGeneration(
         token_usage: {
           style: input.style,
           plainLogo: Boolean(input.plainLogo),
+          preserveOriginalPixels: Boolean(input.sourceBytes?.length),
         },
-        cost_cents_estimate: input.plainLogo
-          ? 0
-          : studioConfig.limits.estimatedCostCentsPerGeneration,
+        cost_cents_estimate:
+          input.plainLogo || input.sourceBytes?.length
+            ? 0
+            : studioConfig.limits.estimatedCostCentsPerGeneration,
       })
       .select("id")
       .single();
@@ -317,11 +329,11 @@ export async function runStudioGeneration(
   try {
     completedStages.push("prompt");
     let aiResult: ImageGenerationResult;
-    if (input.plainLogo) {
+    if (input.plainLogo || (input.sourceBytes && sourceDecoded?.ok)) {
       if (!sourceDecoded || !sourceDecoded.ok || !input.sourceBytes) {
-        throw new Error("Plain logo source missing after validation.");
+        throw new Error("Uploaded logo source missing after validation.");
       }
-      // Encode validated RGBA as PNG for the shared pipeline.
+      // Keep the uploaded pixels. Never restyle or redraw an upload.
       const png = new PNG({
         width: sourceDecoded.widthPx,
         height: sourceDecoded.heightPx,
@@ -343,13 +355,6 @@ export async function runStudioGeneration(
         style: input.style,
         maxColors: input.maxColors,
         requestId: generationId!,
-        sourceImage:
-          input.sourceBytes && sourceDecoded && sourceDecoded.ok
-            ? {
-                bytes: input.sourceBytes,
-                mimeType: sourceDecoded.mimeType,
-              }
-            : undefined,
       });
     }
     completedStages.push("generate");
@@ -357,19 +362,43 @@ export async function runStudioGeneration(
     const inventory = await loadFilaments(supabase);
     const artworkRgba = await rgbaFromPngOrSource(aiResult.bytes, sourceDecoded);
 
+    const preservePixels = Boolean(input.plainLogo || input.sourceBytes?.length);
     const prepared = prepareManufacturableArtwork({
       rgba: artworkRgba.rgba,
       width: artworkRgba.width,
       height: artworkRgba.height,
       maxColors: input.maxColors,
       inventory,
+      preserveOriginalPixels: preservePixels,
     });
     completedStages.push("quantize");
 
     let previewUrl: string | null = null;
     let assetId: string | null = null;
+    let originalUploadPath: string | null = null;
 
     if (supabase && designId && generationId) {
+      if (preservePixels && sourceDecoded?.ok && input.sourceBytes) {
+        const originalPng = new PNG({
+          width: sourceDecoded.widthPx,
+          height: sourceDecoded.heightPx,
+        });
+        originalPng.data = Buffer.from(sourceDecoded.rgba);
+        const originalBytes = PNG.sync.write(originalPng);
+        const originalPath = buildUserObjectPath(
+          input.userId,
+          "original-upload.png",
+        );
+        const originalUploaded = await uploadPrivateBytes(supabase, {
+          bucket: studioConfig.storage.outputsBucket,
+          path: originalPath,
+          bytes: originalBytes,
+          contentType: "image/png",
+        });
+        if (!("error" in originalUploaded)) {
+          originalUploadPath = originalPath;
+        }
+      }
       const path = buildUserObjectPath(input.userId, "artwork.png");
       const uploaded = await uploadPrivateBytes(supabase, {
         bucket: studioConfig.storage.outputsBucket,
@@ -438,7 +467,15 @@ export async function runStudioGeneration(
             colors: prepared.colors,
             warnings: prepared.warnings,
             latestAssetId: asset.id,
-            mode: input.plainLogo ? "plain_logo" : "ai",
+            mode: input.plainLogo
+              ? "plain_logo"
+              : input.sourceBytes?.length
+                ? "preserve_upload"
+                : "ai",
+            preserveOriginalPixels: Boolean(
+              input.plainLogo || input.sourceBytes?.length,
+            ),
+            originalUploadPath,
             pivot: "2d_makerworld",
           },
         })

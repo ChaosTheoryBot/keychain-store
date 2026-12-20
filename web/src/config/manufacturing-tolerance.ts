@@ -1,16 +1,16 @@
 /**
  * Shock: 0.4 mm nozzle width = minimum printable feature size and gap
- * at the real keychain footprint. Loop ring wall uses a stronger sensible floor.
+ * at the real keychain footprint. Loop ring wall uses the spec floor.
  */
 
 /** Nozzle / min feature & min gap (mm) at print size. */
 export const MANUFACTURING_TOLERANCE_MM = 0.4;
 
 /**
- * Sensible minimum solid material around the hanging-loop hole.
- * Always ≥ MANUFACTURING_TOLERANCE_MM; owner default stays 3 mm for strength.
+ * Minimum solid material around the hanging-loop hole.
+ * Spec default wall is 2.5 mm; never below nozzle tolerance.
  */
-export const MIN_LOOP_WALL_MM = 3;
+export const MIN_LOOP_WALL_MM = 2.5;
 
 export function clampLoopWallMm(wallMm: number): number {
   return Math.max(MIN_LOOP_WALL_MM, MANUFACTURING_TOLERANCE_MM, wallMm);

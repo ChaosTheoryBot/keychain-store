@@ -45,6 +45,8 @@ export type ConversionInput = {
   forceGeometricContour?: boolean;
   /** Reuse a previously approved Contour bake (must match loop side). */
   precomputedContour?: AiContourResult | null;
+  /** Uploaded logos: keep original foreground pixels through conversion. */
+  preserveOriginalPixels?: boolean;
 };
 
 export type KeychainConversion = {
@@ -107,14 +109,18 @@ export async function convertApprovedImageToKeychainAsync(
     maxColors,
     inventory,
     removeBackground: input.removeBackground ?? PRINT_DEFAULTS.removeBackground,
+    preserveOriginalPixels: Boolean(input.preserveOriginalPixels),
   });
   const decoded = PNG.sync.read(prepared.png);
   const holePlacement =
     input.holePlacement === "left" ||
     input.holePlacement === "right" ||
-    input.holePlacement === "bottom"
+    input.holePlacement === "bottom" ||
+    input.holePlacement === "top"
       ? input.holePlacement
-      : ("top" as const);
+      : input.width >= input.height * 1.2
+        ? ("left" as const)
+        : ("top" as const);
 
   let aiContour: AiContourResult | null = null;
   if (
@@ -129,6 +135,7 @@ export async function convertApprovedImageToKeychainAsync(
       logoHeight: decoded.height,
       holePlacement,
       forceGeometric: Boolean(input.forceGeometricContour),
+      preserveOriginalPixels: Boolean(input.preserveOriginalPixels),
     });
   }
 
@@ -162,6 +169,7 @@ function bakeConversion(
       inventory,
       removeBackground:
         input.removeBackground ?? PRINT_DEFAULTS.removeBackground,
+      preserveOriginalPixels: Boolean(input.preserveOriginalPixels),
     });
 
   const thicknessMm = PRINT_DEFAULTS.thicknessMm;
@@ -169,9 +177,12 @@ function bakeConversion(
   const holePlacement =
     input.holePlacement === "left" ||
     input.holePlacement === "right" ||
-    input.holePlacement === "bottom"
+    input.holePlacement === "bottom" ||
+    input.holePlacement === "top"
       ? input.holePlacement
-      : ("top" as const);
+      : input.width >= input.height * 1.2
+        ? ("left" as const)
+        : ("top" as const);
   const cornerRoundness = Math.min(
     1,
     Math.max(
@@ -205,6 +216,7 @@ function bakeConversion(
       shape,
       cornerRoundness,
       holePlacement,
+      preserveOriginalPixels: Boolean(input.preserveOriginalPixels),
     });
     png = baked.png;
     width = baked.width;

@@ -189,6 +189,12 @@ export async function POST(request: Request) {
     );
   }
 
+  const preserveOriginalPixels = Boolean(
+    prevConfig.preserveOriginalPixels ||
+      prevConfig.mode === "plain_logo" ||
+      prevConfig.mode === "preserve_upload",
+  );
+
   const prepared = prepareManufacturableArtwork({
     rgba: Uint8Array.from(decoded.data),
     width: decoded.width,
@@ -196,6 +202,7 @@ export async function POST(request: Request) {
     maxColors: AMS_MAX_FILAMENT_COLORS,
     inventory: DEFAULT_FILAMENT_INVENTORY,
     removeBackground: true,
+    preserveOriginalPixels,
   });
   const art = PNG.sync.read(prepared.png);
 
@@ -207,6 +214,7 @@ export async function POST(request: Request) {
     logoHeight: art.height,
     holePlacement,
     forceGeometric: Boolean(forceGeometric),
+    preserveOriginalPixels,
   });
 
   if (contour.totalCostCents > 0) {

@@ -27,6 +27,11 @@ export type SimplifyInput = {
   removeBackground?: boolean;
   /** Print width (mm) for 0.4 mm feature/gap scaling. */
   targetWidthMm?: number;
+  /**
+   * Uploaded logos: keep original foreground RGB. Only clear exterior
+   * background. Do not quantize, thicken, or drop isolated pixels.
+   */
+  preserveOriginalPixels?: boolean;
 };
 
 /**
@@ -42,15 +47,48 @@ export function prepareManufacturableArtwork(
   const maxColors = resolveMaxColors(input.maxColors);
   const warnings: PipelineWarning[] = [];
   const shouldRemoveBg = input.removeBackground !== false;
+  const preserve = Boolean(input.preserveOriginalPixels);
 
-  const withBg = shouldRemoveBg
-    ? buildFilledSubjectMask(
-        input.rgba,
-        input.width,
-        input.height,
-        input.bgTolerance ?? 36,
-      ).rgba
-    : new Uint8Array(input.rgba);
+  let withBg: Uint8Array;
+  let backgroundRemoved = false;
+  if (!shouldRemoveBg) {
+    withBg = new Uint8Array(input.rgba);
+  } else {
+    const masked = buildFilledSubjectMask(
+      input.rgba,
+      input.width,
+      input.height,
+      input.bgTolerance ?? 36,
+    );
+    const originalOpaque = countOpaque(input.rgba);
+    // If flood-fill would erase most of a light-on-light logo, keep the upload.
+    if (
+      preserve &&
+      originalOpaque > 0 &&
+      masked.opaqueCount < originalOpaque * 0.2
+    ) {
+      withBg = new Uint8Array(input.rgba);
+      warnings.push({
+        code: "background_ambiguous",
+        message:
+          "Background removal looked unsafe for this logo, so the original pixels were kept. Review the preview before ordering.",
+      });
+    } else {
+      withBg = masked.rgba;
+      backgroundRemoved = true;
+    }
+  }
+
+  if (preserve) {
+    return preserveUploadedArtwork({
+      rgba: withBg,
+      width: input.width,
+      height: input.height,
+      maxColors,
+      warnings,
+      backgroundRemoved,
+    });
+  }
 
   const cleaned = defringeAlphaHalos(
     cleanupEdges(withBg, input.width, input.height),
@@ -153,6 +191,87 @@ export function prepareManufacturableArtwork(
     maxColors,
     warnings,
     backgroundRemoved: shouldRemoveBg,
+  };
+}
+
+function countOpaque(rgba: Uint8Array): number {
+  let n = 0;
+  for (let i = 0; i < rgba.length; i += 4) {
+    if ((rgba[i + 3] ?? 0) >= 32) n++;
+  }
+  return n;
+}
+
+function uniqueOpaqueColors(
+  rgba: Uint8Array,
+): { hex: string; pixelCount: number }[] {
+  const counts = new Map<string, number>();
+  for (let i = 0; i < rgba.length; i += 4) {
+    if ((rgba[i + 3] ?? 0) < 32) continue;
+    const hex = `#${[rgba[i] ?? 0, rgba[i + 1] ?? 0, rgba[i + 2] ?? 0]
+      .map((v) => v.toString(16).padStart(2, "0"))
+      .join("")}`.toUpperCase();
+    counts.set(hex, (counts.get(hex) ?? 0) + 1);
+  }
+  return [...counts.entries()]
+    .sort((a, b) => b[1] - a[1])
+    .map(([hex, pixelCount]) => ({ hex, pixelCount }));
+}
+
+function preserveUploadedArtwork(input: {
+  rgba: Uint8Array;
+  width: number;
+  height: number;
+  maxColors: number;
+  warnings: PipelineWarning[];
+  backgroundRemoved: boolean;
+}): ManufacturableArtwork {
+  const warnings = [...input.warnings];
+  warnings.push({
+    code: "logo_preserved",
+    message:
+      "Uploaded logo pixels were kept. Colors were not remapped and thin details were not rewritten.",
+  });
+
+  const unique = uniqueOpaqueColors(input.rgba);
+  if (unique.length > input.maxColors) {
+    warnings.push({
+      code: "too_many_colors",
+      message: `This logo uses ${unique.length} colors. The preview keeps the original pixels; printing may need a later color plan.`,
+      detail: { count: unique.length, max: input.maxColors },
+    });
+  }
+
+  const edgeRatio = estimateFineDetailRatio(
+    input.rgba,
+    input.width,
+    input.height,
+  );
+  if (edgeRatio > 0.18) {
+    warnings.push({
+      code: "fine_detail",
+      message:
+        "Artwork has fine detail that may not reproduce cleanly at 0.4 mm nozzle size. Prefer bolder shapes.",
+      detail: { edgeRatio },
+    });
+  }
+
+  const colors = unique.slice(0, Math.max(unique.length, 1)).map((c) => ({
+    hex: c.hex,
+    filamentId: null as string | null,
+    filamentName: null as string | null,
+    pixelCount: c.pixelCount,
+  }));
+
+  return {
+    width: input.width,
+    height: input.height,
+    rgba: input.rgba,
+    png: encodePng(input.rgba, input.width, input.height),
+    colors,
+    maxColors: input.maxColors,
+    warnings,
+    backgroundRemoved: input.backgroundRemoved,
   };
 }
 

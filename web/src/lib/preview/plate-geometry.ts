@@ -30,7 +30,7 @@ export type PlatePath = {
 
 export const MIN_PRINTABLE_CORNER_RADIUS_MM = 0.4;
 export const DEFAULT_CORNER_ROUNDNESS = 0.35;
-export const DEFAULT_PLATE_MARGIN_MM = 3;
+export const DEFAULT_PLATE_MARGIN_MM = 1.5;
 
 /** Plate/logo margin must stay ≥ nozzle tolerance (0.4 mm) at print size. */
 export function clampPlateMarginMm(marginMm: number): number {
@@ -105,7 +105,7 @@ export function sizeArtMmForPlate(
     mode?: ShapeMode;
   },
 ): { artWidthMm: number; artHeightMm: number; marginMm: number } {
-  const maxBodyMm = opts?.maxBodyMm ?? 60;
+  const maxBodyMm = opts?.maxBodyMm ?? 75;
   const m = clampPlateMarginMm(opts?.marginMm ?? DEFAULT_PLATE_MARGIN_MM);
   const roundness = opts?.roundness ?? 0;
   const mode = opts?.mode ?? "shape";
