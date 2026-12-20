@@ -354,6 +354,8 @@ export async function POST(request: Request) {
       wordColorName: wordColor?.name,
       wordColorHex: wordColor?.hex,
       loopSide: customerSettings.loopSide,
+      logoWidthPx: decodedLogo?.widthPx,
+      logoHeightPx: decodedLogo?.heightPx,
       borderEnabled: customerSettings.borderEnabled,
       borderName: borderColor?.name,
       borderHex: borderColor?.hex,

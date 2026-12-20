@@ -64,4 +64,50 @@ describe("image generator factory", () => {
     }
     expect(result.revisedPrompt).toMatch(/Use ONLY these store colors/i);
   });
+
+  it("draws a corner mock plate from a wide logo instead of a square", async () => {
+    vi.stubEnv("NODE_ENV", "development");
+    const source = new PNG({ width: 160, height: 40 });
+    for (let i = 0; i < source.width * source.height; i++) {
+      source.data[i * 4] = 27;
+      source.data[i * 4 + 1] = 42;
+      source.data[i * 4 + 2] = 74;
+      source.data[i * 4 + 3] = 255;
+    }
+    const gen = new DevOnlyMockImageGenerator();
+    const result = await gen.generate({
+      prompt:
+        "Plate shape: rectangle plate with sharp corners, sized to the uploaded logo's width, height, and proportions.",
+      style: "Clean logo",
+      requestId: "mock-corner-wide",
+      sourceImage: {
+        bytes: PNG.sync.write(source),
+        mimeType: "image/png",
+      },
+      allowedColors: FILAMENT_INVENTORY.map((sku) => ({
+        name: sku.name,
+        hex: sku.hex,
+      })),
+    });
+    const png = PNG.sync.read(Buffer.from(result.bytes));
+    expect(png.width).toBeGreaterThan(png.height);
+
+    let minX = png.width;
+    let maxX = 0;
+    let minY = png.height;
+    let maxY = 0;
+    for (let y = 0; y < png.height; y++) {
+      for (let x = 0; x < png.width; x++) {
+        if ((png.data[(y * png.width + x) * 4 + 3] ?? 0) < 200) continue;
+        minX = Math.min(minX, x);
+        maxX = Math.max(maxX, x);
+        minY = Math.min(minY, y);
+        maxY = Math.max(maxY, y);
+      }
+    }
+    const plateW = maxX - minX + 1;
+    const plateH = maxY - minY + 1;
+    expect(plateW).toBeGreaterThan(plateH);
+    expect(plateW / plateH).toBeGreaterThan(1.3);
+  });
 });
