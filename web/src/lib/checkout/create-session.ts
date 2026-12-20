@@ -1,7 +1,5 @@
 import type { SupabaseClient } from "@supabase/supabase-js";
 import type Stripe from "stripe";
-import { PRINT_DEFAULTS } from "@/config/print-defaults";
-import { DEFAULT_PRODUCT_ID } from "@/config/product";
 import { CUSTOM_QUOTE_MIN_QTY } from "@/config/pricing-2d";
 import { getCheckoutShippingOptions } from "@/config/shipping-rates";
 import {
@@ -26,17 +24,12 @@ import {
 } from "@/lib/env";
 import type { SessionUser } from "@/lib/auth/guards";
 import { loadAvailableFilaments } from "@/lib/studio/load-filaments";
+import {
+  cartLineToConfiguration,
+  type CheckoutLineInput,
+} from "./cart-line-configuration";
 
-export type CheckoutLineInput = {
-  designId?: string | null;
-  quantity: number;
-  nfcEnabled: boolean;
-  nfcUrl?: string | null;
-  notes?: string;
-  shape?: "contour" | "shape" | string | null;
-  cornerRoundness?: number | null;
-  holePlacement?: "top" | "left" | "right" | "bottom" | string | null;
-};
+export type { CheckoutLineInput };
 
 export type CreateCheckoutInput = {
   email: string;
@@ -76,55 +69,13 @@ function siteOrigin(): string {
   return "http://localhost:3000";
 }
 
-function lineToConfiguration(
-  line: CheckoutLineInput,
-  shippingAddress: Record<string, unknown> | null,
-): unknown {
-  const shape = line.shape === "shape" ? "shape" : "contour";
-  const holePlacement =
-    line.holePlacement === "left" ||
-    line.holePlacement === "right" ||
-    line.holePlacement === "bottom"
-      ? line.holePlacement
-      : "top";
-  const cornerRoundness = Math.min(
-    1,
-    Math.max(
-      0,
-      typeof line.cornerRoundness === "number" ? line.cornerRoundness : 0.35,
-    ),
-  );
-  return {
-    productId: DEFAULT_PRODUCT_ID,
-    designId: line.designId ?? undefined,
-    quantity: line.quantity,
-    shape,
-    holePlacement,
-    cornerRoundness,
-    size: {
-      widthMm: PRINT_DEFAULTS.widthMm,
-      heightMm: PRINT_DEFAULTS.heightMm,
-      thicknessMm: PRINT_DEFAULTS.thicknessMm,
-    },
-    nfc: {
-      enabled: Boolean(line.nfcEnabled),
-      targetUrl: line.nfcEnabled ? (line.nfcUrl?.trim() ?? null) : null,
-      mountType: "surface",
-    },
-    notes: line.notes?.trim() || undefined,
-    shippingAddress: shippingAddress ?? undefined,
-    pivot: "2d_makerworld",
-    text: "",
-  };
-}
-
 function normalizeLines(input: CreateCheckoutInput): unknown[] {
   if (Array.isArray(input.lines) && input.lines.length > 0) {
     const shipping =
       input.shippingAddress && typeof input.shippingAddress === "object"
         ? input.shippingAddress
         : null;
-    return input.lines.map((line) => lineToConfiguration(line, shipping));
+    return input.lines.map((line) => cartLineToConfiguration(line, shipping));
   }
   if (input.configuration != null) {
     return [input.configuration];

@@ -10,7 +10,10 @@ import { loadPricingDiscounts, loadPricingTiers } from "@/lib/pricing/load";
 import { getPublicSupabaseEnv } from "@/lib/env";
 import { createClient } from "@/lib/supabase/server";
 import { DEFAULT_PRODUCT_ID } from "@/config/product";
-import { PRINT_DEFAULTS } from "@/config/print-defaults";
+import {
+  CATALOG_THICKNESS_MM,
+  PRINT_DEFAULTS,
+} from "@/config/print-defaults";
 import { loadAvailableFilaments } from "@/lib/studio/load-filaments";
 import { uuidLike } from "@/lib/validation/uuid";
 
@@ -86,7 +89,7 @@ export async function POST(request: Request) {
       size: parsed.configuration.size ?? {
         widthMm: PRINT_DEFAULTS.widthMm,
         heightMm: PRINT_DEFAULTS.heightMm,
-        thicknessMm: 4,
+        thicknessMm: CATALOG_THICKNESS_MM,
       },
       shape: parsed.configuration.shape ?? "contour",
       holePlacement: parsed.configuration.holePlacement ?? "top",
