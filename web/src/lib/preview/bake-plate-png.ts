@@ -51,6 +51,8 @@ export type BakePlateInput = {
   holeWallMm?: number;
   /** Solid backing RGB. Defaults to warm off-white for Shape/legacy bakes. */
   backingColor?: { r: number; g: number; b: number };
+  /** Optional outer border color. When omitted, the margin uses the backing color. */
+  borderColor?: { r: number; g: number; b: number } | null;
   /**
    * When true, copy nearest original logo pixels (no bilinear blend).
    * Uploaded-logo composites must keep brand colors.
@@ -174,6 +176,7 @@ export function bakeKeychainPlatePng(input: BakePlateInput): BakePlateResult {
     MANUFACTURING_TOLERANCE_MM,
   );
   const backing = input.backingColor ?? { r: 245, g: 245, b: 240 };
+  const border = input.borderColor ?? null;
   const nearest = Boolean(input.preserveOriginalPixels);
 
   type PlateGeom = {
@@ -367,9 +370,10 @@ export function bakeKeychainPlatePng(input: BakePlateInput): BakePlateResult {
         1 -
         (mm.y - artCenter.y + artSafeHalfH) / Math.max(artSafeHalfH * 2, 1e-3);
       if (u < 0 || u > 1 || v < 0 || v > 1) {
-        png.data[i] = backing.r;
-        png.data[i + 1] = backing.g;
-        png.data[i + 2] = backing.b;
+        const rim = border ?? backing;
+        png.data[i] = rim.r;
+        png.data[i + 1] = rim.g;
+        png.data[i + 2] = rim.b;
         png.data[i + 3] = edgeAlpha;
         continue;
       }

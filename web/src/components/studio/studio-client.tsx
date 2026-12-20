@@ -2,9 +2,20 @@
 
 import { useCallback, useEffect, useRef, useState } from "react";
 import { DEFAULT_STUDIO_STYLE } from "@/config/studio";
-import { PRINT_LIMITS } from "@/config/print-defaults";
+import { snapHexToInventory } from "@/config/filament-inventory";
 import { DEFAULT_EDITOR_SETTINGS } from "@/lib/studio/editor-settings";
 import { GenerationProgress } from "@/components/studio/generation-progress";
+import { LogoColorPreview } from "@/components/studio/logo-color-preview";
+import {
+  analyzeLogoElements,
+  designExceedsColorLimit,
+  recolorLogoElement,
+  splitLogoWordsAndGraphic,
+  uniqueDesignColors,
+  wordRemapCanFitDesign,
+  type LogoColorAnalysis,
+} from "@/lib/studio/logo-colors";
+import { flattenLogoOntoContrast } from "@/lib/studio/logo-visibility";
 import {
   createStageTicker,
   type StageProgress,
@@ -13,7 +24,6 @@ import { resolveConfirmAssetId } from "@/lib/studio/confirm-asset";
 import {
   CUSTOMER_LOOP_SIDE_OPTIONS,
   CUSTOMER_SHAPE_OPTIONS,
-  DEFAULT_CUSTOMER_LOOP_DIAMETER_MM,
   DEFAULT_CUSTOMER_LOOP_SIDE,
   customerShapeToEditor,
   hasLogoOrWords,
@@ -81,12 +91,17 @@ export function StudioClient({ signedIn, userEmail }: Props) {
   const [loopSide, setLoopSide] = useState<CustomerLoopSide>(
     DEFAULT_CUSTOMER_LOOP_SIDE,
   );
-  const [loopDiameterMm, setLoopDiameterMm] = useState(
-    DEFAULT_CUSTOMER_LOOP_DIAMETER_MM,
-  );
   const [filaments, setFilaments] = useState<FilamentOption[]>(FALLBACK_COLORS);
   const [backgroundColor, setBackgroundColor] = useState("#1A1A1A");
   const [wordColor, setWordColor] = useState("#F5F5F0");
+  const [borderEnabled, setBorderEnabled] = useState(false);
+  const [borderColor, setBorderColor] = useState("#F5F5F0");
+  const [logoRgba, setLogoRgba] = useState<Uint8Array | null>(null);
+  const [logoAnalysis, setLogoAnalysis] = useState<LogoColorAnalysis | null>(
+    null,
+  );
+  const [logoAnalyzing, setLogoAnalyzing] = useState(false);
+  const [logoRevision, setLogoRevision] = useState(0);
   const [changes, setChanges] = useState("");
   const [busy, setBusy] = useState(false);
   const [progress, setProgress] = useState<StageProgress | null>(null);
@@ -99,6 +114,9 @@ export function StudioClient({ signedIn, userEmail }: Props) {
 
   function clearLogo() {
     setLogoFile(null);
+    setLogoRgba(null);
+    setLogoAnalysis(null);
+    setLogoRevision(0);
     setConfirmed(false);
     if (logoInputRef.current) logoInputRef.current.value = "";
   }
@@ -144,6 +162,53 @@ export function StudioClient({ signedIn, userEmail }: Props) {
     })();
   }, []);
 
+  useEffect(() => {
+    if (!logoFile) {
+      setLogoRgba(null);
+      setLogoAnalysis(null);
+      setLogoAnalyzing(false);
+      return;
+    }
+    let cancelled = false;
+    setLogoAnalyzing(true);
+    void decodeLogoFile(logoFile)
+      .then((decoded) => {
+        if (cancelled) return;
+        setLogoRgba(decoded.rgba);
+        setLogoAnalysis(
+          analyzeLogoElements(decoded.rgba, decoded.width, decoded.height),
+        );
+      })
+      .catch(() => {
+        if (cancelled) return;
+        setLogoRgba(null);
+        setLogoAnalysis(null);
+        setError("Could not read that logo. Try a PNG, JPEG, or WebP file.");
+      })
+      .finally(() => {
+        if (!cancelled) setLogoAnalyzing(false);
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [logoFile]);
+
+  function onRecolorLogo(elementId: number, hex: string) {
+    if (!logoRgba || !logoAnalysis) return;
+    const next = recolorLogoElement(
+      logoRgba,
+      logoAnalysis.labels,
+      elementId,
+      hex,
+    );
+    setLogoRgba(next);
+    setLogoAnalysis(
+      analyzeLogoElements(next, logoAnalysis.width, logoAnalysis.height),
+    );
+    setLogoRevision((value) => value + 1);
+    setConfirmed(false);
+  }
+
   async function createDesign(regenerate = false): Promise<GenResult | null> {
     if (!signedIn) {
       setError("Sign in required. Anonymous generation is disabled.");
@@ -157,8 +222,18 @@ export function StudioClient({ signedIn, userEmail }: Props) {
       setError("Words must be 48 characters or fewer.");
       return null;
     }
+    if (logoFile && (logoAnalyzing || !logoAnalysis)) {
+      setError("Wait for the logo colors to finish loading.");
+      return null;
+    }
+    if (colorBlocked) {
+      setError(
+        "This design uses more than 4 colors. Click each logo element and change it to a store color until the whole design uses at most 4 colors.",
+      );
+      return null;
+    }
 
-    const generatedLogoKey = studioLogoKey(logoFile);
+    const generatedLogoKey = currentLogoKey;
     const generatedWords = words.trim();
 
     const form = new FormData();
@@ -167,11 +242,24 @@ export function StudioClient({ signedIn, userEmail }: Props) {
     form.set("words", words.trim());
     form.set("backgroundColor", backgroundColor);
     form.set("loopSide", loopSide);
-    form.set("loopDiameterMm", String(loopDiameterMm));
+    form.set("borderEnabled", borderEnabled ? "1" : "0");
+    if (borderEnabled) form.set("borderColor", borderColor);
     if (words.trim()) form.set("wordColor", wordColor);
     if (regenerate && changes.trim()) form.set("changes", changes.trim());
     if (regenerate && result?.designId) form.set("designId", result.designId);
-    if (logoFile) form.set("file", logoFile);
+    if (logoFile && logoRgba && logoAnalysis) {
+      form.set(
+        "file",
+        await rgbaToPngFile(
+          logoRgba,
+          logoAnalysis.width,
+          logoAnalysis.height,
+          logoFile.name,
+        ),
+      );
+    } else if (logoFile) {
+      form.set("file", logoFile);
+    }
 
     const res = await fetch("/api/studio/generate", {
       method: "POST",
@@ -215,6 +303,12 @@ export function StudioClient({ signedIn, userEmail }: Props) {
       return;
     }
     if (!result) return;
+    if (colorBlocked) {
+      setError(
+        "This design uses more than 4 colors. Change the colors until the whole design uses at most 4 store colors.",
+      );
+      return;
+    }
 
     setError(null);
     setBusy(true);
@@ -236,7 +330,9 @@ export function StudioClient({ signedIn, userEmail }: Props) {
         contourThicknessMm: DEFAULT_EDITOR_SETTINGS.contourThicknessMm,
         smoothness: DEFAULT_EDITOR_SETTINGS.smoothness,
         backingColor: backgroundColor,
-        loopDiameterMm,
+        borderEnabled,
+        borderColor: borderEnabled ? borderColor : undefined,
+        loopDiameterMm: DEFAULT_EDITOR_SETTINGS.loopDiameterMm,
         bridgeThicknessMm: DEFAULT_EDITOR_SETTINGS.bridgeThicknessMm,
         shapeStyle: editor.shapeStyle,
       };
@@ -278,13 +374,52 @@ export function StudioClient({ signedIn, userEmail }: Props) {
   }
 
   const editor = customerShapeToEditor(shape);
-  const canGenerate = hasLogoOrWords(Boolean(logoFile), words);
+  const currentLogoKey = logoFile
+    ? `${studioLogoKey(logoFile)}:${logoRevision}`
+    : "";
+  const logoHexes =
+    logoAnalysis?.elements.map((element) =>
+      snapHexToInventory(element.hex, filaments),
+    ) ?? [];
+  const designColors = uniqueDesignColors({
+    backgroundHex: snapHexToInventory(backgroundColor, filaments),
+    wordHex: words.trim()
+      ? snapHexToInventory(wordColor, filaments)
+      : null,
+    borderHex: borderEnabled
+      ? snapHexToInventory(borderColor, filaments)
+      : null,
+    logoHexes,
+  });
+  const overColorLimit = designExceedsColorLimit(designColors);
+  const logoSplit = logoAnalysis
+    ? splitLogoWordsAndGraphic(logoAnalysis, filaments)
+    : null;
+  const wordRemapCanFit = Boolean(
+    logoSplit &&
+      wordRemapCanFitDesign({
+        backgroundHex: snapHexToInventory(backgroundColor, filaments),
+        wordHex: words.trim()
+          ? snapHexToInventory(wordColor, filaments)
+          : null,
+        borderHex: borderEnabled
+          ? snapHexToInventory(borderColor, filaments)
+          : null,
+        graphicHexes: logoSplit.graphicHexes,
+        logoWordHexes: logoSplit.wordHexes,
+      }),
+  );
+  const colorBlocked = overColorLimit && !wordRemapCanFit;
+  const logoReady = !logoFile || (Boolean(logoAnalysis) && !logoAnalyzing);
+  const canGenerate =
+    hasLogoOrWords(Boolean(logoFile), words) && logoReady && !colorBlocked;
   const inputsChanged = studioLogoOrWordsChanged(generatedInputs, {
-    logoKey: studioLogoKey(logoFile),
+    logoKey: currentLogoKey,
     words,
   });
   const canGenerateAgain = step === "result" && inputsChanged;
-  const canConfirm = signedIn && !busy && !confirmed && result != null;
+  const canConfirm =
+    signedIn && !busy && !confirmed && result != null && !colorBlocked;
   const configureHref = result
     ? `/configure?design=${encodeURIComponent(result.designId)}&shape=${encodeURIComponent(editor.plateShape)}&roundness=${encodeURIComponent(String(editor.cornerRoundness))}&loop=${encodeURIComponent(loopSide)}`
     : "/configure";
@@ -331,6 +466,7 @@ export function StudioClient({ signedIn, userEmail }: Props) {
                 className="mt-2 block w-full text-sm text-charcoal file:mr-3 file:rounded-full file:border-0 file:bg-accent file:px-4 file:py-2 file:text-sm file:font-semibold file:text-accent-foreground"
                 onChange={(e) => {
                   setLogoFile(e.target.files?.[0] ?? null);
+                  setLogoRevision(0);
                   setConfirmed(false);
                 }}
               />
@@ -352,6 +488,33 @@ export function StudioClient({ signedIn, userEmail }: Props) {
                   Remove logo
                 </button>
               </div>
+            ) : null}
+            {logoAnalyzing ? (
+              <p className="mt-2 text-xs font-normal text-muted">
+                Reading logo colors…
+              </p>
+            ) : null}
+            {logoAnalysis && logoAnalysis.detectedCount > 4 ? (
+              <p className="mt-2 text-sm font-normal text-amber-800" role="status">
+                This logo has more than 4 colors. Click each logo element and
+                change it to a store color until the whole design uses at most 4
+                colors.
+              </p>
+            ) : null}
+            {logoRgba && logoAnalysis && logoAnalysis.elements.length > 0 ? (
+              <LogoColorPreview
+                rgba={flattenLogoOntoContrast(
+                  logoRgba,
+                  logoAnalysis.width,
+                  logoAnalysis.height,
+                )}
+                width={logoAnalysis.width}
+                height={logoAnalysis.height}
+                labels={logoAnalysis.labels}
+                elements={logoAnalysis.elements}
+                inventory={filaments}
+                onRecolor={onRecolorLogo}
+              />
             ) : null}
           </div>
 
@@ -410,29 +573,13 @@ export function StudioClient({ signedIn, userEmail }: Props) {
             </div>
           </fieldset>
 
-          <label className="block text-sm font-medium text-charcoal">
-            Loop diameter
-            <input
-              type="range"
-              min={PRINT_LIMITS.minHoleDiameterMm}
-              max={PRINT_LIMITS.maxHoleDiameterMm}
-              step={0.5}
-              value={loopDiameterMm}
-              onChange={(e) => setLoopDiameterMm(Number(e.target.value))}
-              className="mt-2 w-full accent-[var(--accent)]"
-            />
-            <span className="mt-1 block text-xs font-normal text-muted">
-              {loopDiameterMm} mm
-            </span>
-          </label>
-
           <fieldset>
             <legend className="text-sm font-medium text-charcoal">
               Background color
             </legend>
             <p className="mt-1 text-xs text-muted">
-              Only store colors can be used. Logo colors are assigned
-              automatically.
+              Only store colors can be used. The whole design may use at most 4
+              colors.
             </p>
             <div className="mt-3 flex flex-wrap gap-2">
               {filaments.map((filament) => (
@@ -484,6 +631,79 @@ export function StudioClient({ signedIn, userEmail }: Props) {
               </div>
             </fieldset>
           ) : null}
+
+          <fieldset>
+            <legend className="text-sm font-medium text-charcoal">Border</legend>
+            <div className="mt-2 flex flex-wrap gap-2">
+              <button
+                type="button"
+                onClick={() => setBorderEnabled(false)}
+                className={`min-h-12 rounded-full px-5 py-3 text-sm font-semibold ${
+                  !borderEnabled
+                    ? "bg-accent text-accent-foreground"
+                    : "border border-border bg-background-elevated text-charcoal"
+                }`}
+              >
+                No
+              </button>
+              <button
+                type="button"
+                onClick={() => setBorderEnabled(true)}
+                className={`min-h-12 rounded-full px-5 py-3 text-sm font-semibold ${
+                  borderEnabled
+                    ? "bg-accent text-accent-foreground"
+                    : "border border-border bg-background-elevated text-charcoal"
+                }`}
+              >
+                Yes
+              </button>
+            </div>
+            {borderEnabled ? (
+              <div className="mt-3">
+                <p className="text-xs text-muted">
+                  Choose a store color for the border.
+                </p>
+                <div className="mt-3 flex flex-wrap gap-2">
+                  {filaments.map((filament) => (
+                    <button
+                      key={`border-${filament.id}`}
+                      type="button"
+                      onClick={() => setBorderColor(filament.colorHex)}
+                      className={`flex min-h-12 items-center gap-2 rounded-full border px-3 py-2 text-sm ${
+                        borderColor.toUpperCase() ===
+                        filament.colorHex.toUpperCase()
+                          ? "border-accent bg-warm-wash font-semibold text-charcoal"
+                          : "border-border bg-background-elevated text-charcoal"
+                      }`}
+                    >
+                      <span
+                        className="h-5 w-5 rounded-full border border-border"
+                        style={{ background: filament.colorHex }}
+                      />
+                      {filament.colorName}
+                    </button>
+                  ))}
+                </div>
+              </div>
+            ) : null}
+          </fieldset>
+
+          <p className="text-xs text-muted">
+            Design colors: {designColors.length} of 4
+          </p>
+          {colorBlocked ? (
+            <p className="text-sm text-amber-800" role="status">
+              This design uses more than 4 colors. Change the logo, border,
+              background, or word colors until it uses at most 4 store colors.
+            </p>
+          ) : null}
+          {overColorLimit && wordRemapCanFit ? (
+            <p className="text-sm text-amber-800" role="status">
+              The logo words use an extra color. They will be redrawn in a
+              store color already used by the graphic or background so the
+              design stays within 4 colors.
+            </p>
+          ) : null}
         </div>
 
         {progress ? <GenerationProgress progress={progress} /> : null}
@@ -512,7 +732,7 @@ export function StudioClient({ signedIn, userEmail }: Props) {
               {busy ? "Working…" : "Generate image"}
             </button>
           ) : null}
-          {step === "settings" && !canGenerate ? (
+          {step === "settings" && !hasLogoOrWords(Boolean(logoFile), words) ? (
             <p className="self-center text-sm text-muted">
               Add a logo, words, or both to generate.
             </p>
@@ -527,7 +747,7 @@ export function StudioClient({ signedIn, userEmail }: Props) {
               {busy ? "Working…" : "Generate again"}
             </button>
           ) : null}
-          {canGenerateAgain && !canGenerate ? (
+          {canGenerateAgain && !hasLogoOrWords(Boolean(logoFile), words) ? (
             <p className="self-center text-sm text-muted">
               Add a logo, words, or both to generate.
             </p>
@@ -681,4 +901,56 @@ export function StudioClient({ signedIn, userEmail }: Props) {
       </section>
     </div>
   );
+}
+
+const LOGO_MAX_EDGE = 1024;
+
+async function decodeLogoFile(
+  file: File,
+): Promise<{ rgba: Uint8Array; width: number; height: number }> {
+  const bitmap = await createImageBitmap(file);
+  let width = bitmap.width;
+  let height = bitmap.height;
+  const edge = Math.max(width, height);
+  if (edge > LOGO_MAX_EDGE) {
+    const scale = LOGO_MAX_EDGE / edge;
+    width = Math.max(1, Math.round(width * scale));
+    height = Math.max(1, Math.round(height * scale));
+  }
+  const canvas = document.createElement("canvas");
+  canvas.width = width;
+  canvas.height = height;
+  const ctx = canvas.getContext("2d");
+  if (!ctx) {
+    bitmap.close();
+    throw new Error("Could not read logo");
+  }
+  ctx.drawImage(bitmap, 0, 0, width, height);
+  bitmap.close();
+  const image = ctx.getImageData(0, 0, width, height);
+  return { rgba: new Uint8Array(image.data), width, height };
+}
+
+async function rgbaToPngFile(
+  rgba: Uint8Array,
+  width: number,
+  height: number,
+  originalName: string,
+): Promise<File> {
+  const canvas = document.createElement("canvas");
+  canvas.width = width;
+  canvas.height = height;
+  const ctx = canvas.getContext("2d");
+  if (!ctx) throw new Error("Could not encode logo");
+  const image = ctx.createImageData(width, height);
+  image.data.set(rgba);
+  ctx.putImageData(image, 0, 0);
+  const blob = await new Promise<Blob>((resolve, reject) => {
+    canvas.toBlob((next) => {
+      if (next) resolve(next);
+      else reject(new Error("Could not encode logo"));
+    }, "image/png");
+  });
+  const base = originalName.replace(/\.[^.]+$/, "") || "logo";
+  return new File([blob], `${base}.png`, { type: "image/png" });
 }

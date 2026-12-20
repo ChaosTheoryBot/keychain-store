@@ -17,6 +17,10 @@ import {
 } from "@/lib/studio/editor-settings";
 import { DEFAULT_FILAMENT_INVENTORY } from "@/lib/studio/default-filaments";
 import { snapHexToInventory } from "@/config/filament-inventory";
+import {
+  designExceedsColorLimit,
+  uniqueDesignColors,
+} from "@/lib/studio/logo-colors";
 import { PNG } from "pngjs";
 import {
   buildUserObjectPath,
@@ -51,6 +55,8 @@ const bodySchema = z.object({
   contourThicknessMm: z.number().optional(),
   smoothness: z.number().optional(),
   backingColor: z.string().optional(),
+  borderEnabled: z.boolean().optional(),
+  borderColor: z.string().optional(),
   loopDiameterMm: z.number().optional(),
   bridgeThicknessMm: z.number().optional(),
   shapeStyle: z
@@ -297,6 +303,51 @@ export async function POST(request: Request) {
         brand: (row.brand as string) ?? undefined,
       })) ?? DEFAULT_FILAMENT_INVENTORY;
 
+    const customerSettings =
+      prevConfigEarly.customerSettings &&
+      typeof prevConfigEarly.customerSettings === "object"
+        ? (prevConfigEarly.customerSettings as Record<string, unknown>)
+        : null;
+    if (customerSettings) {
+      const logoColors = Array.isArray(customerSettings.logoColors)
+        ? customerSettings.logoColors.filter(
+            (value): value is string => typeof value === "string",
+          )
+        : [];
+      const borderOn =
+        parsed.borderEnabled ?? Boolean(customerSettings.borderEnabled);
+      const liveColors = uniqueDesignColors({
+        backgroundHex: snapHexToInventory(
+          parsed.backingColor ??
+            String(customerSettings.backgroundColor ?? ""),
+          inventory,
+        ),
+        wordHex:
+          typeof customerSettings.wordColor === "string" &&
+          customerSettings.wordColor
+            ? snapHexToInventory(customerSettings.wordColor, inventory)
+            : null,
+        borderHex: borderOn
+          ? snapHexToInventory(
+              parsed.borderColor ??
+                String(customerSettings.borderColor ?? ""),
+              inventory,
+            )
+          : null,
+        logoHexes: logoColors.map((hex) => snapHexToInventory(hex, inventory)),
+      });
+      if (designExceedsColorLimit(liveColors)) {
+        return NextResponse.json(
+          {
+            error:
+              "This design uses more than 4 colors. Change the colors until the whole design uses at most 4 store colors.",
+            code: "too_many_colors",
+          },
+          { status: 400 },
+        );
+      }
+    }
+
     // Reuse Contour already approved in Studio when loop side matches.
     const prevAi = prevConfigEarly.aiContour as
       | (Partial<AiContourResult> & {
@@ -316,6 +367,8 @@ export async function POST(request: Request) {
       parsed.contourThicknessMm != null ||
       parsed.smoothness != null ||
       parsed.backingColor != null ||
+      parsed.borderEnabled != null ||
+      parsed.borderColor != null ||
       parsed.loopDiameterMm != null ||
       parsed.bridgeThicknessMm != null ||
       parsed.shapeStyle != null
@@ -326,6 +379,8 @@ export async function POST(request: Request) {
               contourThicknessMm: parsed.contourThicknessMm,
               smoothness: parsed.smoothness,
               backingColor: parsed.backingColor,
+              borderEnabled: parsed.borderEnabled,
+              borderColor: parsed.borderColor,
               loopPosition: parsed.holePlacement,
               loopDiameterMm: parsed.loopDiameterMm,
               bridgeThicknessMm: parsed.bridgeThicknessMm,

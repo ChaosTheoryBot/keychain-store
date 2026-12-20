@@ -35,6 +35,8 @@ export type EditorSettings = {
   shapeStyle: ShapeStyle;
   /** 0 = square, 1 = circle. Used for rounded rectangle. */
   cornerRoundness: number;
+  borderEnabled: boolean;
+  borderColor: string;
 };
 
 export const DEFAULT_EDITOR_SETTINGS: EditorSettings = {
@@ -47,6 +49,8 @@ export const DEFAULT_EDITOR_SETTINGS: EditorSettings = {
   bridgeThicknessMm: PRINT_DEFAULTS.minBridgeWidthMm,
   shapeStyle: "natural_contour",
   cornerRoundness: 0.35,
+  borderEnabled: false,
+  borderColor: "#F5F5F0",
 };
 
 function clamp(n: number, min: number, max: number): number {
@@ -129,6 +133,12 @@ export function normalizeEditorSettings(
       0,
       1,
     ),
+    borderEnabled: Boolean(input?.borderEnabled),
+    borderColor: snapHexToInventory(
+      parseHexColor(String(input?.borderColor ?? ""))?.hex ??
+        DEFAULT_EDITOR_SETTINGS.borderColor,
+      inventory,
+    ),
   };
 }
 
@@ -142,7 +152,9 @@ export function editorSettingsEqual(a: EditorSettings, b: EditorSettings): boole
     a.loopDiameterMm === b.loopDiameterMm &&
     a.bridgeThicknessMm === b.bridgeThicknessMm &&
     a.shapeStyle === b.shapeStyle &&
-    a.cornerRoundness === b.cornerRoundness
+    a.cornerRoundness === b.cornerRoundness &&
+    a.borderEnabled === b.borderEnabled &&
+    a.borderColor === b.borderColor
   );
 }
 

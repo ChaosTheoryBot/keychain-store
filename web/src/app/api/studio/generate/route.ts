@@ -14,12 +14,27 @@ import { resolveGenerationsPerDay } from "@/lib/studio/studio-settings";
 import { getPublicSupabaseEnv } from "@/lib/env";
 import { createClient } from "@/lib/supabase/server";
 import { loadAvailableFilaments } from "@/lib/studio/load-filaments";
+import { decodeAndValidateUpload, encodePng } from "@/lib/uploads/decode";
+import {
+  analyzeLogoElements,
+  designExceedsColorLimit,
+  recolorLogoElements,
+  splitLogoWordsAndGraphic,
+  uniqueDesignColors,
+  wordRemapCanFitDesign,
+} from "@/lib/studio/logo-colors";
+import {
+  chooseLogoWordColor,
+  nearestCandidateColor,
+} from "@/lib/studio/word-contrast";
+import { flattenLogoOntoContrast } from "@/lib/studio/logo-visibility";
+import { snapHexToInventory } from "@/config/filament-inventory";
 import {
   composeStudioInstructions,
   customerShapeToEditor,
   hasLogoOrWords,
   isCustomerShape,
-  resolveCustomerLoopDiameterMm,
+  DEFAULT_CUSTOMER_LOOP_DIAMETER_MM,
   resolveCustomerLoopSide,
   resolveStoreColor,
   wordsMeetLimit,
@@ -71,11 +86,17 @@ export async function POST(request: Request) {
     backgroundColor: string;
     wordColor: string;
     loopSide: "top" | "left" | "right" | "bottom";
-    loopDiameterMm: number;
+    borderEnabled: boolean;
+    borderColor: string;
     changes: string;
   } | null = null;
   let snappedBackground: string | undefined;
   let snappedWordColor: string | undefined;
+  let snappedBorderColor: string | null = null;
+  let snappedLogoColors: string[] = [];
+  let snappedDesignColors: string[] = [];
+  let logoWordColorName: string | null = null;
+  let logoWordColorHex: string | null = null;
 
   try {
     if (contentType.includes("multipart/form-data")) {
@@ -107,9 +128,10 @@ export async function POST(request: Request) {
           backgroundColor: String(form.get("backgroundColor") ?? ""),
           wordColor: String(form.get("wordColor") ?? ""),
           loopSide: resolveCustomerLoopSide(form.get("loopSide")),
-          loopDiameterMm: resolveCustomerLoopDiameterMm(
-            form.get("loopDiameterMm"),
-          ),
+          borderEnabled:
+            String(form.get("borderEnabled") ?? "") === "1" ||
+            String(form.get("borderEnabled") ?? "").toLowerCase() === "true",
+          borderColor: String(form.get("borderColor") ?? ""),
           changes: String(form.get("changes") ?? ""),
         };
       }
@@ -154,6 +176,156 @@ export async function POST(request: Request) {
     const wordColor = customerSettings.words.trim()
       ? resolveStoreColor(customerSettings.wordColor, inventory)
       : null;
+    const borderColor = customerSettings.borderEnabled
+      ? resolveStoreColor(customerSettings.borderColor, inventory)
+      : null;
+
+    let logoHexes: string[] = [];
+    let decodedLogo: {
+      rgba: Uint8Array;
+      widthPx: number;
+      heightPx: number;
+    } | null = null;
+    if (sourceBytes?.length) {
+      const decoded = await decodeAndValidateUpload(sourceBytes, {
+        filename: sourceFilename ?? undefined,
+        declaredMime: sourceMime ?? undefined,
+      });
+      if (!decoded.ok) {
+        return NextResponse.json(
+          { error: decoded.message, code: decoded.code },
+          { status: 400 },
+        );
+      }
+      decodedLogo = {
+        rgba: decoded.rgba,
+        widthPx: decoded.widthPx,
+        heightPx: decoded.heightPx,
+      };
+      logoHexes = [
+        ...new Set(
+          analyzeLogoElements(
+            decoded.rgba,
+            decoded.widthPx,
+            decoded.heightPx,
+          ).elements.map((element) => snapHexToInventory(element.hex, inventory)),
+        ),
+      ];
+    }
+
+    let designColors = uniqueDesignColors({
+      backgroundHex: background.hex,
+      wordHex: wordColor?.hex,
+      borderHex: borderColor?.hex,
+      logoHexes,
+    });
+    if (designExceedsColorLimit(designColors) && decodedLogo) {
+      const analysis = analyzeLogoElements(
+        decodedLogo.rgba,
+        decodedLogo.widthPx,
+        decodedLogo.heightPx,
+      );
+      const split = splitLogoWordsAndGraphic(analysis, inventory);
+      const remapFits = wordRemapCanFitDesign({
+        backgroundHex: background.hex,
+        wordHex: wordColor?.hex,
+        borderHex: borderColor?.hex,
+        graphicHexes: split.graphicHexes,
+        logoWordHexes: split.wordHexes,
+      });
+      if (remapFits && split.wordElementIds.length > 0) {
+        const graphicSourceHexes = split.graphicElementIds
+          .map((id) => analysis.elements.find((element) => element.id === id)?.hex)
+          .filter((hex): hex is string => Boolean(hex));
+        const choice = await chooseLogoWordColor({
+          backgroundHex: background.hex,
+          backgroundName: background.name,
+          graphicHexes: [
+            ...split.graphicHexes,
+            ...(borderColor ? [borderColor.hex] : []),
+          ],
+          graphicSourceHexes,
+          currentWordHex: split.wordHexes[0] ?? "#1A1A1A",
+          inventory,
+          logoPng: new Uint8Array(
+            encodePng(
+              flattenLogoOntoContrast(
+                decodedLogo.rgba,
+                decodedLogo.widthPx,
+                decodedLogo.heightPx,
+              ),
+              decodedLogo.widthPx,
+              decodedLogo.heightPx,
+            ),
+          ),
+        });
+        decodedLogo.rgba = recolorLogoElements(
+          decodedLogo.rgba,
+          analysis.labels,
+          split.wordElementIds,
+          choice.hex,
+        );
+        const usedWithoutChoice = uniqueDesignColors({
+          backgroundHex: background.hex,
+          wordHex: wordColor?.hex,
+          borderHex: borderColor?.hex,
+          logoHexes: split.graphicHexes,
+        });
+        if (!usedWithoutChoice.includes(choice.hex) && split.graphicHexes.length) {
+          const nearest = nearestCandidateColor(choice.hex, split.graphicHexes);
+          const nearestIds = split.graphicElementIds.filter((id) => {
+            const element = analysis.elements.find((entry) => entry.id === id);
+            return (
+              element != null &&
+              snapHexToInventory(element.hex, inventory) === nearest
+            );
+          });
+          decodedLogo.rgba = recolorLogoElements(
+            decodedLogo.rgba,
+            analysis.labels,
+            nearestIds,
+            choice.hex,
+          );
+        }
+        sourceBytes = new Uint8Array(
+          encodePng(decodedLogo.rgba, decodedLogo.widthPx, decodedLogo.heightPx),
+        );
+        sourceMime = "image/png";
+        sourceFilename = "logo.png";
+        logoWordColorName = choice.name;
+        logoWordColorHex = choice.hex;
+        logoHexes = [
+          ...new Set(
+            analyzeLogoElements(
+              decodedLogo.rgba,
+              decodedLogo.widthPx,
+              decodedLogo.heightPx,
+            ).elements.map((element) =>
+              snapHexToInventory(element.hex, inventory),
+            ),
+          ),
+        ];
+        designColors = uniqueDesignColors({
+          backgroundHex: background.hex,
+          wordHex: wordColor?.hex,
+          borderHex: borderColor?.hex,
+          logoHexes,
+        });
+      }
+    }
+    if (designExceedsColorLimit(designColors)) {
+      return NextResponse.json(
+        {
+          error:
+            "This design uses more than 4 colors. Click each logo element and change it to a store color until the whole design uses at most 4 colors.",
+          code: "too_many_colors",
+        },
+        { status: 400 },
+      );
+    }
+    snappedLogoColors = logoHexes;
+    snappedDesignColors = designColors;
+
     prompt = composeStudioInstructions({
       hasLogo: Boolean(sourceBytes?.length),
       words: customerSettings.words,
@@ -163,11 +335,17 @@ export async function POST(request: Request) {
       wordColorName: wordColor?.name,
       wordColorHex: wordColor?.hex,
       loopSide: customerSettings.loopSide,
-      loopDiameterMm: customerSettings.loopDiameterMm,
+      borderEnabled: customerSettings.borderEnabled,
+      borderName: borderColor?.name,
+      borderHex: borderColor?.hex,
+      designColors,
+      logoWordColorName,
+      logoWordColorHex,
       changes: customerSettings.changes,
     });
     snappedBackground = background.hex;
     snappedWordColor = wordColor?.hex;
+    snappedBorderColor = borderColor?.hex ?? null;
     plainLogo = false;
   }
 
@@ -203,7 +381,11 @@ export async function POST(request: Request) {
             shapeStyle: editor?.shapeStyle,
             cornerRoundness: editor?.cornerRoundness,
             loopPosition: customerSettings.loopSide,
-            loopDiameterMm: customerSettings.loopDiameterMm,
+            loopDiameterMm: DEFAULT_CUSTOMER_LOOP_DIAMETER_MM,
+            borderEnabled: customerSettings.borderEnabled,
+            borderColor: snappedBorderColor,
+            logoColors: snappedLogoColors,
+            designColors: snappedDesignColors,
           }
         : null,
     });

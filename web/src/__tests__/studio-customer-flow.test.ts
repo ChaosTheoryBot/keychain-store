@@ -5,13 +5,11 @@ import {
   composeStudioInstructions,
   customerShapeToEditor,
   hasLogoOrWords,
-  resolveCustomerLoopDiameterMm,
   resolveCustomerLoopSide,
   resolveStoreColor,
   studioLogoKey,
   studioLogoOrWordsChanged,
 } from "@/lib/studio/customer-flow";
-import { DEFAULT_EDITOR_SETTINGS } from "@/lib/studio/editor-settings";
 import { fitRgbaToMaxEdge } from "@/lib/image-pipeline/fit-rgba";
 import { buildMaskReviewPayload } from "@/lib/studio/logo-artwork";
 import { readStudioJson } from "@/lib/studio/read-json";
@@ -30,20 +28,34 @@ describe("customer studio settings flow", () => {
       wordColorHex: "#F5F5F0",
     });
     expect(instructions).toMatch(/uploaded logo/i);
-    expect(instructions).toContain('Include these words exactly: "Go Team"');
+    expect(instructions).toMatch(/whole uploaded file is the logo/i);
+    expect(instructions).toContain('Include these additional words exactly: "Go Team"');
     expect(instructions).toMatch(/rounded rectangle/i);
     expect(instructions).toContain("Navy #1B2A4A");
     expect(instructions).toContain("White #F5F5F0");
-    expect(instructions).toMatch(/automatically/i);
+    expect(instructions).toMatch(/Do not add a separate border/i);
     expect(instructions).toMatch(/hanging loop/i);
     expect(instructions).toContain("Loop side: top");
-    expect(instructions).toContain(
-      `Loop diameter: ${DEFAULT_EDITOR_SETTINGS.loopDiameterMm} mm`,
-    );
+    expect(instructions).not.toMatch(/Loop diameter/i);
+    expect(instructions).toMatch(/at most 4 colors/i);
     expect(instructions).not.toMatch(/Describe the keychain/i);
   });
 
-  it("puts the chosen loop side and diameter in the AI instructions", () => {
+  it("keeps words that are already in an uploaded logo when no extra words are typed", () => {
+    const instructions = composeStudioInstructions({
+      hasLogo: true,
+      words: "",
+      shape: "contour",
+      backgroundName: "Black",
+      backgroundHex: "#1A1A1A",
+    });
+    expect(instructions).toMatch(/whole uploaded file is the logo/i);
+    expect(instructions).toMatch(/Keep every word, letter, and graphic/i);
+    expect(instructions).toMatch(/keep every word that is already in the uploaded logo/i);
+    expect(instructions).not.toMatch(/Do not add lettering/i);
+  });
+
+  it("puts the chosen loop side in the AI instructions and leaves diameter to the owner", () => {
     const instructions = composeStudioInstructions({
       hasLogo: true,
       words: "",
@@ -51,15 +63,18 @@ describe("customer studio settings flow", () => {
       backgroundName: "Navy",
       backgroundHex: "#1B2A4A",
       loopSide: "left",
-      loopDiameterMm: 6.5,
+      borderEnabled: true,
+      borderName: "White",
+      borderHex: "#F5F5F0",
+      designColors: ["#1B2A4A", "#F5F5F0"],
     });
     expect(instructions).toContain("Loop side: left");
-    expect(instructions).toContain("Loop diameter: 6.5 mm");
+    expect(instructions).not.toMatch(/Loop diameter/i);
+    expect(instructions).toContain("Add a border in White #F5F5F0");
+    expect(instructions).toContain("Use only these design colors: #1B2A4A, #F5F5F0");
     expect(instructions).toMatch(/must include one integrated hanging loop/i);
     expect(resolveCustomerLoopSide("right")).toBe("right");
     expect(resolveCustomerLoopSide("diagonal")).toBe("top");
-    expect(resolveCustomerLoopDiameterMm(99)).toBe(8);
-    expect(resolveCustomerLoopDiameterMm(1)).toBe(4);
   });
 
   it("allows words without a logo, and blocks a blank keychain", () => {
@@ -79,7 +94,7 @@ describe("customer studio settings flow", () => {
       wordColorHex: "#F5F5F0",
     });
     expect(instructions).toMatch(/No logo was uploaded/i);
-    expect(instructions).toContain('Include these words exactly: "Ace"');
+    expect(instructions).toContain('Include these additional words exactly: "Ace"');
     expect(instructions).toMatch(/sharp corners/i);
 
     const client = readFileSync(
@@ -92,9 +107,15 @@ describe("customer studio settings flow", () => {
     expect(client).toMatch(/logoInputRef\.current\.value = ""/);
     expect(client).toMatch(/setLogoFile\(null\)/);
     expect(client).toMatch(/Loop side/);
-    expect(client).toMatch(/Loop diameter/);
+    expect(client).not.toMatch(/Loop diameter/);
     expect(client).toMatch(/form\.set\("loopSide", loopSide\)/);
-    expect(client).toMatch(/form\.set\("loopDiameterMm", String\(loopDiameterMm\)\)/);
+    expect(client).not.toMatch(/loopDiameterMm, String\(loopDiameterMm\)/);
+    expect(client).toMatch(/Border/);
+    expect(client).toMatch(/form\.set\("borderEnabled"/);
+    expect(client).toMatch(/LogoColorPreview/);
+    expect(client).toMatch(/more than 4 colors/);
+    expect(client).toMatch(/!colorBlocked/);
+    expect(client).toMatch(/wordRemapCanFit/);
 
     const route = readFileSync(
       join(__dirname, "../app/api/studio/generate/route.ts"),
