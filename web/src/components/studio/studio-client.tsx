@@ -491,7 +491,6 @@ export function StudioClient({ signedIn, userEmail }: Props) {
           <input
             type="file"
             accept="image/png,image/jpeg,image/webp,image/*"
-            capture="environment"
             className="mt-2 block w-full text-sm file:mr-3 file:rounded-full file:border-0 file:bg-accent file:px-4 file:py-2 file:text-sm file:font-semibold file:text-accent-foreground"
             onChange={(e) => {
               const next = e.target.files?.[0] ?? null;
@@ -501,7 +500,7 @@ export function StudioClient({ signedIn, userEmail }: Props) {
             }}
           />
           <span className="mt-1 block text-xs text-soft-gray">
-            Phone-friendly: pick from camera or photos. PNG/JPEG/WebP preferred.
+            Phone-friendly: pick from files, photos, or camera. PNG/JPEG/WebP preferred.
           </span>
         </label>
 
