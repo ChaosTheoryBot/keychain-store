@@ -26,7 +26,7 @@ import {
   customerShapeToEditor,
   hasLogoOrWords,
   studioLogoKey,
-  studioLogoOrWordsChanged,
+  studioDesignInputsChanged,
   type CustomerLoopSide,
   type CustomerShape,
   type GeneratedStudioInputs,
@@ -233,6 +233,16 @@ export function StudioClient({ signedIn, userEmail }: Props) {
 
     const generatedLogoKey = currentLogoKey;
     const generatedWords = words.trim();
+    const generatedSettings = {
+      logoKey: generatedLogoKey,
+      words: generatedWords,
+      shape,
+      loopSide,
+      backgroundColor,
+      wordColor,
+      borderEnabled,
+      borderColor,
+    };
 
     const form = new FormData();
     form.set("style", DEFAULT_STUDIO_STYLE);
@@ -272,7 +282,7 @@ export function StudioClient({ signedIn, userEmail }: Props) {
     }
     const next = data as unknown as GenResult;
     setResult(next);
-    setGeneratedInputs({ logoKey: generatedLogoKey, words: generatedWords });
+    setGeneratedInputs(generatedSettings);
     setStep("result");
     window.scrollTo({ top: 0, behavior: "auto" });
     await loadHistory();
@@ -393,9 +403,15 @@ export function StudioClient({ signedIn, userEmail }: Props) {
   const logoReady = !logoFile || (Boolean(logoAnalysis) && !logoAnalyzing);
   const canGenerate =
     hasLogoOrWords(Boolean(logoFile), words) && logoReady && !overColorLimit;
-  const inputsChanged = studioLogoOrWordsChanged(generatedInputs, {
+  const inputsChanged = studioDesignInputsChanged(generatedInputs, {
     logoKey: currentLogoKey,
     words,
+    shape,
+    loopSide,
+    backgroundColor,
+    wordColor,
+    borderEnabled,
+    borderColor,
   });
   const canGenerateAgain = step === "result" && inputsChanged;
   const canConfirm =
@@ -520,7 +536,10 @@ export function StudioClient({ signedIn, userEmail }: Props) {
                 <button
                   key={option.id}
                   type="button"
-                  onClick={() => setShape(option.id)}
+                  onClick={() => {
+                    setShape(option.id);
+                    setConfirmed(false);
+                  }}
                   className={`min-h-12 rounded-full px-5 py-3 text-sm font-semibold ${
                     shape === option.id
                       ? "bg-accent text-accent-foreground"
@@ -540,7 +559,10 @@ export function StudioClient({ signedIn, userEmail }: Props) {
                 <button
                   key={option.id}
                   type="button"
-                  onClick={() => setLoopSide(option.id)}
+                  onClick={() => {
+                    setLoopSide(option.id);
+                    setConfirmed(false);
+                  }}
                   className={`min-h-12 rounded-full px-5 py-3 text-sm font-semibold ${
                     loopSide === option.id
                       ? "bg-accent text-accent-foreground"
@@ -566,7 +588,10 @@ export function StudioClient({ signedIn, userEmail }: Props) {
                 <button
                   key={`bg-${filament.id}`}
                   type="button"
-                  onClick={() => setBackgroundColor(filament.colorHex)}
+                  onClick={() => {
+                    setBackgroundColor(filament.colorHex);
+                    setConfirmed(false);
+                  }}
                   className={`flex min-h-12 items-center gap-2 rounded-full border px-3 py-2 text-sm ${
                     backgroundColor.toUpperCase() ===
                     filament.colorHex.toUpperCase()
@@ -594,7 +619,10 @@ export function StudioClient({ signedIn, userEmail }: Props) {
                   <button
                     key={`word-${filament.id}`}
                     type="button"
-                    onClick={() => setWordColor(filament.colorHex)}
+                    onClick={() => {
+                      setWordColor(filament.colorHex);
+                      setConfirmed(false);
+                    }}
                     className={`flex min-h-12 items-center gap-2 rounded-full border px-3 py-2 text-sm ${
                       wordColor.toUpperCase() === filament.colorHex.toUpperCase()
                         ? "border-accent bg-warm-wash font-semibold text-charcoal"
@@ -617,7 +645,10 @@ export function StudioClient({ signedIn, userEmail }: Props) {
             <div className="mt-2 flex flex-wrap gap-2">
               <button
                 type="button"
-                onClick={() => setBorderEnabled(false)}
+                onClick={() => {
+                  setBorderEnabled(false);
+                  setConfirmed(false);
+                }}
                 className={`min-h-12 rounded-full px-5 py-3 text-sm font-semibold ${
                   !borderEnabled
                     ? "bg-accent text-accent-foreground"
@@ -628,7 +659,10 @@ export function StudioClient({ signedIn, userEmail }: Props) {
               </button>
               <button
                 type="button"
-                onClick={() => setBorderEnabled(true)}
+                onClick={() => {
+                  setBorderEnabled(true);
+                  setConfirmed(false);
+                }}
                 className={`min-h-12 rounded-full px-5 py-3 text-sm font-semibold ${
                   borderEnabled
                     ? "bg-accent text-accent-foreground"
@@ -648,7 +682,10 @@ export function StudioClient({ signedIn, userEmail }: Props) {
                     <button
                       key={`border-${filament.id}`}
                       type="button"
-                      onClick={() => setBorderColor(filament.colorHex)}
+                      onClick={() => {
+                        setBorderColor(filament.colorHex);
+                        setConfirmed(false);
+                      }}
                       className={`flex min-h-12 items-center gap-2 rounded-full border px-3 py-2 text-sm ${
                         borderColor.toUpperCase() ===
                         filament.colorHex.toUpperCase()

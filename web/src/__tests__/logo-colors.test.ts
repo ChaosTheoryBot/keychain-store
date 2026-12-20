@@ -85,6 +85,39 @@ describe("logo color detection", () => {
     expect(designExceedsColorLimit(design)).toBe(false);
   });
 
+  it("maps Baymont navy roof pieces to Navy instead of Gray", () => {
+    const png = PNG.sync.read(
+      readFileSync(
+        join(__dirname, "fixtures/logos/baymont-input.png"),
+      ),
+    );
+    const rgba = Uint8Array.from(png.data);
+    const analysis = analyzeLogoElements(rgba, png.width, png.height);
+    const snapped = analysis.elements.map((element) =>
+      snapHexToInventory(element.hex, DEFAULT_FILAMENT_INVENTORY),
+    );
+    expect(snapped).toContain("#1B2A4A");
+    expect(snapped).toContain("#2563EB");
+    expect(snapped).not.toContain("#6B7280");
+    const roof = analysis.elements.find((element) => element.hex === "#235994");
+    const swoosh = analysis.elements.find((element) => element.hex === "#2EABDE");
+    expect(roof).toBeTruthy();
+    expect(swoosh).toBeTruthy();
+    expect(snapHexToInventory(roof!.hex, DEFAULT_FILAMENT_INVENTORY)).toBe(
+      "#1B2A4A",
+    );
+    expect(snapHexToInventory(swoosh!.hex, DEFAULT_FILAMENT_INVENTORY)).toBe(
+      "#2563EB",
+    );
+    expect(
+      DEFAULT_FILAMENT_INVENTORY.find(
+        (filament) =>
+          filament.colorHex ===
+          snapHexToInventory(roof!.hex, DEFAULT_FILAMENT_INVENTORY),
+      )?.colorName,
+    ).toBe("Navy");
+  });
+
   it("treats Baymont and Mortgage as two whole-word elements", () => {
     const png = PNG.sync.read(
       readFileSync(

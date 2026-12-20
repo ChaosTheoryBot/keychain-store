@@ -49,6 +49,9 @@ describe("owner filament inventory", () => {
   it("snaps unlisted colors onto the owner stock", () => {
     expect(snapHexToInventory("#000000")).toBe("#1A1A1A");
     expect(snapHexToInventory("#FFFFFF")).toBe("#F5F5F0");
+    expect(snapHexToInventory("#235994")).toBe("#1B2A4A");
+    expect(snapHexToInventory("#2EABDE")).toBe("#2563EB");
+    expect(snapHexToInventory("#6B7280")).toBe("#6B7280");
     expect(isAllowedFilamentHex(snapHexToInventory("#00FF00"))).toBe(true);
     expect(isAllowedFilamentHex(snapHexToInventory("#22C55E"))).toBe(true);
   });

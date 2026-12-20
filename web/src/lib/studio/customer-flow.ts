@@ -192,6 +192,12 @@ export type StudioLogoStamp = {
 export type GeneratedStudioInputs = {
   logoKey: string;
   words: string;
+  shape: string;
+  loopSide: string;
+  backgroundColor: string;
+  wordColor: string;
+  borderEnabled: boolean;
+  borderColor: string;
 };
 
 export function studioLogoKey(file: StudioLogoStamp): string {
@@ -199,10 +205,29 @@ export function studioLogoKey(file: StudioLogoStamp): string {
   return `${file.name}:${file.size}:${file.lastModified}`;
 }
 
-/** After a result, a new or different logo or words should offer Generate again. */
-export function studioLogoOrWordsChanged(
+/** After a result, any design change should offer Generate again. */
+export function studioDesignInputsChanged(
   previous: GeneratedStudioInputs | null,
   current: GeneratedStudioInputs,
+): boolean {
+  if (!previous) return false;
+  return (
+    previous.logoKey !== current.logoKey ||
+    previous.words.trim() !== current.words.trim() ||
+    previous.shape !== current.shape ||
+    previous.loopSide !== current.loopSide ||
+    previous.backgroundColor.toUpperCase() !==
+      current.backgroundColor.toUpperCase() ||
+    previous.wordColor.toUpperCase() !== current.wordColor.toUpperCase() ||
+    previous.borderEnabled !== current.borderEnabled ||
+    previous.borderColor.toUpperCase() !== current.borderColor.toUpperCase()
+  );
+}
+
+/** @deprecated Use studioDesignInputsChanged. Kept for the earlier logo/words check. */
+export function studioLogoOrWordsChanged(
+  previous: GeneratedStudioInputs | null,
+  current: Pick<GeneratedStudioInputs, "logoKey" | "words">,
 ): boolean {
   if (!previous) return false;
   return (
