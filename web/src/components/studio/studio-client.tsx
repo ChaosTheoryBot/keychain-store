@@ -15,6 +15,12 @@ import {
   uniqueDesignColors,
   type LogoColorAnalysis,
 } from "@/lib/studio/logo-colors";
+import {
+  pushLogoColorHistory,
+  snapshotLogoColors,
+  undoLogoColorHistory,
+  type LogoColorSnapshot,
+} from "@/lib/studio/logo-color-history";
 import { flattenLogoOntoContrast } from "@/lib/studio/logo-visibility";
 import { simplifyUploadedLogoIfNeeded } from "@/lib/image-pipeline/flatten-logo";
 import {
@@ -107,6 +113,10 @@ export function StudioClient({ signedIn, userEmail }: Props) {
   const [logoAnalyzing, setLogoAnalyzing] = useState(false);
   const [logoSimplified, setLogoSimplified] = useState(false);
   const [logoRevision, setLogoRevision] = useState(0);
+  const [logoColorHistory, setLogoColorHistory] = useState<LogoColorSnapshot[]>(
+    [],
+  );
+  const logoColorHistoryRef = useRef<LogoColorSnapshot[]>([]);
   const [changes, setChanges] = useState("");
   const [busy, setBusy] = useState(false);
   const [progress, setProgress] = useState<StageProgress | null>(null);
@@ -123,6 +133,8 @@ export function StudioClient({ signedIn, userEmail }: Props) {
     setLogoAnalysis(null);
     setLogoSimplified(false);
     setLogoRevision(0);
+    logoColorHistoryRef.current = [];
+    setLogoColorHistory([]);
     setConfirmed(false);
     if (logoInputRef.current) logoInputRef.current.value = "";
   }
@@ -174,10 +186,14 @@ export function StudioClient({ signedIn, userEmail }: Props) {
       setLogoAnalysis(null);
       setLogoSimplified(false);
       setLogoAnalyzing(false);
+      logoColorHistoryRef.current = [];
+      setLogoColorHistory([]);
       return;
     }
     let cancelled = false;
     setLogoAnalyzing(true);
+    logoColorHistoryRef.current = [];
+    setLogoColorHistory([]);
     void decodeLogoFile(logoFile)
       .then((decoded) => {
         if (cancelled) return;
@@ -209,16 +225,39 @@ export function StudioClient({ signedIn, userEmail }: Props) {
 
   function onRecolorLogo(elementId: number, hex: string) {
     if (!logoRgba || !logoAnalysis) return;
+    const current = logoAnalysis.elements.find(
+      (element) => element.id === elementId,
+    );
+    if (current && current.hex.toUpperCase() === hex.toUpperCase()) return;
     const next = recolorLogoElement(
       logoRgba,
       logoAnalysis.labels,
       elementId,
       hex,
     );
+    const nextHistory = pushLogoColorHistory(
+      logoColorHistoryRef.current,
+      snapshotLogoColors(logoRgba, logoAnalysis),
+    );
+    logoColorHistoryRef.current = nextHistory;
+    setLogoColorHistory(nextHistory);
     setLogoRgba(next);
     setLogoAnalysis(
       analyzeLogoElements(next, logoAnalysis.width, logoAnalysis.height),
     );
+    setLogoRevision((value) => value + 1);
+    setConfirmed(false);
+  }
+
+  function onUndoLogoColor() {
+    const { restored, history: nextHistory } = undoLogoColorHistory(
+      logoColorHistoryRef.current,
+    );
+    if (!restored) return;
+    logoColorHistoryRef.current = nextHistory;
+    setLogoColorHistory(nextHistory);
+    setLogoRgba(restored.rgba);
+    setLogoAnalysis(restored.analysis);
     setLogoRevision((value) => value + 1);
     setConfirmed(false);
   }
@@ -495,6 +534,8 @@ export function StudioClient({ signedIn, userEmail }: Props) {
                 onChange={(e) => {
                   setLogoFile(e.target.files?.[0] ?? null);
                   setLogoRevision(0);
+                  logoColorHistoryRef.current = [];
+                  setLogoColorHistory([]);
                   setConfirmed(false);
                 }}
               />
@@ -548,7 +589,9 @@ export function StudioClient({ signedIn, userEmail }: Props) {
                 labels={logoAnalysis.labels}
                 elements={logoAnalysis.elements}
                 inventory={filaments}
+                canUndo={logoColorHistory.length > 0}
                 onRecolor={onRecolorLogo}
+                onUndo={onUndoLogoColor}
               />
             ) : null}
           </div>
