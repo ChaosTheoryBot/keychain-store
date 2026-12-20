@@ -52,6 +52,8 @@ describe("customer studio settings flow", () => {
     });
     expect(instructions).toMatch(/whole uploaded file is the logo/i);
     expect(instructions).toMatch(/Keep every word, letter, and graphic/i);
+    expect(instructions).toMatch(/small accent areas such as window panes/i);
+    expect(instructions).toMatch(/Do not replace it with the plate or body color/i);
     expect(instructions).toMatch(/keep every word that is already in the uploaded logo/i);
     expect(instructions).not.toMatch(/Do not add lettering/i);
   });

@@ -44,6 +44,60 @@ describe("image pipeline", () => {
     expect(mapped[0]?.filamentId).toBe("fil-red");
   });
 
+  it("keeps a required logo yellow when gray edges would otherwise take its slot", () => {
+    const w = 80;
+    const h = 80;
+    const rgba = new Uint8Array(w * h * 4);
+    const paint = (
+      x0: number,
+      y0: number,
+      x1: number,
+      y1: number,
+      rgb: [number, number, number],
+    ) => {
+      for (let y = y0; y < y1; y++) {
+        for (let x = x0; x < x1; x++) {
+          const o = (y * w + x) * 4;
+          rgba[o] = rgb[0];
+          rgba[o + 1] = rgb[1];
+          rgba[o + 2] = rgb[2];
+          rgba[o + 3] = 255;
+        }
+      }
+    };
+    paint(0, 0, 80, 80, [27, 42, 74]);
+    paint(16, 16, 64, 64, [245, 245, 240]);
+    paint(28, 22, 52, 40, [27, 42, 74]);
+    paint(22, 40, 58, 50, [37, 99, 235]);
+    paint(34, 26, 38, 30, [234, 179, 8]);
+    paint(42, 26, 46, 30, [234, 179, 8]);
+    paint(34, 32, 38, 36, [234, 179, 8]);
+    paint(42, 32, 46, 36, [234, 179, 8]);
+    paint(16, 16, 64, 18, [107, 114, 128]);
+
+    const dropped = prepareManufacturableArtwork({
+      rgba,
+      width: w,
+      height: h,
+      maxColors: 4,
+      inventory: DEFAULT_FILAMENT_INVENTORY,
+      removeBackground: false,
+    });
+    expect(dropped.colors.some((color) => color.hex === "#EAB308")).toBe(false);
+
+    const kept = prepareManufacturableArtwork({
+      rgba,
+      width: w,
+      height: h,
+      maxColors: 4,
+      inventory: DEFAULT_FILAMENT_INVENTORY,
+      removeBackground: false,
+      requiredColors: ["#1B2A4A", "#F5F5F0", "#2563EB", "#EAB308"],
+    });
+    expect(kept.colors.some((color) => color.hex === "#EAB308")).toBe(true);
+    expect(kept.colors.length).toBeLessThanOrEqual(4);
+  });
+
   it("quantizes artwork onto nearest owner inventory colors (max 4)", () => {
     const w = 32;
     const h = 32;

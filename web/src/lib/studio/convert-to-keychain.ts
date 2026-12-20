@@ -59,6 +59,8 @@ export type ConversionInput = {
   editorSettings?: Partial<EditorSettings> | null;
   cachedAnalysis?: StoredDesignAnalysis | null;
   foregroundMask?: Uint8Array | null;
+  /** Store colors that must stay when they fit in the color budget. */
+  requiredColors?: readonly string[];
 };
 
 export type KeychainConversion = {
@@ -130,6 +132,7 @@ export async function convertApprovedImageToKeychainAsync(
     removeBackground: input.removeBackground ?? PRINT_DEFAULTS.removeBackground,
     preserveOriginalPixels: Boolean(input.preserveOriginalPixels),
     foregroundMask: input.foregroundMask,
+    requiredColors: input.requiredColors,
   });
   const decoded = PNG.sync.read(prepared.png);
   const holePlacement =
@@ -196,6 +199,7 @@ function bakeConversion(
         input.removeBackground ?? PRINT_DEFAULTS.removeBackground,
       preserveOriginalPixels: Boolean(input.preserveOriginalPixels),
       foregroundMask: input.foregroundMask,
+      requiredColors: input.requiredColors,
     });
 
   const thicknessMm = PRINT_DEFAULTS.thicknessMm;

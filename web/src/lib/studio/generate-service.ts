@@ -438,6 +438,10 @@ export async function runStudioGeneration(
       maxColors: input.maxColors,
       inventory,
       preserveOriginalPixels: preservePixels,
+      requiredColors:
+        input.customerSettings?.designColors ??
+        input.customerSettings?.logoColors ??
+        [],
     });
     completedStages.push("quantize");
 

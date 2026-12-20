@@ -49,6 +49,8 @@ describe("prompt wrapping for manufacturable AI images", () => {
     expect(wrapped).toMatch(/reference artwork/i);
     expect(wrapped).toMatch(/whole reference image is the logo/i);
     expect(wrapped).toMatch(/Do not drop the wordmark/i);
+    expect(wrapped).toMatch(/small accent areas/i);
+    expect(wrapped).toMatch(/Do not remove a logo color/i);
   });
 
   it("uses only the colors passed from the live store list", () => {

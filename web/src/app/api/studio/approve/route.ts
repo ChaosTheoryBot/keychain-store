@@ -468,6 +468,15 @@ export async function POST(request: Request) {
           prevConfigEarly.mode === "plain_logo" ||
           prevConfigEarly.mode === "preserve_upload",
       ),
+      requiredColors: Array.isArray(customerSettings?.designColors)
+        ? customerSettings.designColors.filter(
+            (value): value is string => typeof value === "string",
+          )
+        : Array.isArray(customerSettings?.logoColors)
+          ? customerSettings.logoColors.filter(
+              (value): value is string => typeof value === "string",
+            )
+          : [],
     });
 
     if (parsed.palette?.length) {
