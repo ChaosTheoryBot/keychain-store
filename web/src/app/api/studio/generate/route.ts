@@ -17,6 +17,7 @@ import { loadAvailableFilaments } from "@/lib/studio/load-filaments";
 import {
   composeStudioInstructions,
   customerShapeToEditor,
+  hasLogoOrWords,
   isCustomerShape,
   resolveStoreColor,
   wordsMeetLimit,
@@ -122,6 +123,15 @@ export async function POST(request: Request) {
   }
 
   if (customerSettings) {
+    if (!hasLogoOrWords(Boolean(sourceBytes?.length), customerSettings.words)) {
+      return NextResponse.json(
+        {
+          error: "Add a logo, words, or both before generating.",
+          code: "logo_or_words_required",
+        },
+        { status: 400 },
+      );
+    }
     if (!wordsMeetLimit(customerSettings.words)) {
       return NextResponse.json(
         { error: "Words must be 48 characters or fewer.", code: "invalid_words" },

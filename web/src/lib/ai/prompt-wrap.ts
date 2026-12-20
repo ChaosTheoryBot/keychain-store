@@ -89,7 +89,7 @@ export function wrapManufacturablePrompt(input: PromptWrapInput): WrappedPrompt 
     `Use ONLY these store colors: ${allowed}.`,
     "Do not invent, mix, or introduce any other color, tint, shade, or metallic.",
     "If the user asks for a color that is not in this list, replace it with the nearest listed store color.",
-    "Never add green, orange, pink, brown, gold, silver, teal, cyan, or any unlisted hue.",
+    "Never add any hue that is not in this store color list.",
   ].join(" ");
 
   const mode = input.hasSourceImage

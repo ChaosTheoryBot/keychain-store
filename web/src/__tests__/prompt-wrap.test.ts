@@ -78,6 +78,8 @@ describe("prompt wrapping for manufacturable AI images", () => {
     expect(wrapped).toContain("Purple #7C3AED");
     expect(wrapped).toContain("Gray #6B7280");
     expect(wrapped).toMatch(/nearest listed store color/i);
+    expect(wrapped).toMatch(/Never add any hue that is not in this store color list/i);
+    expect(wrapped).not.toMatch(/Never add green/i);
   });
 
   it("steers text-only prompts toward the user's subject, not a fixed default", () => {

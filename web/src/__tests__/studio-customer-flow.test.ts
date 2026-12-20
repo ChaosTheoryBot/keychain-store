@@ -1,13 +1,17 @@
+import { readFileSync } from "node:fs";
+import { join } from "node:path";
 import { describe, expect, it } from "vitest";
 import {
   composeStudioInstructions,
   customerShapeToEditor,
+  hasLogoOrWords,
   resolveStoreColor,
 } from "@/lib/studio/customer-flow";
 import { fitRgbaToMaxEdge } from "@/lib/image-pipeline/fit-rgba";
 import { buildMaskReviewPayload } from "@/lib/studio/logo-artwork";
 import { readStudioJson } from "@/lib/studio/read-json";
 import { DEFAULT_FILAMENT_INVENTORY } from "@/lib/studio/default-filaments";
+import { analyzeBackgroundRemoval } from "@/lib/image-pipeline/background-mask";
 
 describe("customer studio settings flow", () => {
   it("turns settings into the first AI instructions without a free prompt", () => {
@@ -29,16 +33,39 @@ describe("customer studio settings flow", () => {
     expect(instructions).not.toMatch(/Describe the keychain/i);
   });
 
-  it("allows a keychain with no logo and no words", () => {
+  it("allows words without a logo, and blocks a blank keychain", () => {
+    expect(hasLogoOrWords(false, "")).toBe(false);
+    expect(hasLogoOrWords(false, "   ")).toBe(false);
+    expect(hasLogoOrWords(true, "")).toBe(true);
+    expect(hasLogoOrWords(false, "Ace")).toBe(true);
+    expect(hasLogoOrWords(true, "Ace")).toBe(true);
+
     const instructions = composeStudioInstructions({
       hasLogo: false,
+      words: "Ace",
       shape: "corner",
       backgroundName: "Black",
       backgroundHex: "#1A1A1A",
+      wordColorName: "White",
+      wordColorHex: "#F5F5F0",
     });
     expect(instructions).toMatch(/No logo was uploaded/i);
-    expect(instructions).toMatch(/No words were requested/i);
+    expect(instructions).toContain('Include these words exactly: "Ace"');
     expect(instructions).toMatch(/sharp corners/i);
+
+    const client = readFileSync(
+      join(__dirname, "../components/studio/studio-client.tsx"),
+      "utf8",
+    );
+    expect(client).toMatch(/disabled=\{busy \|\| !signedIn \|\| !canGenerate\}/);
+    expect(client).toMatch(/Add a logo, words, or both to generate/);
+
+    const route = readFileSync(
+      join(__dirname, "../app/api/studio/generate/route.ts"),
+      "utf8",
+    );
+    expect(route).toMatch(/logo_or_words_required/);
+    expect(route).toMatch(/hasLogoOrWords/);
   });
 
   it("appends change requests only after generation", () => {
@@ -75,6 +102,29 @@ describe("customer studio settings flow", () => {
       ),
     ).toBe(true);
     expect(snapped.hex).not.toBe("#00FF00");
+  });
+});
+
+describe("background cutout warning copy", () => {
+  it("explains mixed corner colors in plain language", () => {
+    const width = 64;
+    const height = 64;
+    const rgba = new Uint8Array(width * height * 4);
+    for (let y = 0; y < height; y++) {
+      for (let x = 0; x < width; x++) {
+        const i = (y * width + x) * 4;
+        const corner = x < 8 || y < 8 || x >= width - 8 || y >= height - 8;
+        rgba[i] = corner && x < width / 2 ? 20 : 240;
+        rgba[i + 1] = corner && y < height / 2 ? 20 : 240;
+        rgba[i + 2] = 240;
+        rgba[i + 3] = 255;
+      }
+    }
+    const analysis = analyzeBackgroundRemoval(rgba, width, height);
+    expect(analysis.reasons.join(" ")).toMatch(
+      /corners of this image are different colors/i,
+    );
+    expect(analysis.reasons.join(" ")).not.toMatch(/Corner colors disagree/i);
   });
 });
 

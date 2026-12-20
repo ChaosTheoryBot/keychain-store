@@ -12,6 +12,7 @@ import { resolveConfirmAssetId } from "@/lib/studio/confirm-asset";
 import {
   CUSTOMER_SHAPE_OPTIONS,
   customerShapeToEditor,
+  hasLogoOrWords,
   type CustomerShape,
 } from "@/lib/studio/customer-flow";
 import { readStudioJson } from "@/lib/studio/read-json";
@@ -125,6 +126,10 @@ export function StudioClient({ signedIn, userEmail }: Props) {
       setError("Sign in required. Anonymous generation is disabled.");
       return null;
     }
+    if (!hasLogoOrWords(Boolean(logoFile), words)) {
+      setError("Add a logo, words, or both before generating.");
+      return null;
+    }
     if (words.trim().length > 48) {
       setError("Words must be 48 characters or fewer.");
       return null;
@@ -154,6 +159,7 @@ export function StudioClient({ signedIn, userEmail }: Props) {
     const next = data as unknown as GenResult;
     setResult(next);
     setStep("result");
+    window.scrollTo({ top: 0, behavior: "auto" });
     await loadHistory();
     return next;
   }
@@ -243,6 +249,7 @@ export function StudioClient({ signedIn, userEmail }: Props) {
   }
 
   const editor = customerShapeToEditor(shape);
+  const canGenerate = hasLogoOrWords(Boolean(logoFile), words);
   const canConfirm = signedIn && !busy && !confirmed && result != null;
   const configureHref = result
     ? `/configure?design=${encodeURIComponent(result.designId)}&shape=${encodeURIComponent(editor.plateShape)}&roundness=${encodeURIComponent(String(editor.cornerRoundness))}&loop=${encodeURIComponent(DEFAULT_EDITOR_SETTINGS.loopPosition)}`
@@ -258,9 +265,9 @@ export function StudioClient({ signedIn, userEmail }: Props) {
           Design your keychain
         </h1>
         <p className="mt-3 max-w-xl text-muted">
-          Choose a logo, words, shape, and store colors. Those settings are the
-          instructions for the AI. After the image is generated, you can ask for
-          changes.
+          Add a logo, words, or both, then choose shape and store colors. Those
+          settings are the instructions for the AI. After the image is generated,
+          you can ask for changes.
         </p>
 
         {!signedIn ? (
@@ -281,7 +288,7 @@ export function StudioClient({ signedIn, userEmail }: Props) {
 
         <div className="mt-8 space-y-6">
           <label className="block text-sm font-medium text-charcoal">
-            Logo (optional)
+            Logo
             <input
               type="file"
               accept="image/png,image/jpeg,image/webp,image/*"
@@ -289,8 +296,8 @@ export function StudioClient({ signedIn, userEmail }: Props) {
               onChange={(e) => setLogoFile(e.target.files?.[0] ?? null)}
             />
             <span className="mt-1 block text-xs text-muted">
-              Choose a file or photo. A logo is optional if you want a keychain
-              without one.
+              Choose a file or photo. A logo is enough on its own, or you can
+              add words instead.
             </span>
             {logoFile ? (
               <span className="mt-1 block text-xs text-charcoal">
@@ -300,7 +307,7 @@ export function StudioClient({ signedIn, userEmail }: Props) {
           </label>
 
           <label className="block text-sm font-medium text-charcoal">
-            Words (optional)
+            Words
             <input
               type="text"
               value={words}
@@ -410,18 +417,25 @@ export function StudioClient({ signedIn, userEmail }: Props) {
           {step === "settings" ? (
             <button
               type="button"
-              disabled={busy || !signedIn}
+              disabled={busy || !signedIn || !canGenerate}
               onClick={() => void onGenerate(false)}
               className="min-h-12 rounded-full bg-accent px-5 py-3 text-sm font-semibold text-accent-foreground transition hover:bg-accent-hover disabled:opacity-50"
             >
               {busy ? "Working…" : "Generate image"}
             </button>
           ) : null}
+          {step === "settings" && !canGenerate ? (
+            <p className="self-center text-sm text-muted">
+              Add a logo, words, or both to generate.
+            </p>
+          ) : null}
           {step === "result" ? (
             <>
               <button
                 type="button"
-                disabled={busy || !signedIn || changes.trim().length < 3}
+                disabled={
+                  busy || !signedIn || !canGenerate || changes.trim().length < 3
+                }
                 onClick={() => void onGenerate(true)}
                 className="min-h-12 rounded-full bg-accent px-5 py-3 text-sm font-semibold text-accent-foreground disabled:opacity-50"
               >

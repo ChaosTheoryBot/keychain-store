@@ -85,7 +85,7 @@ export function composeStudioInstructions(input: StudioSettingsInput): string {
     "Create a manufacturable keychain image from these customer settings.",
     input.hasLogo
       ? "Use the uploaded logo as the subject. Restyle it into a flat print-ready mark."
-      : "No logo was uploaded. Create a simple original keychain graphic that fits the chosen shape.",
+      : "No logo was uploaded. Design the keychain around the requested words.",
     words
       ? `Include these words exactly: "${words}".`
       : "No words were requested. Do not add lettering.",
@@ -109,4 +109,9 @@ export function composeStudioInstructions(input: StudioSettingsInput): string {
 
 export function wordsMeetLimit(words: string, max = 48): boolean {
   return words.trim().length <= max;
+}
+
+/** A keychain needs a logo, words, or both. Blank settings must not generate. */
+export function hasLogoOrWords(hasLogo: boolean, words?: string | null): boolean {
+  return Boolean(hasLogo) || Boolean(words?.trim());
 }
