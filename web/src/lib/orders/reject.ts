@@ -135,18 +135,54 @@ async function cancelOpenJobs(
     .neq("status", "cancelled");
 }
 
+function missingIsTestColumn(message: string): boolean {
+  return (
+    /is_test|column/i.test(message) &&
+    /does not exist|schema cache/i.test(message)
+  );
+}
+
 async function loadOrder(
   supabase: SupabaseClient,
   orderId: string,
-): Promise<OrderRow | null> {
-  const { data } = await supabase
+): Promise<
+  | { ok: true; order: OrderRow }
+  | { ok: false; error: string; code: string; status: number }
+> {
+  const { data, error } = await supabase
     .from("orders")
     .select(
       "id, status, total_cents, stripe_checkout_session_id, stripe_payment_intent_id, is_test",
     )
     .eq("id", orderId)
     .maybeSingle();
-  return (data as OrderRow | null) ?? null;
+  if (error) {
+    const message = error.message || "Could not load order";
+    if (missingIsTestColumn(message)) {
+      return {
+        ok: false,
+        error:
+          "Database is missing orders.is_test. Run migration 20261214220000_orders_is_test.sql in Supabase SQL Editor, then retry.",
+        code: "migration_required",
+        status: 503,
+      };
+    }
+    return {
+      ok: false,
+      error: message,
+      code: "order_load_failed",
+      status: 500,
+    };
+  }
+  if (!data) {
+    return {
+      ok: false,
+      error: "Order not found",
+      code: "order_not_found",
+      status: 404,
+    };
+  }
+  return { ok: true, order: data as OrderRow };
 }
 
 async function markCancelled(
@@ -483,15 +519,11 @@ export async function rejectOwnerOrder(
     confirmRefund?: boolean;
   },
 ): Promise<RejectOrderResult> {
-  const order = await loadOrder(supabase, opts.orderId);
-  if (!order) {
-    return {
-      ok: false,
-      error: "Order not found",
-      code: "order_not_found",
-      status: 404,
-    };
+  const loaded = await loadOrder(supabase, opts.orderId);
+  if (!loaded.ok) {
+    return loaded;
   }
+  const order = loaded.order;
 
   const current = order.status as OrderStatus;
   const confirmRefund = Boolean(opts.confirmRefund);
@@ -568,15 +600,11 @@ export async function rejectOwnerOrder(
   await expireCheckoutIfOpen(stripe, order.stripe_checkout_session_id);
 
   // Re-check: customer may have paid while we expired the session.
-  const afterExpire = await loadOrder(supabase, order.id);
-  if (!afterExpire) {
-    return {
-      ok: false,
-      error: "Order not found",
-      code: "order_not_found",
-      status: 404,
-    };
+  const reloaded = await loadOrder(supabase, order.id);
+  if (!reloaded.ok) {
+    return reloaded;
   }
+  const afterExpire = reloaded.order;
   const afterStatus = afterExpire.status as OrderStatus;
   const afterCaptured =
     Boolean(stripe && afterExpire.stripe_payment_intent_id) &&
