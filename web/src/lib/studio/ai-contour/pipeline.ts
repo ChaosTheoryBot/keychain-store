@@ -182,6 +182,10 @@ export async function runAiContourPipeline(
     holeDiameterMm: loopDiameterMm,
     holeWallMm: wallMm,
     backingColor: hasCustomerEdits ? backing : decisions.backingColor,
+    borderColor:
+      hasCustomerEdits && editor.borderEnabled
+        ? parseHexColor(editor.borderColor)
+        : null,
     preserveOriginalPixels: input.preserveOriginalPixels !== false,
     bridgeWidthMm: hasCustomerEdits
       ? editor.bridgeThicknessMm

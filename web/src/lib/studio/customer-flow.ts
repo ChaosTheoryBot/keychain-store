@@ -53,6 +53,12 @@ export type StudioSettingsInput = {
   wordColorHex?: string | null;
   loopSide?: CustomerLoopSide | LoopSide | string | null;
   loopDiameterMm?: number | string | null;
+  borderEnabled?: boolean;
+  borderName?: string | null;
+  borderHex?: string | null;
+  designColors?: readonly string[] | null;
+  logoWordColorName?: string | null;
+  logoWordColorHex?: string | null;
   changes?: string | null;
 };
 
@@ -117,7 +123,6 @@ export function composeStudioInstructions(input: StudioSettingsInput): string {
   const words = input.words?.trim() ?? "";
   const changes = input.changes?.trim() ?? "";
   const loopSide = resolveCustomerLoopSide(input.loopSide);
-  const loopDiameterMm = resolveCustomerLoopDiameterMm(input.loopDiameterMm);
   const shapeLabel =
     input.shape === "corner"
       ? "square plate with sharp corners"
@@ -128,19 +133,33 @@ export function composeStudioInstructions(input: StudioSettingsInput): string {
   const lines = [
     "Create a manufacturable keychain image from these customer settings.",
     input.hasLogo
-      ? "Use the uploaded logo as the subject. Restyle it into a flat print-ready mark."
+      ? "Use the uploaded logo as the subject. The whole uploaded file is the logo. Keep every word, letter, and graphic in that file. Do not drop lettering that is part of the logo."
       : "No logo was uploaded. Design the keychain around the requested words.",
     words
-      ? `Include these words exactly: "${words}".`
-      : "No words were requested. Do not add lettering.",
+      ? `Include these additional words exactly: "${words}".`
+      : input.hasLogo
+        ? "No extra words were typed. Still keep every word that is already in the uploaded logo."
+        : "No words were requested. Do not add lettering.",
     `Plate shape: ${shapeLabel}.`,
     `Background / base color: ${input.backgroundName} ${input.backgroundHex}. Fill the plate with this store color.`,
-    "Assign logo and artwork colors automatically from the store colors. Do not ask the customer to pick logo colors.",
+    input.borderEnabled
+      ? `Add a border in ${input.borderName ?? "the chosen store color"} ${input.borderHex ?? ""}.`.trim()
+      : "Do not add a separate border.",
+    "Use only store colors. The whole keychain may use at most 4 colors total, counting background, border, logo, and words.",
+    input.designColors?.length
+      ? `Use only these design colors: ${input.designColors.join(", ")}.`
+      : "Assign any remaining artwork colors from the store colors without exceeding 4 colors total.",
     "Every generated keychain must include one integrated hanging loop with a clear hole. Do not omit the loop.",
     `Loop side: ${loopSide}. Place the hanging loop on the ${loopSide} edge of the plate.`,
-    `Loop diameter: ${loopDiameterMm} mm inner hole. Draw the loop to this size.`,
     "Draw only one hanging loop. Do not add a metal split ring or loose keychain hardware.",
   ];
+
+  if (input.logoWordColorHex) {
+    const logoWordName = input.logoWordColorName?.trim() || "the chosen store color";
+    lines.push(
+      `Logo word color: ${logoWordName} ${input.logoWordColorHex}. Draw the words that are part of the uploaded logo in this store color so they stay readable and the design stays within 4 colors.`,
+    );
+  }
 
   if (words) {
     const wordName = input.wordColorName?.trim() || input.backgroundName;
@@ -162,4 +181,32 @@ export function wordsMeetLimit(words: string, max = 48): boolean {
 /** A keychain needs a logo, words, or both. Blank settings must not generate. */
 export function hasLogoOrWords(hasLogo: boolean, words?: string | null): boolean {
   return Boolean(hasLogo) || Boolean(words?.trim());
+}
+
+export type StudioLogoStamp = {
+  name: string;
+  size: number;
+  lastModified: number;
+} | null;
+
+export type GeneratedStudioInputs = {
+  logoKey: string;
+  words: string;
+};
+
+export function studioLogoKey(file: StudioLogoStamp): string {
+  if (!file) return "";
+  return `${file.name}:${file.size}:${file.lastModified}`;
+}
+
+/** After a result, a new or different logo or words should offer Generate again. */
+export function studioLogoOrWordsChanged(
+  previous: GeneratedStudioInputs | null,
+  current: GeneratedStudioInputs,
+): boolean {
+  if (!previous) return false;
+  return (
+    previous.logoKey !== current.logoKey ||
+    previous.words.trim() !== current.words.trim()
+  );
 }

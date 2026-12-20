@@ -29,7 +29,7 @@ const BASE_MANUFACTURING_RULES = [
   "Bold shapes, clean silhouette, crisp outlines, die-cut friendly outer boundary.",
   `Hard limit: at most ${PRINT_DEFAULTS.maxColors} distinct flat colors TOTAL — this counts the body/base, border, artwork regions, and any text as one shared palette (Bambu AMS 4 slots).`,
   "High contrast between regions; limited palette; merge near-duplicates into solid fills.",
-  "No tiny text, fine hairlines, busy textures, hatching, or photographic detail.",
+  "No fine hairlines, busy textures, hatching, or photographic detail. Keep lettering that is already in a reference logo, and make that lettering bold and readable. Do not invent extra tiny text.",
   "Subject centered with a clear outer boundary suitable for a cut outline / die-cut plate.",
   "Fully transparent background (PNG alpha) — no gray/white plate, no shadows, no floor, no vignette, no scene. Subject only on clear alpha.",
   "Every keychain image must include one integrated hanging loop with a clear hole. Follow the requested loop side and loop diameter. Do not omit the loop. Do not draw a separate metal split ring or loose keychain hardware.",
@@ -95,6 +95,7 @@ export function wrapManufacturablePrompt(input: PromptWrapInput): WrappedPrompt 
   const mode = input.hasSourceImage
     ? [
         "Create a manufacturable keychain image from the provided reference artwork and the user request.",
+        "The whole reference image is the logo. Recognize and keep every word, letter, and graphic in that logo. Do not drop the wordmark and keep only the icon.",
         "Follow the user's described subject and any requested changes.",
         "The result must be an AI-generated image, not a raw copy of the upload.",
       ].join(" ")
