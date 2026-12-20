@@ -543,9 +543,21 @@ export function extractSilhouetteFromRgba(
   borderMm = 1.5,
   ringWallMm = 2.5,
   holePlacement: HolePlacement = "top",
-  opts?: { bridgeShallowGaps?: boolean },
+  opts?: {
+    bridgeShallowGaps?: boolean;
+    bridgeWidthMm?: number;
+    smoothness?: number;
+    simplify?: boolean;
+  },
 ): SilhouettePath | null {
-  const bridgeShallowGaps = opts?.bridgeShallowGaps !== false;
+  const smoothness =
+    typeof opts?.smoothness === "number"
+      ? Math.min(1, Math.max(0, opts.smoothness))
+      : null;
+  const simplify = Boolean(opts?.simplify);
+  const bridgeShallowGaps =
+    opts?.bridgeShallowGaps ??
+    (simplify || smoothness == null || smoothness >= 0.25);
   // Light opaque backgrounds (AI gray) must be stripped before alpha-only mask.
   const bytes = new Uint8Array(rgba);
   const { mask } = buildFilledSubjectMask(bytes, width, height);
@@ -556,8 +568,18 @@ export function extractSilhouetteFromRgba(
   const pxPerMmY = height / Math.max(targetHeightMm, 1);
   const pxPerMm = (pxPerMmX + pxPerMmY) / 2;
   const marginPx = marginMm * pxPerMm;
-  // Match manufacturing: ≥5 mm stadium bridges between distant islands.
-  const bridgePx = Math.max(marginPx, 5 * pxPerMm);
+  // Existing contour callers keep the 5 mm stadium default unless the editor
+  // supplies a bridge width (spec minimum 2 mm).
+  const bridgeMm =
+    typeof opts?.bridgeWidthMm === "number"
+      ? Math.max(2, opts.bridgeWidthMm)
+      : 5;
+  const closeBoost = simplify
+    ? 1.35
+    : smoothness == null
+      ? 1
+      : 0.7 + smoothness * 0.8;
+  const bridgePx = Math.max(marginPx, bridgeMm * pxPerMm);
 
   // Pad so morph-close + margin dilation are not clipped when artwork sits
   // on the canvas edge (hex-G KEYS flush right). Mapping stays in the
@@ -566,7 +588,7 @@ export function extractSilhouetteFromRgba(
   const closeGuess = Math.max(
     marginPx * 0.5,
     bridgePx * 0.35,
-    short * LETTER_GAP_MORPH_CLOSE_FRAC,
+    short * LETTER_GAP_MORPH_CLOSE_FRAC * closeBoost,
   );
   const pad = Math.max(2, Math.ceil(closeGuess + marginPx + 3));
   const paddedW = width + pad * 2;

@@ -51,6 +51,12 @@ export type BakePlateInput = {
    * Uploaded-logo composites must keep brand colors.
    */
   preserveOriginalPixels?: boolean;
+  /** Structural bridge width in mm. */
+  bridgeWidthMm?: number;
+  /** 0 = follow notches, 1 = smoother contour. */
+  smoothness?: number;
+  /** Simplified contour uses stronger close + shallow bridging. */
+  simplifyContour?: boolean;
 };
 
 export type BakePlateResult = {
@@ -215,7 +221,12 @@ export function bakeKeychainPlatePng(input: BakePlateInput): BakePlateResult {
       marginMm,
       wallMm,
       holePlacement,
-      { bridgeShallowGaps: input.bridgeShallowGaps !== false },
+      {
+        bridgeShallowGaps: input.bridgeShallowGaps,
+        bridgeWidthMm: input.bridgeWidthMm,
+        smoothness: input.smoothness,
+        simplify: Boolean(input.simplifyContour),
+      },
     );
     if (!sil) {
       // Fallback Shape plate — still always includes integrated loop.

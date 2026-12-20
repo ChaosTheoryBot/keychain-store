@@ -24,6 +24,14 @@ import {
 } from "@/lib/studio/ai-contour";
 import { DEFAULT_FILAMENT_INVENTORY } from "@/lib/studio/default-filaments";
 import { PNG } from "pngjs";
+import type { StoredDesignAnalysis } from "@/lib/studio/design-analysis";
+import {
+  normalizeEditorSettings,
+  roundnessFromStyle,
+  shapeModeFromStyle,
+  type EditorSettings,
+} from "@/lib/studio/editor-settings";
+import { parseHexColor } from "@/lib/studio/design-analysis/defaults";
 
 export type ConversionInput = {
   rgba: Uint8Array;
@@ -47,6 +55,9 @@ export type ConversionInput = {
   precomputedContour?: AiContourResult | null;
   /** Uploaded logos: keep original foreground pixels through conversion. */
   preserveOriginalPixels?: boolean;
+  /** Customer editor knobs from Studio. */
+  editorSettings?: Partial<EditorSettings> | null;
+  cachedAnalysis?: StoredDesignAnalysis | null;
 };
 
 export type KeychainConversion = {
@@ -93,8 +104,15 @@ export function convertApprovedImageToKeychain(
 export async function convertApprovedImageToKeychainAsync(
   input: ConversionInput,
 ): Promise<KeychainConversion> {
-  const shape = input.shape === "shape" ? "shape" : "contour";
-  if (shape !== "contour") {
+  const editor = input.editorSettings
+    ? normalizeEditorSettings(input.editorSettings)
+    : null;
+  const shape = editor
+    ? shapeModeFromStyle(editor.shapeStyle)
+    : input.shape === "shape"
+      ? "shape"
+      : "contour";
+  if (shape !== "contour" && !editor) {
     return bakeConversion(input, null);
   }
 
@@ -125,7 +143,8 @@ export async function convertApprovedImageToKeychainAsync(
   let aiContour: AiContourResult | null = null;
   if (
     input.precomputedContour &&
-    input.precomputedContour.holePlacement === holePlacement
+    input.precomputedContour.holePlacement ===
+      (editor?.loopPosition ?? holePlacement)
   ) {
     aiContour = input.precomputedContour;
   } else {
@@ -133,15 +152,18 @@ export async function convertApprovedImageToKeychainAsync(
       logoRgba: Uint8Array.from(decoded.data),
       logoWidth: decoded.width,
       logoHeight: decoded.height,
-      holePlacement,
+      holePlacement: editor?.loopPosition ?? holePlacement,
       forceGeometric: Boolean(input.forceGeometricContour),
       preserveOriginalPixels: Boolean(input.preserveOriginalPixels),
+      editorSettings: editor,
+      cachedAnalysis: input.cachedAnalysis,
     });
   }
 
   return bakeConversion(
     {
       ...input,
+      shape,
       // Artwork already prepared — pass through via precomputed path below.
     },
     aiContour,
@@ -200,23 +222,40 @@ function bakeConversion(
   let bakedShape: "contour" | "shape" = shape;
   let bakedRoundness = cornerRoundness;
 
-  if (shape === "contour" && aiContour) {
+  const editor = input.editorSettings
+    ? normalizeEditorSettings(input.editorSettings)
+    : null;
+  if (aiContour) {
     png = aiContour.png;
     width = aiContour.width;
     height = aiContour.height;
     widthMm = aiContour.widthMm;
     heightMm = aiContour.heightMm;
     bakedHole = aiContour.holePlacement;
+    bakedShape = shape;
+    bakedRoundness = editor
+      ? roundnessFromStyle(editor.shapeStyle, editor.cornerRoundness)
+      : cornerRoundness;
   } else {
     const decoded = PNG.sync.read(prepared.png);
+    const backing = editor ? parseHexColor(editor.backingColor) : null;
     const baked = bakeKeychainPlatePng({
       rgba: decoded.data,
       width: decoded.width,
       height: decoded.height,
-      shape,
-      cornerRoundness,
-      holePlacement,
+      shape: editor ? shapeModeFromStyle(editor.shapeStyle) : shape,
+      cornerRoundness: editor
+        ? roundnessFromStyle(editor.shapeStyle, editor.cornerRoundness)
+        : cornerRoundness,
+      holePlacement: editor?.loopPosition ?? holePlacement,
       preserveOriginalPixels: Boolean(input.preserveOriginalPixels),
+      marginMm: editor?.contourThicknessMm,
+      maxBodyMm: editor?.sizeMm,
+      holeDiameterMm: editor?.loopDiameterMm,
+      backingColor: backing ?? undefined,
+      bridgeWidthMm: editor?.bridgeThicknessMm,
+      smoothness: editor?.smoothness,
+      simplifyContour: editor?.shapeStyle === "simplified_contour",
     });
     png = baked.png;
     width = baked.width;
@@ -239,7 +278,9 @@ function bakeConversion(
     borderMm: clampBorderMm(
       aiContour?.marginMm ?? PRINT_DEFAULTS.borderMm,
     ),
-    holeDiameterMm: clampHoleDiameterMm(PRINT_DEFAULTS.holeDiameterMm),
+    holeDiameterMm: clampHoleDiameterMm(
+      editor?.loopDiameterMm ?? PRINT_DEFAULTS.holeDiameterMm,
+    ),
     holePlacement: bakedHole,
     shape: bakedShape,
     cornerRoundness: bakedRoundness,
@@ -266,6 +307,7 @@ function bakeConversion(
     holePlacement: print.holePlacement,
     shape: print.shape,
     cornerRoundness: print.cornerRoundness,
+    editorSettings: editor,
     plateBaked: true,
     warnings: prepared.warnings,
     aiContour: aiContour

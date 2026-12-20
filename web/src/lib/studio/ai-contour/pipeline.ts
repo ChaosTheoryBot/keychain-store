@@ -6,8 +6,27 @@
 import { bakeKeychainPlatePng } from "@/lib/preview/bake-plate-png";
 import { normalizeLoopSide, type LoopSide } from "@/lib/preview/plate-geometry";
 import { runDeterministicContourChecks } from "@/lib/studio/ai-contour/checks";
-import { analyzeLogoDesign } from "@/lib/studio/design-analysis";
-import type { DesignAnalysisResult } from "@/lib/studio/design-analysis";
+import {
+  analyzeLogoDesign,
+  isFreshStoredAnalysis,
+  logoContentHash,
+  parseDesignAnalysisJson,
+  validateDesignDecisions,
+} from "@/lib/studio/design-analysis";
+import type {
+  DesignAnalysisResult,
+  StoredDesignAnalysis,
+} from "@/lib/studio/design-analysis";
+import {
+  DEFAULT_EDITOR_SETTINGS,
+  normalizeEditorSettings,
+  roundnessFromStyle,
+  seedEditorFromDecisions,
+  shapeModeFromStyle,
+  type EditorSettings,
+} from "@/lib/studio/editor-settings";
+import { parseHexColor } from "@/lib/studio/design-analysis/defaults";
+import { PRINT_DEFAULTS } from "@/config/print-defaults";
 
 export const AI_CONTOUR_MAX_ATTEMPTS = 1;
 
@@ -41,6 +60,7 @@ export type AiContourResult = {
   totalCostCents: number;
   usedFallback: boolean;
   analysis?: DesignAnalysisResult | null;
+  editorSettings?: EditorSettings;
 };
 
 export type AiContourPipelineInput = {
@@ -56,7 +76,41 @@ export type AiContourPipelineInput = {
   generateMask?: unknown;
   approveVision?: unknown;
   analyze?: typeof analyzeLogoDesign;
+  /** Customer editor knobs. Unset fields keep analysis recommendations. */
+  editorSettings?: Partial<EditorSettings> | null;
+  /** Durable analysis from a previous request for the same image hash. */
+  cachedAnalysis?: StoredDesignAnalysis | null;
 };
+
+function analysisFromCache(
+  input: AiContourPipelineInput,
+  loopOverride: LoopSide | undefined,
+): DesignAnalysisResult | null {
+  const cached = input.cachedAnalysis;
+  if (!cached) return null;
+  const contentHash = logoContentHash(
+    input.logoRgba,
+    input.logoWidth,
+    input.logoHeight,
+  );
+  if (!isFreshStoredAnalysis(cached, contentHash)) return null;
+  const parsed = parseDesignAnalysisJson(JSON.stringify(cached.raw)) ?? cached.raw;
+  return {
+    decisions: validateDesignDecisions(parsed, {
+      rgba: input.logoRgba,
+      width: input.logoWidth,
+      height: input.logoHeight,
+      loopOverride: loopOverride ?? null,
+    }),
+    raw: parsed,
+    usedVision: cached.usedVision,
+    model: cached.model,
+    estimatedCostCents: 0,
+    latencyMs: 0,
+    cacheHit: true,
+    contentHash,
+  };
+}
 
 export async function runAiContourPipeline(
   input: AiContourPipelineInput,
@@ -65,31 +119,69 @@ export async function runAiContourPipeline(
   const analyze = input.analyze ?? analyzeLogoDesign;
   const loopOverride = input.holePlacement
     ? normalizeLoopSide(input.holePlacement)
-    : undefined;
+    : input.editorSettings?.loopPosition
+      ? normalizeLoopSide(input.editorSettings.loopPosition)
+      : undefined;
 
-  const analysis = await analyze({
-    rgba: input.logoRgba,
-    width: input.logoWidth,
-    height: input.logoHeight,
-    loopOverride: loopOverride ?? null,
-    skipVision: Boolean(input.forceGeometric),
-  });
+  const cached = analysisFromCache(input, loopOverride);
+  const analysis =
+    cached ??
+    (await analyze({
+      rgba: input.logoRgba,
+      width: input.logoWidth,
+      height: input.logoHeight,
+      loopOverride: loopOverride ?? null,
+      skipVision: Boolean(input.forceGeometric),
+      cachedAnalysis: input.cachedAnalysis,
+    }));
 
   const decisions = analysis.decisions;
-  const holePlacement = loopOverride ?? decisions.loopPosition;
+  const hasCustomerEdits = Boolean(input.editorSettings);
+  const editor = hasCustomerEdits
+    ? normalizeEditorSettings({
+        ...seedEditorFromDecisions(decisions),
+        ...input.editorSettings,
+      })
+    : seedEditorFromDecisions(decisions, {
+        shapeStyle: DEFAULT_EDITOR_SETTINGS.shapeStyle,
+        smoothness: DEFAULT_EDITOR_SETTINGS.smoothness,
+      });
+
+  const holePlacement = loopOverride ?? editor.loopPosition;
+  const backing = parseHexColor(editor.backingColor) ?? decisions.backingColor;
+  const shape = shapeModeFromStyle(editor.shapeStyle);
+  const cornerRoundness = roundnessFromStyle(
+    editor.shapeStyle,
+    editor.cornerRoundness,
+  );
+  const loopDiameterMm = hasCustomerEdits
+    ? editor.loopDiameterMm
+    : decisions.loopInnerDiameterMm;
+  const wallMm = PRINT_DEFAULTS.holeWallMm;
+
   const baked = bakeKeychainPlatePng({
     rgba: input.logoRgba,
     width: input.logoWidth,
     height: input.logoHeight,
-    shape: "contour",
+    shape,
+    cornerRoundness,
     holePlacement,
     outSizePx: input.outSizePx ?? 768,
-    marginMm: decisions.contourOffsetMm,
-    maxBodyMm: decisions.widthMm,
-    holeDiameterMm: decisions.loopInnerDiameterMm,
-    holeWallMm: decisions.loopWallMm,
-    backingColor: decisions.backingColor,
+    marginMm: hasCustomerEdits
+      ? editor.contourThicknessMm
+      : decisions.contourOffsetMm,
+    maxBodyMm: hasCustomerEdits ? editor.sizeMm : decisions.widthMm,
+    holeDiameterMm: loopDiameterMm,
+    holeWallMm: wallMm,
+    backingColor: hasCustomerEdits ? backing : decisions.backingColor,
     preserveOriginalPixels: input.preserveOriginalPixels !== false,
+    bridgeWidthMm: hasCustomerEdits
+      ? editor.bridgeThicknessMm
+      : decisions.bridgeWidthMm,
+    smoothness: editor.smoothness,
+    simplifyContour: editor.shapeStyle === "simplified_contour",
+    bridgeShallowGaps:
+      editor.shapeStyle === "simplified_contour" || editor.smoothness >= 0.25,
   });
 
   const det = runDeterministicContourChecks({
@@ -108,6 +200,18 @@ export async function runAiContourPipeline(
   });
 
   const usedVision = analysis.usedVision;
+  const applied: EditorSettings = {
+    ...editor,
+    loopPosition: baked.holePlacement,
+    sizeMm: hasCustomerEdits ? editor.sizeMm : decisions.widthMm,
+    contourThicknessMm: baked.marginMm,
+    backingColor: (hasCustomerEdits ? backing : decisions.backingColor).hex,
+    loopDiameterMm,
+    bridgeThicknessMm: hasCustomerEdits
+      ? editor.bridgeThicknessMm
+      : decisions.bridgeWidthMm,
+  };
+
   return {
     png: baked.png,
     width: baked.width,
@@ -133,8 +237,9 @@ export async function runAiContourPipeline(
     ],
     bestScore: det.score,
     totalLatencyMs: Date.now() - started,
-    totalCostCents: analysis.estimatedCostCents,
+    totalCostCents: cached ? 0 : analysis.estimatedCostCents,
     usedFallback: !usedVision,
     analysis,
+    editorSettings: applied,
   };
 }

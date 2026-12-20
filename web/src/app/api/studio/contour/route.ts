@@ -1,6 +1,7 @@
 /**
- * Generate / approve an AI Contour plate for a studio design.
- * Reuses OpenAI + daily AI cap/spend accounting. Falls back to geometric outline.
+ * Generate / regenerate a keychain plate for a studio design.
+ * Vision analysis runs once per image hash + schema version; later editor
+ * changes regenerate geometry without another OpenAI call.
  */
 
 import { NextResponse } from "next/server";
@@ -21,9 +22,19 @@ import {
   uploadPrivateBytes,
 } from "@/lib/storage/signed-url";
 import { gateGeneration, recordLocalUsage } from "@/lib/studio/usage";
+import {
+  isFreshStoredAnalysis,
+  logoContentHash,
+  parseStoredDesignAnalysis,
+  toStoredDesignAnalysis,
+} from "@/lib/studio/design-analysis";
+import {
+  isShapeStyle,
+  shapeModeFromStyle,
+} from "@/lib/studio/editor-settings";
 
 export const dynamic = "force-dynamic";
-/** Contour AI can take several seconds (generate + vision retries). */
+/** Contour analysis can take several seconds on the first unique logo. */
 export const maxDuration = 120;
 
 const bodySchema = z.object({
@@ -32,7 +43,47 @@ const bodySchema = z.object({
   holePlacement: z.enum(["top", "left", "right", "bottom"]).optional(),
   /** When true, skip OpenAI (tests). */
   forceGeometric: z.boolean().optional(),
+  sizeMm: z.number().optional(),
+  contourThicknessMm: z.number().optional(),
+  smoothness: z.number().optional(),
+  backingColor: z.string().optional(),
+  loopDiameterMm: z.number().optional(),
+  bridgeThicknessMm: z.number().optional(),
+  shapeStyle: z
+    .enum([
+      "natural_contour",
+      "simplified_contour",
+      "rounded_rectangle",
+      "circle",
+      "square",
+    ])
+    .optional(),
+  cornerRoundness: z.number().min(0).max(1).optional(),
 });
+
+function editorFromBody(parsed: z.infer<typeof bodySchema>) {
+  const hasEditor =
+    parsed.sizeMm != null ||
+    parsed.contourThicknessMm != null ||
+    parsed.smoothness != null ||
+    parsed.backingColor != null ||
+    parsed.loopDiameterMm != null ||
+    parsed.bridgeThicknessMm != null ||
+    parsed.shapeStyle != null ||
+    parsed.cornerRoundness != null;
+  if (!hasEditor) return null;
+  return {
+    sizeMm: parsed.sizeMm,
+    contourThicknessMm: parsed.contourThicknessMm,
+    smoothness: parsed.smoothness,
+    backingColor: parsed.backingColor,
+    loopPosition: parsed.holePlacement,
+    loopDiameterMm: parsed.loopDiameterMm,
+    bridgeThicknessMm: parsed.bridgeThicknessMm,
+    shapeStyle: parsed.shapeStyle,
+    cornerRoundness: parsed.cornerRoundness,
+  };
+}
 
 export async function POST(request: Request) {
   const { user: session, mode } = await resolveStudioSession();
@@ -71,7 +122,6 @@ export async function POST(request: Request) {
         png.data[i + 3] = 255;
       }
     }
-    // Punch a fake hole near top
     for (let y = 8; y < 28; y++) {
       for (let x = 40; x < 56; x++) {
         const dx = x - 48;
@@ -102,17 +152,6 @@ export async function POST(request: Request) {
   }
 
   const supabase = await createClient();
-
-  // Spend gate — Contour AI counts toward daily caps (unlike plain-logo create).
-  const gate = await gateGeneration(supabase, authz.user.id, {
-    isAuthenticated: true,
-    role: authz.user.role,
-    plainLogo: false,
-  });
-  if (!gate.ok && !parsed.forceGeometric) {
-    // Cap hit → geometric fallback with note (still usable).
-    // Continue with forceGeometric below after loading artwork.
-  }
 
   const { data: design } = await supabase
     .from("designs")
@@ -205,21 +244,37 @@ export async function POST(request: Request) {
     preserveOriginalPixels,
   });
   const art = PNG.sync.read(prepared.png);
+  const artRgba = Uint8Array.from(art.data);
+  const contentHash = logoContentHash(artRgba, art.width, art.height);
+  const stored = parseStoredDesignAnalysis(prevConfig.designAnalysis);
+  const cacheHit = isFreshStoredAnalysis(stored, contentHash);
 
-  const forceGeometric = Boolean(parsed.forceGeometric) || !gate.ok;
+  // Spend gate only applies when a new vision call may run.
+  const gate = cacheHit
+    ? { ok: true as const }
+    : await gateGeneration(supabase, authz.user.id, {
+        isAuthenticated: true,
+        role: authz.user.role,
+        plainLogo: false,
+      });
 
+  const forceGeometric =
+    Boolean(parsed.forceGeometric) || (!gate.ok && !cacheHit);
+
+  const editorSettings = editorFromBody(parsed);
   const contour = await runAiContourPipeline({
-    logoRgba: Uint8Array.from(art.data),
+    logoRgba: artRgba,
     logoWidth: art.width,
     logoHeight: art.height,
     holePlacement,
-    forceGeometric: Boolean(forceGeometric),
+    forceGeometric,
     preserveOriginalPixels,
+    editorSettings,
+    cachedAnalysis: cacheHit ? stored : null,
   });
 
   if (contour.totalCostCents > 0) {
     recordLocalUsage(authz.user.id, contour.totalCostCents);
-    // Best-effort usage row for spend accounting (same table as generations).
     await supabase.from("ai_generations").insert({
       user_id: authz.user.id,
       design_id: parsed.designId,
@@ -234,6 +289,7 @@ export async function POST(request: Request) {
         attempts: contour.attempts.length,
         bestScore: contour.bestScore,
         latencyMs: contour.totalLatencyMs,
+        cacheHit: Boolean(contour.analysis?.cacheHit),
       },
       completed_at: new Date().toISOString(),
     });
@@ -280,6 +336,12 @@ export async function POST(request: Request) {
     if ("signedUrl" in signed) previewUrl = signed.signedUrl;
   }
 
+  const applied = contour.editorSettings;
+  const shapeStyle = isShapeStyle(applied?.shapeStyle)
+    ? applied!.shapeStyle
+    : "natural_contour";
+  const shape = shapeModeFromStyle(shapeStyle);
+
   const aiContourMeta = {
     source: contour.source,
     usedFallback: contour.usedFallback,
@@ -289,12 +351,13 @@ export async function POST(request: Request) {
     attemptDetails: contour.attempts,
     totalLatencyMs: contour.totalLatencyMs,
     totalCostCents: contour.totalCostCents,
-    holePlacement,
+    holePlacement: contour.holePlacement,
     widthMm: contour.widthMm,
     heightMm: contour.heightMm,
     marginMm: contour.marginMm,
     contourAssetId,
     sourceAssetId: resolvedAssetId,
+    editorSettings: applied ?? null,
     updatedAt: new Date().toISOString(),
   };
 
@@ -303,10 +366,16 @@ export async function POST(request: Request) {
     .update({
       configuration: {
         ...prevConfig,
-        shape: "contour",
-        holePlacement,
+        shape,
+        holePlacement: contour.holePlacement,
+        shapeStyle,
+        editorSettings: applied ?? prevConfig.editorSettings ?? null,
+        cornerRoundness: applied?.cornerRoundness ?? prevConfig.cornerRoundness,
         aiContour: aiContourMeta,
         latestContourAssetId: contourAssetId,
+        designAnalysis: contour.analysis
+          ? toStoredDesignAnalysis(contour.analysis)
+          : prevConfig.designAnalysis ?? null,
       },
     })
     .eq("id", parsed.designId)
@@ -330,9 +399,11 @@ export async function POST(request: Request) {
     bestScore: contour.bestScore,
     totalLatencyMs: contour.totalLatencyMs,
     totalCostCents: contour.totalCostCents,
-    holePlacement,
+    holePlacement: contour.holePlacement,
+    editorSettings: applied ?? null,
+    analysisCacheHit: Boolean(contour.analysis?.cacheHit || cacheHit),
     gated:
-      !gate.ok && !parsed.forceGeometric
+      !gate.ok && !parsed.forceGeometric && !cacheHit && "decision" in gate
         ? { code: gate.decision.code, message: gate.decision.message }
         : null,
   });

@@ -7,6 +7,13 @@ import { createClient } from "@/lib/supabase/server";
 import { AMS_MAX_FILAMENT_COLORS, PRINT_DEFAULTS } from "@/config/print-defaults";
 import { convertApprovedImageToKeychainAsync } from "@/lib/studio/convert-to-keychain";
 import type { AiContourResult } from "@/lib/studio/ai-contour";
+import { parseStoredDesignAnalysis } from "@/lib/studio/design-analysis";
+import {
+  editorSettingsEqual,
+  normalizeEditorSettings,
+  shapeModeFromStyle,
+  type EditorSettings,
+} from "@/lib/studio/editor-settings";
 import { DEFAULT_FILAMENT_INVENTORY } from "@/lib/studio/default-filaments";
 import { PNG } from "pngjs";
 import {
@@ -38,6 +45,21 @@ const bodySchema = z.object({
   shape: z.enum(["contour", "shape"]).optional(),
   cornerRoundness: z.number().min(0).max(1).optional(),
   holePlacement: z.enum(["top", "left", "right", "bottom"]).optional(),
+  sizeMm: z.number().optional(),
+  contourThicknessMm: z.number().optional(),
+  smoothness: z.number().optional(),
+  backingColor: z.string().optional(),
+  loopDiameterMm: z.number().optional(),
+  bridgeThicknessMm: z.number().optional(),
+  shapeStyle: z
+    .enum([
+      "natural_contour",
+      "simplified_contour",
+      "rounded_rectangle",
+      "circle",
+      "square",
+    ])
+    .optional(),
 });
 
 /**
@@ -217,6 +239,15 @@ export async function POST(request: Request) {
 
   let conversionSnapshot: Record<string, unknown> | null = null;
   let convertedAssetId: string | null = null;
+  let wantShape: "contour" | "shape" =
+    parsed.shape === "shape" ? "shape" : "contour";
+  let wantHole: "top" | "left" | "right" | "bottom" =
+    parsed.holePlacement === "left" ||
+    parsed.holePlacement === "right" ||
+    parsed.holePlacement === "bottom"
+      ? parsed.holePlacement
+      : "top";
+  let wantEditor: ReturnType<typeof normalizeEditorSettings> | null = null;
 
   if (!dlErr && fileData) {
     const buf = Buffer.from(await fileData.arrayBuffer());
@@ -256,15 +287,53 @@ export async function POST(request: Request) {
         })
       | undefined;
     let precomputed: AiContourResult | null = null;
-    const wantShape = parsed.shape === "shape" ? "shape" : "contour";
-    const wantHole =
-      parsed.holePlacement === "left" ||
-      parsed.holePlacement === "right" ||
-      parsed.holePlacement === "bottom"
-        ? parsed.holePlacement
+    const storedEditor = prevConfigEarly.editorSettings
+      ? normalizeEditorSettings(
+          prevConfigEarly.editorSettings as Partial<EditorSettings>,
+        )
+      : null;
+    wantEditor =
+      parsed.sizeMm != null ||
+      parsed.contourThicknessMm != null ||
+      parsed.smoothness != null ||
+      parsed.backingColor != null ||
+      parsed.loopDiameterMm != null ||
+      parsed.bridgeThicknessMm != null ||
+      parsed.shapeStyle != null
+        ? normalizeEditorSettings({
+            ...storedEditor,
+            sizeMm: parsed.sizeMm,
+            contourThicknessMm: parsed.contourThicknessMm,
+            smoothness: parsed.smoothness,
+            backingColor: parsed.backingColor,
+            loopPosition: parsed.holePlacement,
+            loopDiameterMm: parsed.loopDiameterMm,
+            bridgeThicknessMm: parsed.bridgeThicknessMm,
+            shapeStyle: parsed.shapeStyle,
+            cornerRoundness: parsed.cornerRoundness,
+          })
+        : storedEditor;
+    wantShape = wantEditor
+      ? shapeModeFromStyle(wantEditor.shapeStyle)
+      : parsed.shape === "shape"
+        ? "shape"
+        : "contour";
+    wantHole =
+      (wantEditor?.loopPosition ?? parsed.holePlacement) === "left" ||
+      (wantEditor?.loopPosition ?? parsed.holePlacement) === "right" ||
+      (wantEditor?.loopPosition ?? parsed.holePlacement) === "bottom"
+        ? ((wantEditor?.loopPosition ?? parsed.holePlacement) as
+            | "left"
+            | "right"
+            | "bottom")
         : "top";
+    const editorMatches =
+      !wantEditor ||
+      !storedEditor ||
+      editorSettingsEqual(wantEditor, storedEditor);
     if (
-      wantShape === "contour" &&
+      (wantShape === "contour" || Boolean(wantEditor)) &&
+      editorMatches &&
       typeof prevAi?.contourAssetId === "string"
     ) {
       const { data: contourAsset } = await supabase
@@ -310,10 +379,12 @@ export async function POST(request: Request) {
       height,
       maxColors: AMS_MAX_FILAMENT_COLORS,
       inventory,
-      shape: parsed.shape,
-      cornerRoundness: parsed.cornerRoundness,
-      holePlacement: parsed.holePlacement,
+      shape: wantShape,
+      cornerRoundness: wantEditor?.cornerRoundness ?? parsed.cornerRoundness,
+      holePlacement: wantHole,
       precomputedContour: precomputed,
+      editorSettings: wantEditor,
+      cachedAnalysis: parseStoredDesignAnalysis(prevConfigEarly.designAnalysis),
       preserveOriginalPixels: Boolean(
         prevConfigEarly.preserveOriginalPixels ||
           prevConfigEarly.mode === "plain_logo" ||
@@ -384,9 +455,12 @@ export async function POST(request: Request) {
         maxColors: AMS_MAX_FILAMENT_COLORS,
         approvedPalette: parsed.palette?.slice(0, AMS_MAX_FILAMENT_COLORS) ?? null,
         text: parsed.text?.trim() || prevConfig.text || "",
-        shape: parsed.shape ?? "contour",
-        cornerRoundness: parsed.cornerRoundness ?? 0.35,
-        holePlacement: parsed.holePlacement ?? "top",
+        shape: wantShape,
+        cornerRoundness:
+          wantEditor?.cornerRoundness ?? parsed.cornerRoundness ?? 0.35,
+        holePlacement: wantHole,
+        editorSettings: wantEditor ?? prevConfig.editorSettings ?? null,
+        shapeStyle: wantEditor?.shapeStyle ?? prevConfig.shapeStyle ?? null,
         sourceAssetId: resolvedAssetId,
       },
     })
@@ -454,9 +528,10 @@ export async function POST(request: Request) {
     storageConfigured: true,
     conversion: conversionSnapshot,
     previewUrl,
-    shape: parsed.shape ?? "contour",
-    cornerRoundness: parsed.cornerRoundness ?? 0.35,
-    holePlacement: parsed.holePlacement ?? "top",
+    shape: wantShape,
+    cornerRoundness:
+      wantEditor?.cornerRoundness ?? parsed.cornerRoundness ?? 0.35,
+    holePlacement: wantHole,
     maxColors: AMS_MAX_FILAMENT_COLORS,
     userNote,
   });
