@@ -8,6 +8,7 @@ import {
   resolveCustomerLoopSide,
   resolveStoreColor,
   studioLogoKey,
+  studioDesignInputsChanged,
   studioLogoOrWordsChanged,
 } from "@/lib/studio/customer-flow";
 import { fitRgbaToMaxEdge } from "@/lib/image-pipeline/fit-rgba";
@@ -166,8 +167,68 @@ describe("customer studio settings flow", () => {
     );
     expect(client).toMatch(/Generate again/);
     expect(client).toMatch(/canGenerateAgain/);
-    expect(client).toMatch(/studioLogoOrWordsChanged/);
+    expect(client).toMatch(/studioDesignInputsChanged/);
+  });
+
+  it("offers generate again after any design setting changes", () => {
+    const generated = {
+      logoKey: "logo.png:1200:10:0",
+      words: "Ace",
+      shape: "contour",
+      loopSide: "top",
+      backgroundColor: "#1A1A1A",
+      wordColor: "#F5F5F0",
+      borderEnabled: false,
+      borderColor: "#F5F5F0",
+    };
+    expect(studioDesignInputsChanged(generated, generated)).toBe(false);
+    expect(
+      studioDesignInputsChanged(generated, { ...generated, shape: "rounded" }),
+    ).toBe(true);
+    expect(
+      studioDesignInputsChanged(generated, { ...generated, loopSide: "left" }),
+    ).toBe(true);
+    expect(
+      studioDesignInputsChanged(generated, {
+        ...generated,
+        backgroundColor: "#F5F5F0",
+      }),
+    ).toBe(true);
+    expect(
+      studioDesignInputsChanged(generated, {
+        ...generated,
+        borderEnabled: true,
+      }),
+    ).toBe(true);
+    expect(
+      studioDesignInputsChanged(generated, {
+        ...generated,
+        logoKey: "logo.png:1200:10:1",
+      }),
+    ).toBe(true);
+    expect(
+      studioDesignInputsChanged(generated, { ...generated, words: "Go" }),
+    ).toBe(true);
+    expect(
+      studioDesignInputsChanged(generated, {
+        ...generated,
+        wordColor: "#1B2A4A",
+      }),
+    ).toBe(true);
+    expect(
+      studioDesignInputsChanged(generated, {
+        ...generated,
+        borderColor: "#1B2A4A",
+      }),
+    ).toBe(true);
+
+    const client = readFileSync(
+      join(__dirname, "../components/studio/studio-client.tsx"),
+      "utf8",
+    );
     expect(client).toMatch(/onGenerate\(false\)/);
+    expect(client).toMatch(/setBorderEnabled\(true\)/);
+    expect(client).toMatch(/setWordColor\(filament.colorHex\)/);
   });
 
   it("appends change requests only after generation", () => {

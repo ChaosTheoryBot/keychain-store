@@ -41,8 +41,48 @@ export function LogoColorPreview({
     if (!ctx) return;
     const image = ctx.createImageData(width, height);
     image.data.set(rgba);
+    if (selectedId != null) {
+      for (let i = 0; i < labels.length; i++) {
+        const o = i * 4;
+        if (labels[i] === selectedId) continue;
+        image.data[o] = Math.round((image.data[o] ?? 0) * 0.38 + 245 * 0.62);
+        image.data[o + 1] = Math.round((image.data[o + 1] ?? 0) * 0.38 + 245 * 0.62);
+        image.data[o + 2] = Math.round((image.data[o + 2] ?? 0) * 0.38 + 240 * 0.62);
+      }
+      const outlineRadius = 2;
+      for (let y = 0; y < height; y++) {
+        for (let x = 0; x < width; x++) {
+          const i = y * width + x;
+          if (labels[i] !== selectedId) continue;
+          let edge = false;
+          for (let dy = -outlineRadius; dy <= outlineRadius && !edge; dy++) {
+            for (let dx = -outlineRadius; dx <= outlineRadius; dx++) {
+              if (dx === 0 && dy === 0) continue;
+              const nx = x + dx;
+              const ny = y + dy;
+              if (
+                nx < 0 ||
+                ny < 0 ||
+                nx >= width ||
+                ny >= height ||
+                labels[ny * width + nx] !== selectedId
+              ) {
+                edge = true;
+                break;
+              }
+            }
+          }
+          if (!edge) continue;
+          const o = i * 4;
+          image.data[o] = 255;
+          image.data[o + 1] = 45;
+          image.data[o + 2] = 149;
+          image.data[o + 3] = 255;
+        }
+      }
+    }
     ctx.putImageData(image, 0, 0);
-  }, [rgba, width, height]);
+  }, [rgba, width, height, labels, selectedId]);
 
   useEffect(() => {
     setSelectedId(null);
@@ -53,8 +93,9 @@ export function LogoColorPreview({
   return (
     <div className="mt-3 space-y-2">
       <p className="text-xs font-normal text-muted">
-        Click a logo element to see its color and change it. Each word is one
-        element, so the whole word changes together.
+        Click a logo element to see its color and change it. The selected
+        element stays bright with a pink outline. Each word is one element, so
+        the whole word changes together.
       </p>
       <canvas
         ref={canvasRef}
@@ -81,6 +122,11 @@ export function LogoColorPreview({
           setSelectedId(id >= 0 ? id : null);
         }}
       />
+      {selected ? (
+        <p className="text-xs font-semibold text-charcoal" role="status">
+          Selected element is highlighted on the logo.
+        </p>
+      ) : null}
       {selected ? (
         <div
           className="rounded-2xl border border-border bg-background-elevated p-3"
