@@ -100,12 +100,15 @@ export function runDesignQualityChecks(opts: {
     issues.push("Original foreground elements disappeared.");
   }
 
-  // Configured size is the body target. Overall plate size includes the loop.
-  if (
-    opts.configuredSizeMm &&
-    Math.max(opts.widthMm, opts.heightMm) > opts.configuredSizeMm + 24
-  ) {
-    issues.push("Final dimensions do not match the configured physical size.");
+  // Configured size is the overall keychain size, including the keyring loop.
+  if (opts.configuredSizeMm) {
+    const overall = Math.max(opts.widthMm, opts.heightMm);
+    if (
+      overall > opts.configuredSizeMm + 0.75 ||
+      overall < opts.configuredSizeMm - 1.5
+    ) {
+      issues.push("Final dimensions do not match the configured physical size.");
+    }
   }
   if (
     opts.widthMm < PRINT_LIMITS.minWidthMm * 0.4 ||

@@ -7,6 +7,7 @@ import {
   MANUFACTURING_TOLERANCE_MM,
   radiusPxForMm,
 } from "@/config/manufacturing-tolerance";
+import { PRINT_DEFAULTS } from "@/config/print-defaults";
 import type { PipelineWarning } from "@/lib/image-pipeline/types";
 
 export type PrintabilityResult = {
@@ -190,7 +191,7 @@ export function enforceManufacturingTolerance(
   height: number,
   opts?: { targetWidthMm?: number; toleranceMm?: number },
 ): PrintabilityResult {
-  const targetWidthMm = opts?.targetWidthMm ?? 60;
+  const targetWidthMm = opts?.targetWidthMm ?? PRINT_DEFAULTS.widthMm;
   const tolMm = opts?.toleranceMm ?? MANUFACTURING_TOLERANCE_MM;
   const warnings: PipelineWarning[] = [];
   const n = width * height;

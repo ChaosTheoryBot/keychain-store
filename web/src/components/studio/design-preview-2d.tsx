@@ -6,6 +6,7 @@ import { PRINT_DEFAULTS } from "@/config/print-defaults";
 import {
   buildShapePlate,
   clampPlateMarginMm,
+  nextBodyCapForOverallSize,
   normalizeLoopSide,
   normalizeShapeMode,
   sizeArtMmForPlate,
@@ -114,12 +115,7 @@ export function DesignPreview2d({
         const artW = img.naturalWidth || img.width;
         const artH = img.naturalHeight || img.height;
         const marginMm = clampPlateMarginMm(PRINT_DEFAULTS.borderMm);
-        const artSized = sizeArtMmForPlate(artW, artH, {
-          maxBodyMm: PRINT_DEFAULTS.widthMm,
-          marginMm,
-          roundness: cornerRoundness,
-          mode: shape,
-        });
+        const configuredOverallMm = PRINT_DEFAULTS.widthMm;
 
         let plate: {
           exterior: Point2[];
@@ -132,20 +128,27 @@ export function DesignPreview2d({
         };
 
         const wallMm = clampLoopWallMm(PRINT_DEFAULTS.holeWallMm);
-        if (shape === "shape") {
-          const built = buildShapePlate({
-            widthMm: artSized.artWidthMm + 2 * marginMm,
-            heightMm: artSized.artHeightMm + 2 * marginMm,
-            roundness: cornerRoundness,
-            loopSide: loop,
-            holeDiameterMm: PRINT_DEFAULTS.holeDiameterMm,
-            wallMm,
-            artHalfW: artSized.artWidthMm / 2,
-            artHalfH: artSized.artHeightMm / 2,
+
+        async function buildPreviewPlate(bodyCapMm: number) {
+          const artSized = sizeArtMmForPlate(artW, artH, {
+            maxBodyMm: bodyCapMm,
             marginMm,
+            roundness: cornerRoundness,
+            mode: shape,
           });
-          plate = built;
-        } else {
+          if (shape === "shape") {
+            return buildShapePlate({
+              widthMm: artSized.artWidthMm + 2 * marginMm,
+              heightMm: artSized.artHeightMm + 2 * marginMm,
+              roundness: cornerRoundness,
+              loopSide: loop,
+              holeDiameterMm: PRINT_DEFAULTS.holeDiameterMm,
+              wallMm,
+              artHalfW: artSized.artWidthMm / 2,
+              artHalfH: artSized.artHeightMm / 2,
+              marginMm,
+            });
+          }
           const sil: SilhouettePath | null = await extractSilhouetteFromImageUrl(
             artUrl!,
             artSized.artWidthMm,
@@ -156,7 +159,7 @@ export function DesignPreview2d({
             wallMm,
           );
           if (!sil) {
-            const built = buildShapePlate({
+            return buildShapePlate({
               widthMm: artSized.artWidthMm + 2 * marginMm,
               heightMm: artSized.artHeightMm + 2 * marginMm,
               roundness: 0.35,
@@ -167,18 +170,31 @@ export function DesignPreview2d({
               artHalfH: artSized.artHeightMm / 2,
               marginMm,
             });
-            plate = built;
-          } else {
-            plate = {
-              exterior: sil.exterior,
-              hole: sil.hole,
-              widthMm: sil.widthMm,
-              heightMm: sil.heightMm,
-              artSafeHalfW: artSized.artWidthMm / 2,
-              artSafeHalfH: artSized.artHeightMm / 2,
-              artCenter: sil.artCenter,
-            };
           }
+          return {
+            exterior: sil.exterior,
+            hole: sil.hole,
+            widthMm: sil.widthMm,
+            heightMm: sil.heightMm,
+            artSafeHalfW: artSized.artWidthMm / 2,
+            artSafeHalfH: artSized.artHeightMm / 2,
+            artCenter: sil.artCenter,
+          };
+        }
+
+        let bodyCapMm: number = configuredOverallMm;
+        plate = await buildPreviewPlate(bodyCapMm);
+        for (let i = 0; i < 7; i++) {
+          const overall = Math.max(plate.widthMm, plate.heightMm);
+          if (Math.abs(overall - configuredOverallMm) <= 0.2) break;
+          const nextCap = nextBodyCapForOverallSize(
+            bodyCapMm,
+            overall,
+            configuredOverallMm,
+          );
+          if (Math.abs(nextCap - bodyCapMm) < 0.02) break;
+          bodyCapMm = nextCap;
+          plate = await buildPreviewPlate(bodyCapMm);
         }
 
         if (cancelled) return;
