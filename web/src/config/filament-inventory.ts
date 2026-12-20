@@ -65,3 +65,78 @@ export function isAllowedFilamentHex(hex: string): boolean {
 export function isAllowedFilamentName(name: string): boolean {
   return FILAMENT_INVENTORY_NAMES.has(name.trim().toLowerCase());
 }
+
+export function paletteHasHex(
+  hex: string,
+  inventory: readonly FilamentPaletteEntry[],
+): boolean {
+  const key = hex.trim().toUpperCase();
+  return inventory.some((entry) => paletteHex(entry) === key);
+}
+
+export function paletteHasName(
+  name: string,
+  inventory: readonly FilamentPaletteEntry[],
+): boolean {
+  const key = name.trim().toLowerCase();
+  return inventory.some((entry) => paletteName(entry).toLowerCase() === key);
+}
+
+export type FilamentPaletteEntry = {
+  name?: string;
+  colorName?: string;
+  hex?: string;
+  colorHex?: string;
+};
+
+function paletteHex(entry: FilamentPaletteEntry): string {
+  return (entry.hex ?? entry.colorHex ?? "").trim().toUpperCase();
+}
+
+function paletteName(entry: FilamentPaletteEntry): string {
+  return (entry.name ?? entry.colorName ?? "").trim();
+}
+
+function hexToRgbLocal(hex: string): { r: number; g: number; b: number } | null {
+  const m = hex.trim().match(/^#?([0-9a-fA-F]{6})$/);
+  if (!m) return null;
+  const n = Number.parseInt(m[1]!, 16);
+  return { r: (n >> 16) & 255, g: (n >> 8) & 255, b: n & 255 };
+}
+
+/** Snap any hex onto the nearest owner-stocked color. Never invents a new hex. */
+export function snapHexToInventory(
+  hex: string,
+  inventory: readonly FilamentPaletteEntry[] = FILAMENT_INVENTORY,
+): string {
+  const list = inventory.length > 0 ? inventory : FILAMENT_INVENTORY;
+  const target = hexToRgbLocal(hex);
+  let best = paletteHex(list[0]!) || FILAMENT_INVENTORY[0]!.hex;
+  if (!target) return best;
+  let bestDist = Number.POSITIVE_INFINITY;
+  for (const entry of list) {
+    const candidate = paletteHex(entry);
+    const rgb = hexToRgbLocal(candidate);
+    if (!rgb) continue;
+    const dist =
+      (rgb.r - target.r) ** 2 + (rgb.g - target.g) ** 2 + (rgb.b - target.b) ** 2;
+    if (dist < bestDist) {
+      bestDist = dist;
+      best = candidate.startsWith("#") ? candidate : `#${candidate}`;
+    }
+  }
+  return best.toUpperCase();
+}
+
+export function formatAllowedColorList(
+  inventory: readonly FilamentPaletteEntry[] = FILAMENT_INVENTORY,
+): string {
+  const list = inventory.length > 0 ? inventory : FILAMENT_INVENTORY;
+  return list
+    .map((entry) => {
+      const name = paletteName(entry) || "Color";
+      const hex = paletteHex(entry);
+      return hex ? `${name} ${hex}` : name;
+    })
+    .join(", ");
+}

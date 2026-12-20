@@ -57,7 +57,7 @@ describe("design analysis JSON", () => {
     expect(decisions.loopPosition).toBe("left");
     expect(decisions.contourOffsetMm).toBeLessThanOrEqual(4);
     expect(decisions.widthMm).toBe(PRINT_DEFAULTS.widthMm);
-    expect(decisions.backingColor.hex).toBe("#FFFFFF");
+    expect(decisions.backingColor.hex).toBe("#F5F5F0");
   });
 
   it("customer loop override wins over the recommendation", () => {

@@ -6,8 +6,9 @@ import { studioConfig } from "@/config/studio";
 import { assessArtworkQuality } from "@/lib/image-pipeline/quality-gate";
 import type { QualityAssessment } from "@/lib/image-pipeline/quality-gate";
 import { prepareManufacturableArtwork } from "@/lib/image-pipeline/simplify";
-import type { FilamentColor, PipelineWarning } from "@/lib/image-pipeline/types";
-import { decodeAndValidateUpload } from "@/lib/uploads/decode";
+import type { PipelineWarning } from "@/lib/image-pipeline/types";
+import { decodeAndValidateUpload, encodePng } from "@/lib/uploads/decode";
+import { fitRgbaToMaxEdge } from "@/lib/image-pipeline/fit-rgba";
 import type { GenerationStageId } from "@/lib/studio/generation-stages";
 import {
   checksumBytes,
@@ -24,7 +25,7 @@ import {
   createSignedUrl,
   uploadPrivateBytes,
 } from "@/lib/storage/signed-url";
-import { DEFAULT_FILAMENT_INVENTORY } from "@/lib/studio/default-filaments";
+import { loadAvailableFilaments } from "@/lib/studio/load-filaments";
 import { PNG } from "pngjs";
 import { buildMaskReviewPayload } from "@/lib/studio/logo-artwork";
 import type { SessionUser } from "@/lib/auth/guards";
@@ -111,7 +112,7 @@ export async function runStudioGeneration(
   const gate = await gateGeneration(supabase, input.userId, {
     isAuthenticated: true,
     role: input.user?.role ?? null,
-    plainLogo: Boolean(input.plainLogo || input.sourceBytes?.length),
+    plainLogo: Boolean(input.plainLogo),
   });
   if (!gate.ok) {
     return {
@@ -144,6 +145,17 @@ export async function runStudioGeneration(
       };
     }
     sourceChecksum = checksumBytes(input.sourceBytes);
+    const fitted = fitRgbaToMaxEdge(
+      sourceDecoded.rgba,
+      sourceDecoded.widthPx,
+      sourceDecoded.heightPx,
+    );
+    sourceDecoded = {
+      ...sourceDecoded,
+      rgba: fitted.rgba,
+      widthPx: fitted.width,
+      heightPx: fitted.height,
+    };
     uploadQuality = assessArtworkQuality({
       rgba: sourceDecoded.rgba,
       width: sourceDecoded.widthPx,
@@ -189,11 +201,11 @@ export async function runStudioGeneration(
     }
   }
 
-  const preserveUpload = Boolean(input.sourceBytes?.length);
-  // Uploaded logos are never sent to image generation or edit.
-  const resolved =
-    input.plainLogo || preserveUpload ? null : resolveImageGenerator();
-  if (!input.plainLogo && !preserveUpload) {
+  const inventory = await loadAvailableFilaments(supabase);
+
+  // Customer results are AI generations. Plain-logo remains an API/test path.
+  const resolved = input.plainLogo ? null : resolveImageGenerator();
+  if (!input.plainLogo) {
     if (!resolved || !resolved.ok) {
       return {
         ok: false,
@@ -208,8 +220,7 @@ export async function runStudioGeneration(
     }
   }
 
-  const preserveUploadEarly = Boolean(input.sourceBytes?.length);
-  const modelId = input.plainLogo || preserveUploadEarly
+  const modelId = input.plainLogo
     ? "plain_logo"
     : resolved && resolved.ok
       ? resolved.generator.id
@@ -226,22 +237,13 @@ export async function runStudioGeneration(
           user_id: input.userId,
           title: prompt.slice(0, 80),
           status: "generating",
-          input_mode:
-            input.plainLogo || input.sourceBytes?.length
-              ? "photo_upload"
-              : "ai_prompt",
+          input_mode: input.plainLogo ? "photo_upload" : "ai_prompt",
           prompt,
           configuration: {
             style: input.style,
             maxColors: input.maxColors ?? studioConfig.maxColorsDefault,
-            mode: input.plainLogo
-              ? "plain_logo"
-              : input.sourceBytes?.length
-                ? "preserve_upload"
-                : "ai",
-            preserveOriginalPixels: Boolean(
-              input.plainLogo || input.sourceBytes?.length,
-            ),
+            mode: input.plainLogo ? "plain_logo" : "ai",
+            preserveOriginalPixels: Boolean(input.plainLogo),
             pivot: "2d_makerworld",
           },
         })
@@ -310,12 +312,11 @@ export async function runStudioGeneration(
         token_usage: {
           style: input.style,
           plainLogo: Boolean(input.plainLogo),
-          preserveOriginalPixels: Boolean(input.sourceBytes?.length),
+          preserveOriginalPixels: Boolean(input.plainLogo),
         },
-        cost_cents_estimate:
-          input.plainLogo || input.sourceBytes?.length
-            ? 0
-            : studioConfig.limits.estimatedCostCentsPerGeneration,
+        cost_cents_estimate: input.plainLogo
+          ? 0
+          : studioConfig.limits.estimatedCostCentsPerGeneration,
       })
       .select("id")
       .single();
@@ -340,7 +341,7 @@ export async function runStudioGeneration(
   try {
     completedStages.push("prompt");
     let aiResult: ImageGenerationResult;
-    if (input.plainLogo || (input.sourceBytes && sourceDecoded?.ok)) {
+    if (input.plainLogo) {
       if (!sourceDecoded || !sourceDecoded.ok || !input.sourceBytes) {
         throw new Error("Uploaded logo source missing after validation.");
       }
@@ -361,19 +362,41 @@ export async function runStudioGeneration(
       if (!resolved || !resolved.ok) {
         throw new Error("Image generator unavailable.");
       }
+      const sourceImage =
+        sourceDecoded && sourceDecoded.ok
+          ? {
+              bytes: encodePng(
+                sourceDecoded.rgba,
+                sourceDecoded.widthPx,
+                sourceDecoded.heightPx,
+              ),
+              mimeType: "image/png",
+            }
+          : undefined;
       aiResult = await resolved.generator.generate({
         prompt,
         style: input.style,
         maxColors: input.maxColors,
         requestId: generationId!,
+        sourceImage,
+        allowedColors: inventory.map((c) => ({
+          name: c.colorName,
+          hex: c.colorHex,
+        })),
       });
     }
     completedStages.push("generate");
+    const decodedArtwork = await rgbaFromPngOrSource(
+      aiResult.bytes,
+      input.plainLogo ? sourceDecoded : null,
+    );
+    const artworkRgba = fitRgbaToMaxEdge(
+      decodedArtwork.rgba,
+      decodedArtwork.width,
+      decodedArtwork.height,
+    );
 
-    const inventory = await loadFilaments(supabase);
-    const artworkRgba = await rgbaFromPngOrSource(aiResult.bytes, sourceDecoded);
-
-    const preservePixels = Boolean(input.plainLogo || input.sourceBytes?.length);
+    const preservePixels = Boolean(input.plainLogo);
     const prepared = prepareManufacturableArtwork({
       rgba: artworkRgba.rgba,
       width: artworkRgba.width,
@@ -478,14 +501,8 @@ export async function runStudioGeneration(
             colors: prepared.colors,
             warnings: prepared.warnings,
             latestAssetId: asset.id,
-            mode: input.plainLogo
-              ? "plain_logo"
-              : input.sourceBytes?.length
-                ? "preserve_upload"
-                : "ai",
-            preserveOriginalPixels: Boolean(
-              input.plainLogo || input.sourceBytes?.length,
-            ),
+            mode: input.plainLogo ? "plain_logo" : "ai",
+            preserveOriginalPixels: Boolean(input.plainLogo),
             originalUploadPath,
             maskReviewRequired: prepared.warnings.some(
               (w) => w.code === "background_ambiguous",
@@ -569,23 +586,6 @@ export async function runStudioGeneration(
       message: err instanceof Error ? err.message : "Generation failed",
     };
   }
-}
-
-async function loadFilaments(
-  supabase: SupabaseClient | null,
-): Promise<FilamentColor[]> {
-  if (!supabase) return DEFAULT_FILAMENT_INVENTORY;
-  const { data } = await supabase
-    .from("filament_inventory")
-    .select("id, color_name, color_hex, brand")
-    .eq("is_available", true);
-  if (!data?.length) return DEFAULT_FILAMENT_INVENTORY;
-  return data.map((row) => ({
-    id: row.id as string,
-    colorName: row.color_name as string,
-    colorHex: row.color_hex as string,
-    brand: row.brand as string | undefined,
-  }));
 }
 
 async function rgbaFromPngOrSource(

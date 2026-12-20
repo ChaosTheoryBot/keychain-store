@@ -106,7 +106,7 @@ export async function convertApprovedImageToKeychainAsync(
   input: ConversionInput,
 ): Promise<KeychainConversion> {
   const editor = input.editorSettings
-    ? normalizeEditorSettings(input.editorSettings)
+    ? normalizeEditorSettings(input.editorSettings, input.inventory)
     : null;
   const shape = editor
     ? shapeModeFromStyle(editor.shapeStyle)
@@ -159,6 +159,7 @@ export async function convertApprovedImageToKeychainAsync(
       preserveOriginalPixels: Boolean(input.preserveOriginalPixels),
       editorSettings: editor,
       cachedAnalysis: input.cachedAnalysis,
+      inventory: input.inventory,
     });
   }
 
@@ -226,7 +227,7 @@ function bakeConversion(
   let bakedRoundness = cornerRoundness;
 
   const editor = input.editorSettings
-    ? normalizeEditorSettings(input.editorSettings)
+    ? normalizeEditorSettings(input.editorSettings, input.inventory)
     : null;
   if (aiContour) {
     png = aiContour.png;

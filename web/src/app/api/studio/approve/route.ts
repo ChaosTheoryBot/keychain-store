@@ -16,6 +16,7 @@ import {
   type EditorSettings,
 } from "@/lib/studio/editor-settings";
 import { DEFAULT_FILAMENT_INVENTORY } from "@/lib/studio/default-filaments";
+import { snapHexToInventory } from "@/config/filament-inventory";
 import { PNG } from "pngjs";
 import {
   buildUserObjectPath,
@@ -307,6 +308,7 @@ export async function POST(request: Request) {
     const storedEditor = prevConfigEarly.editorSettings
       ? normalizeEditorSettings(
           prevConfigEarly.editorSettings as Partial<EditorSettings>,
+          inventory,
         )
       : null;
     wantEditor =
@@ -317,18 +319,21 @@ export async function POST(request: Request) {
       parsed.loopDiameterMm != null ||
       parsed.bridgeThicknessMm != null ||
       parsed.shapeStyle != null
-        ? normalizeEditorSettings({
-            ...storedEditor,
-            sizeMm: parsed.sizeMm,
-            contourThicknessMm: parsed.contourThicknessMm,
-            smoothness: parsed.smoothness,
-            backingColor: parsed.backingColor,
-            loopPosition: parsed.holePlacement,
-            loopDiameterMm: parsed.loopDiameterMm,
-            bridgeThicknessMm: parsed.bridgeThicknessMm,
-            shapeStyle: parsed.shapeStyle,
-            cornerRoundness: parsed.cornerRoundness,
-          })
+        ? normalizeEditorSettings(
+            {
+              ...storedEditor,
+              sizeMm: parsed.sizeMm,
+              contourThicknessMm: parsed.contourThicknessMm,
+              smoothness: parsed.smoothness,
+              backingColor: parsed.backingColor,
+              loopPosition: parsed.holePlacement,
+              loopDiameterMm: parsed.loopDiameterMm,
+              bridgeThicknessMm: parsed.bridgeThicknessMm,
+              shapeStyle: parsed.shapeStyle,
+              cornerRoundness: parsed.cornerRoundness,
+            },
+            inventory,
+          )
         : storedEditor;
     wantShape = wantEditor
       ? shapeModeFromStyle(wantEditor.shapeStyle)
@@ -411,10 +416,12 @@ export async function POST(request: Request) {
     });
 
     if (parsed.palette?.length) {
-      conversion.snapshot.palette = parsed.palette.slice(
-        0,
-        AMS_MAX_FILAMENT_COLORS,
-      );
+      conversion.snapshot.palette = parsed.palette
+        .slice(0, AMS_MAX_FILAMENT_COLORS)
+        .map((swatch) => ({
+          ...swatch,
+          hex: snapHexToInventory(swatch.hex, inventory),
+        }));
     }
     if (parsed.text?.trim()) {
       conversion.snapshot.text = parsed.text.trim().slice(0, 48);

@@ -4,6 +4,7 @@ import {
   findFilamentByHex,
   isAllowedFilamentHex,
   isAllowedFilamentName,
+  snapHexToInventory,
 } from "@/config/filament-inventory";
 import { DEFAULT_FILAMENT_INVENTORY } from "@/lib/studio/default-filaments";
 import { AMS_MAX_FILAMENT_COLORS } from "@/config/print-defaults";
@@ -43,5 +44,21 @@ describe("owner filament inventory", () => {
   it("keeps AMS max at 4 distinct colors per keychain", () => {
     expect(AMS_MAX_FILAMENT_COLORS).toBe(4);
     expect(FILAMENT_INVENTORY.length).toBeGreaterThan(AMS_MAX_FILAMENT_COLORS);
+  });
+
+  it("snaps unlisted colors onto the owner stock", () => {
+    expect(snapHexToInventory("#000000")).toBe("#1A1A1A");
+    expect(snapHexToInventory("#FFFFFF")).toBe("#F5F5F0");
+    expect(isAllowedFilamentHex(snapHexToInventory("#00FF00"))).toBe(true);
+    expect(isAllowedFilamentHex(snapHexToInventory("#22C55E"))).toBe(true);
+  });
+
+  it("snaps onto a live owner subset instead of inventing a color", () => {
+    const live = [
+      { name: "Black", hex: "#1A1A1A" },
+      { name: "White", hex: "#F5F5F0" },
+    ];
+    expect(snapHexToInventory("#2563EB", live)).toBe("#1A1A1A");
+    expect(snapHexToInventory("#F5F5F0", live)).toBe("#F5F5F0");
   });
 });

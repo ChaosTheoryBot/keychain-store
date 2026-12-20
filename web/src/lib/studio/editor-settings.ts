@@ -1,4 +1,8 @@
 import { PRINT_DEFAULTS, PRINT_LIMITS } from "@/config/print-defaults";
+import {
+  snapHexToInventory,
+  type FilamentPaletteEntry,
+} from "@/config/filament-inventory";
 import { parseHexColor } from "@/lib/studio/design-analysis/defaults";
 import type { LoopSide, ShapeMode } from "@/lib/preview/plate-geometry";
 
@@ -37,7 +41,7 @@ export const DEFAULT_EDITOR_SETTINGS: EditorSettings = {
   sizeMm: PRINT_DEFAULTS.widthMm,
   contourThicknessMm: PRINT_DEFAULTS.borderMm,
   smoothness: 0.45,
-  backingColor: "#000000",
+  backingColor: "#1A1A1A",
   loopPosition: "top",
   loopDiameterMm: PRINT_DEFAULTS.holeDiameterMm,
   bridgeThicknessMm: PRINT_DEFAULTS.minBridgeWidthMm,
@@ -71,6 +75,7 @@ export function roundnessFromStyle(
 
 export function normalizeEditorSettings(
   input?: Partial<EditorSettings> | null,
+  inventory?: readonly FilamentPaletteEntry[],
 ): EditorSettings {
   const style = isShapeStyle(input?.shapeStyle)
     ? input!.shapeStyle
@@ -101,7 +106,10 @@ export function normalizeEditorSettings(
       0,
       1,
     ),
-    backingColor: parsed?.hex ?? DEFAULT_EDITOR_SETTINGS.backingColor,
+    backingColor: snapHexToInventory(
+      parsed?.hex ?? DEFAULT_EDITOR_SETTINGS.backingColor,
+      inventory,
+    ),
     loopPosition: loop,
     loopDiameterMm: clamp(
       Number(input?.loopDiameterMm) || DEFAULT_EDITOR_SETTINGS.loopDiameterMm,

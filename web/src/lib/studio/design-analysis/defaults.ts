@@ -1,4 +1,6 @@
 import { PRINT_DEFAULTS, PRINT_LIMITS } from "@/config/print-defaults";
+import { snapHexToInventory } from "@/config/filament-inventory";
+import { hexToRgb } from "@/lib/image-pipeline/color";
 import type { LoopSide } from "@/lib/preview/plate-geometry";
 import type {
   DesignAnalysisJson,
@@ -37,9 +39,9 @@ export function contrastBackingColor(rgba: Uint8Array): {
     n++;
   }
   const avg = n === 0 ? 128 : sum / n;
-  // Dark logos → white backing; otherwise black.
-  if (avg < 110) return { r: 255, g: 255, b: 255, hex: "#FFFFFF" };
-  return { r: 0, g: 0, b: 0, hex: "#000000" };
+  // Dark logos → store White; otherwise store Black. Never invent hex values.
+  if (avg < 110) return { r: 245, g: 245, b: 240, hex: "#F5F5F0" };
+  return { r: 26, g: 26, b: 26, hex: "#1A1A1A" };
 }
 
 export function parseHexColor(
@@ -135,7 +137,11 @@ export function validateDesignDecisions(
     : recommendedLoop;
 
   const parsed = parseHexColor(String(raw.recommended_backing_color ?? ""));
-  const backing = parsed ?? contrastBackingColor(input.rgba);
+  const snappedHex = snapHexToInventory(
+    parsed?.hex ?? contrastBackingColor(input.rgba).hex,
+  );
+  const snappedRgb = hexToRgb(snappedHex);
+  const backing = { ...snappedRgb, hex: snappedHex };
 
   const inner = clamp(
     Number(raw.recommended_loop_inner_diameter_mm) || PRINT_DEFAULTS.holeDiameterMm,
@@ -204,7 +210,7 @@ export function parseDesignAnalysisJson(raw: string): DesignAnalysisJson | null 
       logo_orientation: (obj.logo_orientation as DesignAnalysisJson["logo_orientation"]) ?? "square",
       background_type: (obj.background_type as DesignAnalysisJson["background_type"]) ?? "unknown",
       background_removal_required: Boolean(obj.background_removal_required),
-      recommended_backing_color: String(obj.recommended_backing_color ?? "#000000"),
+      recommended_backing_color: String(obj.recommended_backing_color ?? "#1A1A1A"),
       recommended_contour_offset_mm: Number(obj.recommended_contour_offset_mm) || PRINT_DEFAULTS.borderMm,
       recommended_loop_position:
         (obj.recommended_loop_position as DesignAnalysisJson["recommended_loop_position"]) ??

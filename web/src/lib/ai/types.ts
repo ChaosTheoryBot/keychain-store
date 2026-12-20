@@ -5,6 +5,8 @@ export type ImageGenerationRequest = {
   style: StudioStyle;
   /** Optional AMS color budget for prompt wrapping (default 4). */
   maxColors?: number;
+  /** Owner-stocked colors the model may use. Empty falls back to the store list. */
+  allowedColors?: { name: string; hex: string }[];
   /** Optional source image bytes (logo restyle / edit path). */
   sourceImage?: {
     bytes: Uint8Array;

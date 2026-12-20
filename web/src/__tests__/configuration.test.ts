@@ -101,6 +101,23 @@ describe("configuration validation", () => {
     expect(result.issues.some((i) => i.code === "too_many_colors")).toBe(true);
   });
 
+  it("rejects a seed color that the owner removed from the live store list", () => {
+    const result = validateConfiguration(
+      base({
+        palette: [{ hex: "#EAB308", filamentName: "Yellow" }],
+      }),
+      FALLBACK_CONSTRAINTS,
+      [
+        { colorName: "Black", colorHex: "#1A1A1A" },
+        { colorName: "White", colorHex: "#F5F5F0" },
+      ],
+    );
+    expect(result.ok).toBe(false);
+    expect(
+      result.issues.some((i) => i.code === "filament_not_in_inventory"),
+    ).toBe(true);
+  });
+
   it("rejects colors outside the owner filament inventory", () => {
     const result = validateConfiguration(
       base({

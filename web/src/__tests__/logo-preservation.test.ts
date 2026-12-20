@@ -5,6 +5,7 @@ import { bakeKeychainPlatePng } from "@/lib/preview/bake-plate-png";
 import { runStudioGeneration } from "@/lib/studio/generate-service";
 import { OpenAIImageGenerator } from "@/lib/ai/openai-provider";
 import { __resetMemoryUsageForTests } from "@/lib/studio/rate-limit";
+import { DEFAULT_FILAMENT_INVENTORY } from "@/lib/studio/default-filaments";
 
 const MARKER = { r: 12, g: 200, b: 77 };
 
@@ -101,7 +102,8 @@ describe("uploaded logo pixel preservation", () => {
     vi.unstubAllEnvs();
   });
 
-  it("AI design with an upload also keeps original pixels and skips image edit", async () => {
+  it("AI design with an upload still returns an AI generation", async () => {
+    vi.stubEnv("NODE_ENV", "development");
     vi.stubEnv("ALLOW_DEV_ONLY_MOCKS", "true");
     vi.stubEnv("OPENAI_API_KEY", "");
     __resetMemoryUsageForTests();
@@ -116,9 +118,16 @@ describe("uploaded logo pixel preservation", () => {
     });
     expect(result.ok).toBe(true);
     if (!result.ok) return;
+    expect(result.provider).toBe("dev_only_mock");
     const b64 = result.previewUrl!.split(",")[1]!;
     const preview = decodePng(Uint8Array.from(Buffer.from(b64, "base64")));
-    expect(hasExactColor(preview.rgba, MARKER)).toBe(true);
+    expect(hasExactColor(preview.rgba, MARKER)).toBe(false);
+    const allowed = new Set(
+      DEFAULT_FILAMENT_INVENTORY.map((c) => c.colorHex.toUpperCase()),
+    );
+    for (const color of result.colors) {
+      expect(allowed.has(color.hex.toUpperCase())).toBe(true);
+    }
     vi.unstubAllEnvs();
   });
 
@@ -138,15 +147,15 @@ describe("uploaded logo pixel preservation", () => {
     expect(hasExactColor(plate.rgba, MARKER)).toBe(true);
   });
 
-  it("image generator refuses to edit an uploaded logo", async () => {
+  it("image generator no longer blocks edits before calling the model", async () => {
     const gen = new OpenAIImageGenerator("sk-test-key-for-fingerprint-eeee");
     await expect(
       gen.generate({
         prompt: "restyle this",
         style: "Clean logo",
-        requestId: "no-edit",
+        requestId: "edit-allowed",
         sourceImage: { bytes: markerLogoPng(32), mimeType: "image/png" },
       }),
-    ).rejects.toThrow(/not redrawn/i);
+    ).rejects.not.toThrow(/not redrawn/i);
   });
 });

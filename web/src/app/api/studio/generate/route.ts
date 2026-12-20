@@ -16,6 +16,8 @@ import { createClient } from "@/lib/supabase/server";
 
 export const dynamic = "force-dynamic";
 export const runtime = "nodejs";
+/** Image generation plus pipeline work can exceed the default Worker window. */
+export const maxDuration = 120;
 
 const bodySchema = z.object({
   prompt: z.string().min(3).max(2000),
@@ -98,33 +100,44 @@ export async function POST(request: Request) {
     );
   }
 
-  const result = await runStudioGeneration(supabase, {
-    userId: authz.user.id,
-    user: authz.user,
-    prompt: plainLogo ? prompt || "Plain logo upload — no AI restyle" : prompt,
-    style,
-    designId,
-    maxColors,
-    sourceBytes,
-    sourceMime,
-    sourceFilename,
-    plainLogo,
-  });
+  try {
+    const result = await runStudioGeneration(supabase, {
+      userId: authz.user.id,
+      user: authz.user,
+      prompt: plainLogo ? prompt || "Plain logo upload — no AI restyle" : prompt,
+      style,
+      designId,
+      maxColors,
+      sourceBytes,
+      sourceMime,
+      sourceFilename,
+      plainLogo,
+    });
 
-  if (!result.ok) {
-    const headers: HeadersInit = {};
-    if (result.retryAfterMs) {
-      headers["Retry-After"] = String(Math.ceil(result.retryAfterMs / 1000));
+    if (!result.ok) {
+      const headers: HeadersInit = {};
+      if (result.retryAfterMs) {
+        headers["Retry-After"] = String(Math.ceil(result.retryAfterMs / 1000));
+      }
+      return NextResponse.json(
+        {
+          error: result.message,
+          code: result.code,
+          quality: result.quality ?? null,
+        },
+        { status: result.status, headers },
+      );
     }
+
+    return NextResponse.json(result);
+  } catch (err) {
     return NextResponse.json(
       {
-        error: result.message,
-        code: result.code,
-        quality: result.quality ?? null,
+        error:
+          err instanceof Error ? err.message : "Generation failed",
+        code: "generation_failed",
       },
-      { status: result.status, headers },
+      { status: 502 },
     );
   }
-
-  return NextResponse.json(result);
 }

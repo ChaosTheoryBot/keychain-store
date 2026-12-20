@@ -47,13 +47,9 @@ export class OpenAIImageGenerator implements ImageGenerator {
       style: request.style,
       hasSourceImage: Boolean(request.sourceImage),
       maxColors: request.maxColors,
+      allowedColors: request.allowedColors,
     });
-    if (request.sourceImage) {
-      throw new Error(
-        "Uploaded logos are not redrawn. Image edit is disabled for customer artwork.",
-      );
-    }
-    const wantsEdit = false;
+    const wantsEdit = Boolean(request.sourceImage);
     const candidates = await resolveImageModelCandidates(
       this.client,
       this.apiKey,
