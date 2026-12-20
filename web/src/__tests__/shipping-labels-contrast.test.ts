@@ -19,9 +19,13 @@ describe("shipping label contrast", () => {
       /article[\s\S]*text-charcoal[\s\S]*text-soft-gray[\s\S]*text-muted/,
     );
 
+    expect(component).toContain("shipping-labels-print");
     expect(css).toContain(".shipping-label-card");
     expect(css).toContain("color: #111827");
     expect(css).toContain("@media print");
     expect(css).toContain(".shipping-label-card *");
+    expect(css).toContain("body:has(.shipping-labels-print) header");
+    expect(css).toContain("body:has(.shipping-labels-print) footer");
+    expect(css).toContain(".admin-chrome");
   });
 });

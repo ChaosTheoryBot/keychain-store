@@ -23,7 +23,7 @@ function block(a: Record<string, string>) {
 
 export function ShippingLabelsPrint({ labels }: { labels: Label[] }) {
   return (
-    <div className="space-y-6">
+    <div className="shipping-labels-print space-y-6">
       <div className="flex flex-wrap items-center justify-between gap-3 print:hidden">
         <div>
           <h2 className="font-display text-2xl font-semibold text-charcoal">
