@@ -8,6 +8,7 @@ import { AMS_MAX_FILAMENT_COLORS, PRINT_DEFAULTS } from "@/config/print-defaults
 import { convertApprovedImageToKeychainAsync } from "@/lib/studio/convert-to-keychain";
 import type { AiContourResult } from "@/lib/studio/ai-contour";
 import { parseStoredDesignAnalysis } from "@/lib/studio/design-analysis";
+import { downloadPng, loadMaskFromConfig } from "@/lib/studio/logo-artwork";
 import {
   editorSettingsEqual,
   normalizeEditorSettings,
@@ -259,6 +260,22 @@ export async function POST(request: Request) {
       width = decoded.width;
       height = decoded.height;
       rgba = Uint8Array.from(decoded.data);
+      const originalPath =
+        typeof prevConfigEarly.originalUploadPath === "string"
+          ? prevConfigEarly.originalUploadPath
+          : null;
+      if (originalPath) {
+        const original = await downloadPng(
+          supabase,
+          studioConfig.storage.outputsBucket,
+          originalPath,
+        );
+        if (original) {
+          width = original.width;
+          height = original.height;
+          rgba = Uint8Array.from(original.data);
+        }
+      }
     } catch {
       return NextResponse.json(
         { error: "Approved asset is not a readable PNG", code: "bad_asset" },
@@ -385,6 +402,7 @@ export async function POST(request: Request) {
       precomputedContour: precomputed,
       editorSettings: wantEditor,
       cachedAnalysis: parseStoredDesignAnalysis(prevConfigEarly.designAnalysis),
+      foregroundMask: await loadMaskFromConfig(supabase, prevConfigEarly),
       preserveOriginalPixels: Boolean(
         prevConfigEarly.preserveOriginalPixels ||
           prevConfigEarly.mode === "plain_logo" ||

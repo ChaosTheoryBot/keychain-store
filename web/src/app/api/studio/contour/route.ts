@@ -12,9 +12,11 @@ import { getPublicSupabaseEnv } from "@/lib/env";
 import { resolveStudioSession } from "@/lib/studio/session";
 import { createClient } from "@/lib/supabase/server";
 import { runAiContourPipeline } from "@/lib/studio/ai-contour";
-import { prepareManufacturableArtwork } from "@/lib/image-pipeline/simplify";
-import { DEFAULT_FILAMENT_INVENTORY } from "@/lib/studio/default-filaments";
-import { AMS_MAX_FILAMENT_COLORS } from "@/config/print-defaults";
+import {
+  loadMaskFromConfig,
+  prepareDesignArtwork,
+  downloadPng,
+} from "@/lib/studio/logo-artwork";
 import { studioConfig } from "@/config/studio";
 import {
   buildUserObjectPath,
@@ -207,25 +209,41 @@ export async function POST(request: Request) {
     );
   }
 
-  const { data: fileData, error: dlErr } = await supabase.storage
-    .from(asset.storage_bucket as string)
-    .download(asset.storage_path as string);
-
-  if (dlErr || !fileData) {
-    return NextResponse.json(
-      { error: "Could not download artwork", code: "download_failed" },
-      { status: 500 },
-    );
-  }
+  const originalPath =
+    typeof prevConfig.originalUploadPath === "string"
+      ? prevConfig.originalUploadPath
+      : null;
+  const originalPng = originalPath
+    ? await downloadPng(
+        supabase,
+        studioConfig.storage.outputsBucket,
+        originalPath,
+      )
+    : null;
 
   let decoded: PNG;
-  try {
-    decoded = PNG.sync.read(Buffer.from(await fileData.arrayBuffer()));
-  } catch {
-    return NextResponse.json(
-      { error: "Artwork is not a readable PNG", code: "bad_asset" },
-      { status: 400 },
-    );
+  if (originalPng) {
+    decoded = originalPng;
+  } else {
+    const { data: fileData, error: dlErr } = await supabase.storage
+      .from(asset.storage_bucket as string)
+      .download(asset.storage_path as string);
+
+    if (dlErr || !fileData) {
+      return NextResponse.json(
+        { error: "Could not download artwork", code: "download_failed" },
+        { status: 500 },
+      );
+    }
+
+    try {
+      decoded = PNG.sync.read(Buffer.from(await fileData.arrayBuffer()));
+    } catch {
+      return NextResponse.json(
+        { error: "Artwork is not a readable PNG", code: "bad_asset" },
+        { status: 400 },
+      );
+    }
   }
 
   const preserveOriginalPixels = Boolean(
@@ -233,15 +251,14 @@ export async function POST(request: Request) {
       prevConfig.mode === "plain_logo" ||
       prevConfig.mode === "preserve_upload",
   );
+  const foregroundMask = await loadMaskFromConfig(supabase, prevConfig);
 
-  const prepared = prepareManufacturableArtwork({
+  const prepared = prepareDesignArtwork({
     rgba: Uint8Array.from(decoded.data),
     width: decoded.width,
     height: decoded.height,
-    maxColors: AMS_MAX_FILAMENT_COLORS,
-    inventory: DEFAULT_FILAMENT_INVENTORY,
-    removeBackground: true,
     preserveOriginalPixels,
+    foregroundMask,
   });
   const art = PNG.sync.read(prepared.png);
   const artRgba = Uint8Array.from(art.data);
@@ -376,6 +393,7 @@ export async function POST(request: Request) {
         designAnalysis: contour.analysis
           ? toStoredDesignAnalysis(contour.analysis)
           : prevConfig.designAnalysis ?? null,
+        lastQuality: contour.quality ?? null,
       },
     })
     .eq("id", parsed.designId)
@@ -402,6 +420,8 @@ export async function POST(request: Request) {
     holePlacement: contour.holePlacement,
     editorSettings: applied ?? null,
     analysisCacheHit: Boolean(contour.analysis?.cacheHit || cacheHit),
+    quality: contour.quality ?? null,
+    qualityOk: contour.quality?.ok !== false,
     gated:
       !gate.ok && !parsed.forceGeometric && !cacheHit && "decision" in gate
         ? { code: gate.decision.code, message: gate.decision.message }
