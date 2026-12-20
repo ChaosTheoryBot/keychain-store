@@ -39,6 +39,26 @@ describe("configuration validation", () => {
     expect(result.snapshot.quantity).toBe(1);
   });
 
+  it("accepts the 75 mm spec size even when catalog constraints still say 60 mm", () => {
+    const stale = {
+      ...FALLBACK_CONSTRAINTS,
+      max_width_mm: 60,
+      max_height_mm: 60,
+    };
+    const ok = validateConfiguration(
+      base({ size: { widthMm: 75, heightMm: 75, thicknessMm: 4 } }),
+      stale,
+    );
+    expect(ok.ok).toBe(true);
+
+    const tooBig = validateConfiguration(
+      base({ size: { widthMm: 76, heightMm: 40, thicknessMm: 4 } }),
+      stale,
+    );
+    expect(tooBig.ok).toBe(false);
+    expect(tooBig.issues.some((i) => i.code === "width_out_of_range")).toBe(true);
+  });
+
   it("accepts loop sides for shape/contour and persists corner roundness", () => {
     const result = validateConfiguration(
       base({

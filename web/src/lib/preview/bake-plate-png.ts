@@ -15,6 +15,7 @@ import {
   buildShapePlate,
   clampPlateMarginMm,
   holeIsIntegrated,
+  nextBodyCapForOverallSize,
   normalizeLoopSide,
   normalizeShapeMode,
   sizeArtMmForPlate,
@@ -41,6 +42,10 @@ export type BakePlateInput = {
   bridgeShallowGaps?: boolean;
   /** Contour offset / plate margin in mm. */
   marginMm?: number;
+  /**
+   * Configured overall keychain size in mm, including the keyring loop.
+   * The body is scaled so max(width, height) after attaching the loop matches this.
+   */
   maxBodyMm?: number;
   holeDiameterMm?: number;
   holeWallMm?: number;
@@ -162,12 +167,7 @@ export function bakeKeychainPlatePng(input: BakePlateInput): BakePlateResult {
     shape === "contour" ? "subject" : "alpha",
   );
   const marginMm = clampPlateMarginMm(input.marginMm ?? PRINT_DEFAULTS.borderMm);
-  const artSized = sizeArtMmForPlate(bounds.w, bounds.h, {
-    maxBodyMm: input.maxBodyMm ?? PRINT_DEFAULTS.widthMm,
-    marginMm,
-    roundness: cornerRoundness,
-    mode: shape,
-  });
+  const configuredOverallMm = input.maxBodyMm ?? PRINT_DEFAULTS.widthMm;
   const wallMm = clampLoopWallMm(input.holeWallMm ?? PRINT_DEFAULTS.holeWallMm);
   const holeDiameterMm = Math.max(
     input.holeDiameterMm ?? PRINT_DEFAULTS.holeDiameterMm,
@@ -176,90 +176,142 @@ export function bakeKeychainPlatePng(input: BakePlateInput): BakePlateResult {
   const backing = input.backingColor ?? { r: 245, g: 245, b: 240 };
   const nearest = Boolean(input.preserveOriginalPixels);
 
-  let exterior: Point2[];
-  let hole: { x: number; y: number; radiusMm: number };
-  let widthMm: number;
-  let heightMm: number;
-  let artSafeHalfW: number;
-  let artSafeHalfH: number;
-  let artCenter: Point2 = { x: 0, y: 0 };
+  type PlateGeom = {
+    exterior: Point2[];
+    hole: { x: number; y: number; radiusMm: number };
+    widthMm: number;
+    heightMm: number;
+    artSafeHalfW: number;
+    artSafeHalfH: number;
+    artCenter: Point2;
+  };
 
-  function fromShapePlate(roundness: number) {
-    return buildShapePlate({
-      widthMm: artSized.artWidthMm + 2 * marginMm,
-      heightMm: artSized.artHeightMm + 2 * marginMm,
-      roundness,
-      loopSide: holePlacement,
-      holeDiameterMm,
-      wallMm,
-      artHalfW: artSized.artWidthMm / 2,
-      artHalfH: artSized.artHeightMm / 2,
+  function buildGeometry(bodyCapMm: number): PlateGeom {
+    const artSized = sizeArtMmForPlate(bounds.w, bounds.h, {
+      maxBodyMm: bodyCapMm,
       marginMm,
+      roundness: cornerRoundness,
+      mode: shape,
     });
-  }
 
-  if (shape === "shape") {
-    const plate = fromShapePlate(cornerRoundness);
-    exterior = plate.exterior;
-    hole = plate.hole;
-    widthMm = plate.widthMm;
-    heightMm = plate.heightMm;
-    artSafeHalfW = plate.artSafeHalfW;
-    artSafeHalfH = plate.artSafeHalfH;
-    artCenter = plate.artCenter;
-  } else {
-    // Crop to the opaque art frame so silhouette mm-mapping matches logo paint.
-    // Transparent canvas padding must not become extra plate on one side.
-    const cropped = cropRgba(input.rgba, input.width, bounds);
-    const sil = extractSilhouetteFromRgba(
-      cropped,
-      bounds.w,
-      bounds.h,
-      artSized.artWidthMm,
-      artSized.artHeightMm,
-      holeDiameterMm,
-      marginMm,
-      wallMm,
-      holePlacement,
-      {
-        bridgeShallowGaps: input.bridgeShallowGaps,
-        bridgeWidthMm: input.bridgeWidthMm,
-        smoothness: input.smoothness,
-        simplify: Boolean(input.simplifyContour),
-      },
-    );
-    if (!sil) {
-      // Fallback Shape plate — still always includes integrated loop.
-      const plate = fromShapePlate(0.35);
-      exterior = plate.exterior;
-      hole = plate.hole;
-      widthMm = plate.widthMm;
-      heightMm = plate.heightMm;
-      artSafeHalfW = plate.artSafeHalfW;
-      artSafeHalfH = plate.artSafeHalfH;
-      artCenter = plate.artCenter;
-    } else {
-      exterior = sil.exterior;
-      hole = sil.hole;
-      widthMm = sil.widthMm;
-      heightMm = sil.heightMm;
-      artSafeHalfW = artSized.artWidthMm / 2;
-      artSafeHalfH = artSized.artHeightMm / 2;
-      artCenter = sil.artCenter;
+    function fromShapePlate(roundness: number) {
+      return buildShapePlate({
+        widthMm: artSized.artWidthMm + 2 * marginMm,
+        heightMm: artSized.artHeightMm + 2 * marginMm,
+        roundness,
+        loopSide: holePlacement,
+        holeDiameterMm,
+        wallMm,
+        artHalfW: artSized.artWidthMm / 2,
+        artHalfH: artSized.artHeightMm / 2,
+        marginMm,
+      });
     }
+
+    let geom: PlateGeom;
+    if (shape === "shape") {
+      const plate = fromShapePlate(cornerRoundness);
+      geom = {
+        exterior: plate.exterior,
+        hole: plate.hole,
+        widthMm: plate.widthMm,
+        heightMm: plate.heightMm,
+        artSafeHalfW: plate.artSafeHalfW,
+        artSafeHalfH: plate.artSafeHalfH,
+        artCenter: plate.artCenter,
+      };
+    } else {
+      // Crop to the opaque art frame so silhouette mm-mapping matches logo paint.
+      // Transparent canvas padding must not become extra plate on one side.
+      const cropped = cropRgba(input.rgba, input.width, bounds);
+      const sil = extractSilhouetteFromRgba(
+        cropped,
+        bounds.w,
+        bounds.h,
+        artSized.artWidthMm,
+        artSized.artHeightMm,
+        holeDiameterMm,
+        marginMm,
+        wallMm,
+        holePlacement,
+        {
+          bridgeShallowGaps: input.bridgeShallowGaps,
+          bridgeWidthMm: input.bridgeWidthMm,
+          smoothness: input.smoothness,
+          simplify: Boolean(input.simplifyContour),
+        },
+      );
+      if (!sil) {
+        // Fallback Shape plate — still always includes integrated loop.
+        const plate = fromShapePlate(0.35);
+        geom = {
+          exterior: plate.exterior,
+          hole: plate.hole,
+          widthMm: plate.widthMm,
+          heightMm: plate.heightMm,
+          artSafeHalfW: plate.artSafeHalfW,
+          artSafeHalfH: plate.artSafeHalfH,
+          artCenter: plate.artCenter,
+        };
+      } else {
+        geom = {
+          exterior: sil.exterior,
+          hole: sil.hole,
+          widthMm: sil.widthMm,
+          heightMm: sil.heightMm,
+          artSafeHalfW: artSized.artWidthMm / 2,
+          artSafeHalfH: artSized.artHeightMm / 2,
+          artCenter: sil.artCenter,
+        };
+      }
+    }
+
+    // Every mode (Contour, Shape, plain logo) must keep an integrated loop.
+    if (
+      !holeIsIntegrated(
+        { exterior: geom.exterior, hole: geom.hole },
+        wallMm * 0.75,
+      ).ok
+    ) {
+      const plate = fromShapePlate(shape === "shape" ? cornerRoundness : 0.35);
+      geom = {
+        exterior: plate.exterior,
+        hole: plate.hole,
+        widthMm: plate.widthMm,
+        heightMm: plate.heightMm,
+        artSafeHalfW: plate.artSafeHalfW,
+        artSafeHalfH: plate.artSafeHalfH,
+        artCenter: plate.artCenter,
+      };
+    }
+    return geom;
   }
 
-  // Every mode (Contour, Shape, plain logo) must keep an integrated loop.
-  if (!holeIsIntegrated({ exterior, hole }, wallMm * 0.75).ok) {
-    const plate = fromShapePlate(shape === "shape" ? cornerRoundness : 0.35);
-    exterior = plate.exterior;
-    hole = plate.hole;
-    widthMm = plate.widthMm;
-    heightMm = plate.heightMm;
-    artSafeHalfW = plate.artSafeHalfW;
-    artSafeHalfH = plate.artSafeHalfH;
-    artCenter = plate.artCenter;
+  // Size the body so the finished plate, including the loop, matches configured size.
+  let bodyCapMm = configuredOverallMm;
+  let geom = buildGeometry(bodyCapMm);
+  for (let i = 0; i < 7; i++) {
+    const overall = Math.max(geom.widthMm, geom.heightMm);
+    if (Math.abs(overall - configuredOverallMm) <= 0.2) break;
+    const nextCap = nextBodyCapForOverallSize(
+      bodyCapMm,
+      overall,
+      configuredOverallMm,
+    );
+    if (Math.abs(nextCap - bodyCapMm) < 0.02) break;
+    bodyCapMm = nextCap;
+    geom = buildGeometry(bodyCapMm);
   }
+
+  const {
+    exterior,
+    hole,
+    widthMm,
+    heightMm,
+    artSafeHalfW,
+    artSafeHalfH,
+    artCenter,
+  } = geom;
 
   const pad = 2;
   const outLong = input.outSizePx ?? 1024;

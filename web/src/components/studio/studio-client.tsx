@@ -709,7 +709,7 @@ export function StudioClient({ signedIn, userEmail }: Props) {
             className="mt-2 w-full accent-[var(--accent)]"
           />
           <span className="mt-1 block text-xs text-soft-gray">
-            {editor.sizeMm} mm
+            {editor.sizeMm} mm including the keyring loop
           </span>
         </label>
 

@@ -4,7 +4,7 @@
  */
 
 import { brand } from "@/config/brand";
-import { AMS_MAX_FILAMENT_COLORS } from "@/config/print-defaults";
+import { AMS_MAX_FILAMENT_COLORS, PRINT_MAX_SIZE_MM } from "@/config/print-defaults";
 
 /**
  * Professional, print-friendly style presets for keychain production.
@@ -88,7 +88,7 @@ export const studioConfig = {
     defaultThicknessMm: 4,
     holeDiameterMm: 5,
     minWidthMm: 25,
-    maxWidthMm: 60,
+    maxWidthMm: PRINT_MAX_SIZE_MM,
   },
 } as const;
 

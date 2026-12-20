@@ -94,6 +94,8 @@ export function sizeShapeBodyFromArt(
 
 /**
  * Fit artwork mm size so Contour/Shape body (before ring) stays within maxBodyMm.
+ * Callers that need the configured overall size to include the keyring loop
+ * should shrink this body cap until the attached plate fits that overall size.
  */
 export function sizeArtMmForPlate(
   artAspectW: number,
@@ -156,11 +158,25 @@ export function sizeArtMmForPlate(
   };
 }
 
+/**
+ * Next body cap so overall plate size (including the loop) approaches the
+ * configured overall size. Loop millimetres stay fixed while the body scales.
+ */
+export function nextBodyCapForOverallSize(
+  bodyCapMm: number,
+  overallMm: number,
+  configuredOverallMm: number,
+): number {
+  if (!(overallMm > 0) || !(configuredOverallMm > 0)) return bodyCapMm;
+  const next = bodyCapMm * (configuredOverallMm / overallMm);
+  return Math.max(8, Math.min(configuredOverallMm, next));
+}
+
 /** Fit artwork aspect into a max footprint (mm) for Shape / Contour targets. */
 export function sizePlateFromArtAspect(
   artW: number,
   artH: number,
-  maxMm = 60,
+  maxMm = 75,
   minMm = 30,
 ): { widthMm: number; heightMm: number } {
   const aspect = artW / Math.max(artH, 1);

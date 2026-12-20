@@ -4,6 +4,7 @@ import {
   isAllowedFilamentName,
 } from "@/config/filament-inventory";
 import { FALLBACK_CONSTRAINTS } from "@/config/product";
+import { PRINT_LIMITS } from "@/config/print-defaults";
 import { uuidLike } from "@/lib/validation/uuid";
 
 export type ProductConstraints = {
@@ -187,15 +188,33 @@ type MergedConstraints = {
   allowed_hole_placements: Record<string, readonly string[]>;
 };
 
+/** Legacy catalog cap from the 60 mm seed. Spec default is 75 mm overall. */
+function alignedMaxMm(
+  raw: number | undefined,
+  fallback: number,
+  specMax: number,
+): number {
+  const value = raw ?? fallback;
+  return value === 60 ? Math.max(fallback, specMax) : value;
+}
+
 function mergeConstraints(
   raw: ProductConstraints | null | undefined,
 ): MergedConstraints {
   const f = FALLBACK_CONSTRAINTS;
   return {
     min_width_mm: raw?.min_width_mm ?? f.min_width_mm,
-    max_width_mm: raw?.max_width_mm ?? f.max_width_mm,
+    max_width_mm: alignedMaxMm(
+      raw?.max_width_mm,
+      f.max_width_mm,
+      PRINT_LIMITS.maxWidthMm,
+    ),
     min_height_mm: raw?.min_height_mm ?? f.min_height_mm,
-    max_height_mm: raw?.max_height_mm ?? f.max_height_mm,
+    max_height_mm: alignedMaxMm(
+      raw?.max_height_mm,
+      f.max_height_mm,
+      PRINT_LIMITS.maxHeightMm,
+    ),
     min_thickness_mm: raw?.min_thickness_mm ?? f.min_thickness_mm,
     max_thickness_mm: raw?.max_thickness_mm ?? f.max_thickness_mm,
     max_colors: raw?.max_colors ?? f.max_colors,
