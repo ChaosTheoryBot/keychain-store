@@ -8,7 +8,6 @@ import {
   NFC_SURCHARGE_CENTS,
   formatUsd,
 } from "@/config/pricing-2d";
-import { DesignPreview2d } from "@/components/studio/design-preview-2d";
 import { useCart } from "@/components/cart/cart-provider";
 import { quoteCartLine } from "@/lib/cart/quote-lines";
 import { QuantityChooser } from "@/components/ui/quantity-chooser";
@@ -257,13 +256,36 @@ export function ConfigureClient({
       </section>
 
       <aside className="space-y-4 lg:sticky lg:top-24 lg:self-start">
-        <DesignPreview2d
-          imageUrl={previewUrl}
-          title="Line design"
-          shape={shape}
-          cornerRoundness={cornerRoundness}
-          holePlacement={holePlacement}
-        />
+        <div className="overflow-hidden rounded-2xl border border-border">
+          <div
+            className="relative flex aspect-square items-center justify-center p-4 sm:p-6"
+            style={{
+              backgroundColor: "#c8c5be",
+              backgroundImage:
+                "linear-gradient(45deg, #9e9a91 25%, transparent 25%), linear-gradient(-45deg, #9e9a91 25%, transparent 25%), linear-gradient(45deg, transparent 75%, #9e9a91 75%), linear-gradient(-45deg, transparent 75%, #9e9a91 75%)",
+              backgroundSize: "16px 16px",
+              backgroundPosition: "0 0, 0 8px, 8px -8px, -8px 0",
+            }}
+          >
+            {previewUrl ? (
+              // eslint-disable-next-line @next/next/no-img-element
+              <img
+                src={previewUrl}
+                alt="Confirmed keychain design"
+                className="max-h-full max-w-full object-contain drop-shadow-sm"
+              />
+            ) : (
+              <div className="max-w-[16rem] rounded-xl bg-background/90 p-4 text-center backdrop-blur-sm">
+                <p className="font-display text-lg font-semibold text-charcoal">
+                  Your keychain design
+                </p>
+                <p className="mt-2 text-sm text-muted">
+                  The confirmed studio design will show here.
+                </p>
+              </div>
+            )}
+          </div>
+        </div>
         <div className="hidden rounded-2xl border border-border bg-background-elevated p-4 lg:block">
           <PricingSummary
             quantity={quantity}

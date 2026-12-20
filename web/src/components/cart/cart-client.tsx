@@ -7,7 +7,6 @@ import {
   NFC_SURCHARGE_CENTS,
   formatUsd,
 } from "@/config/pricing-2d";
-import { DesignPreview2d } from "@/components/studio/design-preview-2d";
 import { useCart } from "@/components/cart/cart-provider";
 import { AllSalesFinalNotice } from "@/components/legal/all-sales-final-notice";
 import { quoteCart } from "@/lib/cart/quote-lines";
@@ -299,10 +298,16 @@ export function CartClient({
                 >
                   <div className="flex flex-col gap-4 sm:flex-row">
                     <div className="w-full max-w-[9rem] shrink-0">
-                      <DesignPreview2d
-                        imageUrl={line.previewUrl}
-                        title="Cart line"
-                      />
+                      {line.previewUrl ? (
+                        // eslint-disable-next-line @next/next/no-img-element
+                        <img
+                          src={line.previewUrl}
+                          alt="Cart line design"
+                          className="aspect-square w-full rounded-xl bg-warm-wash object-contain"
+                        />
+                      ) : (
+                        <div className="aspect-square w-full rounded-xl bg-warm-wash" />
+                      )}
                     </div>
                     <div className="min-w-0 flex-1 space-y-3">
                       <p className="text-sm text-muted">
