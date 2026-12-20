@@ -28,6 +28,12 @@ import {
   uploadPrivateBytes,
 } from "@/lib/storage/signed-url";
 import { studioConfig } from "@/config/studio";
+import {
+  nfcFromDesignConfiguration,
+  readStudioNfcInput,
+  resolveStudioNfc,
+  studioNfcLinkIssue,
+} from "@/lib/studio/nfc";
 
 export const dynamic = "force-dynamic";
 
@@ -68,7 +74,25 @@ const bodySchema = z.object({
       "square",
     ])
     .optional(),
+  nfcEnabled: z.boolean().optional(),
+  nfcUrl: z.string().max(2048).optional().nullable(),
 });
+
+function approveNfcSelection(
+  raw: unknown,
+  parsed: z.infer<typeof bodySchema> | null,
+  stored: unknown,
+) {
+  const fromBody = readStudioNfcInput(
+    raw && typeof raw === "object" ? (raw as Record<string, unknown>) : null,
+  );
+  if (fromBody.specified || parsed?.nfcEnabled != null || parsed?.nfcUrl != null) {
+    const enabled = parsed?.nfcEnabled ?? fromBody.enabled;
+    const url = parsed?.nfcUrl ?? fromBody.url;
+    return resolveStudioNfc(Boolean(enabled), url);
+  }
+  return nfcFromDesignConfiguration(stored);
+}
 
 /**
  * Approve the customer's image, then run automatic image-to-keychain conversion
@@ -96,6 +120,15 @@ export async function POST(request: Request) {
         { status: 400 },
       );
     }
+  }
+
+  const localNfc = approveNfcSelection(raw, parsed, null);
+  const localNfcIssue = studioNfcLinkIssue(localNfc.enabled, localNfc.targetUrl);
+  if (localNfcIssue) {
+    return NextResponse.json(
+      { error: localNfcIssue.message, code: localNfcIssue.code },
+      { status: 400 },
+    );
   }
 
   const { configured } = getPublicSupabaseEnv();
@@ -164,6 +197,10 @@ export async function POST(request: Request) {
     });
     conversion.snapshot.palette = palette;
     if (parsed?.text) conversion.snapshot.text = parsed.text;
+    conversion.snapshot.nfc = {
+      ...localNfc,
+      mountType: localNfc.enabled ? "surface" : "none",
+    };
 
     return NextResponse.json({
       ok: true,
@@ -175,6 +212,7 @@ export async function POST(request: Request) {
       printDefaults: PRINT_DEFAULTS,
       maxColors: AMS_MAX_FILAMENT_COLORS,
       userNote: conversion.aiContour?.userNote ?? null,
+      nfc: conversion.snapshot.nfc,
     });
   }
 
@@ -203,6 +241,21 @@ export async function POST(request: Request) {
     design.configuration && typeof design.configuration === "object"
       ? (design.configuration as Record<string, unknown>)
       : {};
+  const approvedNfc = approveNfcSelection(raw, parsed, prevConfigEarly);
+  const approvedNfcIssue = studioNfcLinkIssue(
+    approvedNfc.enabled,
+    approvedNfc.targetUrl,
+  );
+  if (approvedNfcIssue) {
+    return NextResponse.json(
+      { error: approvedNfcIssue.message, code: approvedNfcIssue.code },
+      { status: 400 },
+    );
+  }
+  const approvedNfcConfig = {
+    ...approvedNfc,
+    mountType: approvedNfc.enabled ? "surface" : "none",
+  };
   const resolvedAssetId =
     parsed.assetId ??
     (typeof prevConfigEarly.latestAssetId === "string"
@@ -551,6 +604,16 @@ export async function POST(request: Request) {
         editorSettings: wantEditor ?? prevConfig.editorSettings ?? null,
         shapeStyle: wantEditor?.shapeStyle ?? prevConfig.shapeStyle ?? null,
         sourceAssetId: resolvedAssetId,
+        nfc: approvedNfcConfig,
+        customerSettings:
+          prevConfig.customerSettings &&
+          typeof prevConfig.customerSettings === "object"
+            ? {
+                ...(prevConfig.customerSettings as Record<string, unknown>),
+                nfcEnabled: approvedNfc.enabled,
+                nfcUrl: approvedNfc.targetUrl,
+              }
+            : prevConfig.customerSettings ?? null,
       },
     })
     .eq("id", parsed.designId)
@@ -623,5 +686,6 @@ export async function POST(request: Request) {
     holePlacement: wantHole,
     maxColors: AMS_MAX_FILAMENT_COLORS,
     userNote,
+    nfc: approvedNfcConfig,
   });
 }

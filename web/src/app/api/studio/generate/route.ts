@@ -39,6 +39,11 @@ import {
   resolveStoreColor,
   wordsMeetLimit,
 } from "@/lib/studio/customer-flow";
+import {
+  parseStudioNfcEnabled,
+  resolveStudioNfc,
+  studioNfcLinkIssue,
+} from "@/lib/studio/nfc";
 
 export const dynamic = "force-dynamic";
 export const runtime = "nodejs";
@@ -89,6 +94,8 @@ export async function POST(request: Request) {
     borderEnabled: boolean;
     borderColor: string;
     changes: string;
+    nfcEnabled: boolean;
+    nfcUrl: string;
   } | null = null;
   let snappedBackground: string | undefined;
   let snappedWordColor: string | undefined;
@@ -133,6 +140,8 @@ export async function POST(request: Request) {
             String(form.get("borderEnabled") ?? "").toLowerCase() === "true",
           borderColor: String(form.get("borderColor") ?? ""),
           changes: String(form.get("changes") ?? ""),
+          nfcEnabled: parseStudioNfcEnabled(form.get("nfcEnabled")),
+          nfcUrl: String(form.get("nfcUrl") ?? ""),
         };
       }
     } else {
@@ -165,6 +174,16 @@ export async function POST(request: Request) {
     if (!wordsMeetLimit(customerSettings.words)) {
       return NextResponse.json(
         { error: "Words must be 48 characters or fewer.", code: "invalid_words" },
+        { status: 400 },
+      );
+    }
+    const nfcIssue = studioNfcLinkIssue(
+      customerSettings.nfcEnabled,
+      customerSettings.nfcUrl,
+    );
+    if (nfcIssue) {
+      return NextResponse.json(
+        { error: nfcIssue.message, code: nfcIssue.code },
         { status: 400 },
       );
     }
@@ -386,6 +405,11 @@ export async function POST(request: Request) {
             borderColor: snappedBorderColor,
             logoColors: snappedLogoColors,
             designColors: snappedDesignColors,
+            nfcEnabled: customerSettings.nfcEnabled,
+            nfcUrl: resolveStudioNfc(
+              customerSettings.nfcEnabled,
+              customerSettings.nfcUrl,
+            ).targetUrl,
           }
         : null,
     });
