@@ -333,7 +333,7 @@ export function CartClient({
                     <div className="min-w-0 flex-1 space-y-3">
                       <p className="text-sm text-muted">
                         {line.shape === "shape" ? "Shape" : "Contour"} · loop{" "}
-                        {line.holePlacement}
+                        {line.holePlacement.replaceAll("_", " ")}
                       </p>
                       <div>
                         <p className="text-sm font-medium text-charcoal">

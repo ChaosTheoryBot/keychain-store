@@ -1,7 +1,7 @@
 import { PRINT_DEFAULTS, PRINT_LIMITS } from "@/config/print-defaults";
 import { snapHexToInventory } from "@/config/filament-inventory";
 import { hexToRgb } from "@/lib/image-pipeline/color";
-import type { LoopSide } from "@/lib/preview/plate-geometry";
+import { parseLoopSide, type LoopSide } from "@/lib/preview/plate-geometry";
 import type {
   DesignAnalysisJson,
   DesignDecisions,
@@ -69,10 +69,8 @@ function asLoop(
   value: unknown,
   fallback: LoopSide,
 ): LoopSide {
-  if (value === "left" || value === "right" || value === "top" || value === "bottom") {
-    return value;
-  }
-  return fallback;
+  const parsed = parseLoopSide(typeof value === "string" ? value : null);
+  return parsed ?? fallback;
 }
 
 export function deterministicDesignDefaults(input: {

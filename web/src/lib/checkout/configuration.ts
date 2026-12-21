@@ -210,6 +210,30 @@ function alignedMaxMm(
   return value === 60 ? Math.max(fallback, specMax) : value;
 }
 
+const CUSTOMER_LOOP_SIDES = [
+  "top",
+  "left",
+  "right",
+  "bottom",
+  "top_left",
+  "top_right",
+  "bottom_left",
+  "bottom_right",
+  "corner",
+] as const;
+
+function withCustomerLoopSides(
+  allowed: Record<string, readonly string[]>,
+): Record<string, readonly string[]> {
+  const next: Record<string, readonly string[]> = { ...allowed };
+  for (const shape of ["contour", "shape"] as const) {
+    next[shape] = Array.from(
+      new Set([...(next[shape] ?? []), ...CUSTOMER_LOOP_SIDES]),
+    );
+  }
+  return next;
+}
+
 function mergeConstraints(
   raw: ProductConstraints | null | undefined,
 ): MergedConstraints {
@@ -246,10 +270,10 @@ function mergeConstraints(
       ]),
     ),
     allowed_fonts: raw?.allowed_fonts ?? f.allowed_fonts,
-    allowed_hole_placements: {
+    allowed_hole_placements: withCustomerLoopSides({
       ...f.allowed_hole_placements,
       ...(raw?.allowed_hole_placements ?? {}),
-    },
+    }),
   };
 }
 
