@@ -598,15 +598,18 @@ export function StudioClient({ signedIn, userEmail }: Props) {
 
           <label className="block text-sm font-medium text-charcoal">
             Words
-            <input
-              type="text"
+            <textarea
               value={words}
               maxLength={48}
+              rows={3}
               onChange={(e) => {
-                setWords(e.target.value);
+                setWords(e.target.value.replace(/[\r\n]+/g, " "));
                 setConfirmed(false);
               }}
-              className="mt-2 min-h-12 w-full rounded-xl border border-border bg-background-elevated px-3 py-3 text-base outline-none ring-accent focus:ring-2"
+              onKeyDown={(e) => {
+                if (e.key === "Enter") e.preventDefault();
+              }}
+              className="mt-2 min-h-24 w-full resize-y rounded-xl border border-border bg-background-elevated px-3 py-3 text-base leading-6 outline-none ring-accent focus:ring-2"
               placeholder="Add words if you want them on the keychain"
             />
           </label>
@@ -893,8 +896,8 @@ export function StudioClient({ signedIn, userEmail }: Props) {
             <textarea
               value={changes}
               onChange={(e) => setChanges(e.target.value)}
-              rows={3}
-              className="mt-2 min-h-24 w-full resize-none rounded-xl border border-border bg-background-elevated px-3 py-3 text-base outline-none ring-accent focus:ring-2"
+              rows={6}
+              className="mt-2 min-h-40 w-full resize-y rounded-xl border border-border bg-background-elevated px-3 py-3 text-base leading-6 outline-none ring-accent focus:ring-2"
               placeholder="Describe any changes you want…"
             />
           </label>

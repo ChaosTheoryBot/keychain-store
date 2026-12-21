@@ -128,6 +128,11 @@ describe("customer studio settings flow", () => {
     );
     expect(client).toMatch(/disabled=\{busy \|\| !signedIn \|\| !canGenerate\}/);
     expect(client).toMatch(/Add a logo, words, or both to generate/);
+    expect(client).toMatch(
+      /<textarea[\s\S]*placeholder="Add words if you want them on the keychain"/,
+    );
+    expect(client).toMatch(/rows=\{6\}/);
+    expect(client).toMatch(/min-h-40/);
     expect(client).toMatch(/Remove logo/);
     expect(client).toMatch(/logoInputRef\.current\.value = ""/);
     expect(client).toMatch(/setLogoFile\(null\)/);
