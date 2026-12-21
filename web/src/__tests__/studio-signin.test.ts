@@ -29,6 +29,7 @@ describe("studio sign-in gate", () => {
       "app/api/studio/confirm-order-hook/route.ts",
       "app/api/studio/mask/route.ts",
       "app/api/studio/contour/route.ts",
+      "app/api/studio/preview/route.ts",
     ]) {
       const source = readFileSync(join(SRC, route), "utf8");
       expect(source, route).toMatch(/requireStudioUser/);

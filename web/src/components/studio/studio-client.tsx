@@ -23,8 +23,8 @@ import {
   undoLogoColorHistory,
   type LogoColorSnapshot,
 } from "@/lib/studio/logo-color-history";
-import { flattenLogoOntoContrast } from "@/lib/studio/logo-visibility";
-import { simplifyUploadedLogoIfNeeded } from "@/lib/image-pipeline/flatten-logo";
+import { cleanUploadedLogo } from "@/lib/image-pipeline/clean-uploaded-logo";
+import { ProtectedArtwork } from "@/components/studio/protected-artwork";
 import {
   createStageTicker,
   type StageProgress,
@@ -111,6 +111,8 @@ export function StudioClient({ signedIn, userEmail }: Props) {
   );
   const [logoAnalyzing, setLogoAnalyzing] = useState(false);
   const [logoSimplified, setLogoSimplified] = useState(false);
+  const [logoBackgroundRemoved, setLogoBackgroundRemoved] = useState(false);
+  const [logoTrademarksRemoved, setLogoTrademarksRemoved] = useState(false);
   const [logoRevision, setLogoRevision] = useState(0);
   const [logoColorHistory, setLogoColorHistory] = useState<LogoColorSnapshot[]>(
     [],
@@ -184,6 +186,8 @@ export function StudioClient({ signedIn, userEmail }: Props) {
       setLogoRgba(null);
       setLogoAnalysis(null);
       setLogoSimplified(false);
+      setLogoBackgroundRemoved(false);
+      setLogoTrademarksRemoved(false);
       setLogoAnalyzing(false);
       logoColorHistoryRef.current = [];
       setLogoColorHistory([]);
@@ -196,13 +200,15 @@ export function StudioClient({ signedIn, userEmail }: Props) {
     void decodeLogoFile(logoFile)
       .then((decoded) => {
         if (cancelled) return;
-        const prepared = simplifyUploadedLogoIfNeeded(
+        const prepared = cleanUploadedLogo(
           decoded.rgba,
           decoded.width,
           decoded.height,
         );
         setLogoRgba(prepared.rgba);
         setLogoSimplified(prepared.simplified);
+        setLogoBackgroundRemoved(prepared.backgroundRemoved);
+        setLogoTrademarksRemoved(prepared.trademarksRemoved);
         setLogoAnalysis(
           analyzeLogoElements(prepared.rgba, decoded.width, decoded.height),
         );
@@ -212,6 +218,8 @@ export function StudioClient({ signedIn, userEmail }: Props) {
         setLogoRgba(null);
         setLogoAnalysis(null);
         setLogoSimplified(false);
+        setLogoBackgroundRemoved(false);
+        setLogoTrademarksRemoved(false);
         setError("Could not read that logo. Try a PNG, JPEG, or WebP file.");
       })
       .finally(() => {
@@ -570,6 +578,17 @@ export function StudioClient({ signedIn, userEmail }: Props) {
                 each element to change its color.
               </p>
             ) : null}
+            {logoBackgroundRemoved ? (
+              <p className="mt-2 text-sm font-normal text-charcoal" role="status">
+                The logo background was removed. The words and graphic are kept.
+              </p>
+            ) : null}
+            {logoTrademarksRemoved ? (
+              <p className="mt-2 text-sm font-normal text-charcoal" role="status">
+                Tiny trademark marks were removed because they are too small to
+                print. The words and graphic are kept.
+              </p>
+            ) : null}
             {logoAnalysis && logoAnalysis.detectedCount > 4 ? (
               <p className="status-warn mt-2 text-sm font-normal" role="status">
                 This logo has more than 4 colors. Click each logo element and
@@ -579,11 +598,7 @@ export function StudioClient({ signedIn, userEmail }: Props) {
             ) : null}
             {logoRgba && logoAnalysis && logoAnalysis.elements.length > 0 ? (
               <LogoColorPreview
-                rgba={flattenLogoOntoContrast(
-                  logoRgba,
-                  logoAnalysis.width,
-                  logoAnalysis.height,
-                )}
+                rgba={logoRgba}
                 width={logoAnalysis.width}
                 height={logoAnalysis.height}
                 labels={logoAnalysis.labels}
@@ -868,8 +883,7 @@ export function StudioClient({ signedIn, userEmail }: Props) {
               AI generation
             </p>
             {result.previewUrl ? (
-              // eslint-disable-next-line @next/next/no-img-element
-              <img
+              <ProtectedArtwork
                 src={result.previewUrl}
                 alt="AI generated design"
                 className="max-h-64 w-full rounded-xl bg-warm-wash object-contain"
@@ -1016,8 +1030,7 @@ export function StudioClient({ signedIn, userEmail }: Props) {
                   className="flex gap-3 rounded-xl border border-border bg-background-elevated p-3"
                 >
                   {item.previewUrl ? (
-                    // eslint-disable-next-line @next/next/no-img-element
-                    <img
+                    <ProtectedArtwork
                       src={item.previewUrl}
                       alt=""
                       className="h-14 w-14 rounded-lg bg-warm-wash object-cover"
@@ -1050,8 +1063,7 @@ export function StudioClient({ signedIn, userEmail }: Props) {
             Result
           </p>
           {step === "result" && result?.previewUrl ? (
-            // eslint-disable-next-line @next/next/no-img-element
-            <img
+            <ProtectedArtwork
               src={result.previewUrl}
               alt="AI generated keychain design"
               className="mt-3 max-h-[28rem] w-full rounded-xl bg-warm-wash object-contain"

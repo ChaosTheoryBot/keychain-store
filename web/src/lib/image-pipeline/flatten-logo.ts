@@ -11,6 +11,8 @@ export const PHOTO_LIKE_COLOR_BUCKETS = 120;
 
 const MIN_ALPHA = 32;
 const FLATTEN_PALETTE_SIZE = 8;
+const GRADIENT_RAMP_MERGE_DISTANCE = 62;
+const GRADIENT_RAMP_MIN_COLORS = 2;
 const KMEANS_ITERATIONS = 10;
 const LIGHT_LUM = 220;
 const DARK_LUM = 55;
@@ -48,12 +50,102 @@ function approxUniqueColors(
   return buckets.size;
 }
 
+function neighborDelta(
+  rgba: Uint8Array,
+  width: number,
+  x: number,
+  y: number,
+  nx: number,
+  ny: number,
+): number {
+  const i = (y * width + x) * 4;
+  const j = (ny * width + nx) * 4;
+  if ((rgba[j + 3] ?? 0) < MIN_ALPHA) return 0;
+  return Math.max(
+    Math.abs((rgba[i] ?? 0) - (rgba[j] ?? 0)),
+    Math.abs((rgba[i + 1] ?? 0) - (rgba[j + 1] ?? 0)),
+    Math.abs((rgba[i + 2] ?? 0) - (rgba[j + 2] ?? 0)),
+  );
+}
+
+/**
+ * Share of opaque pixels that change only a little from a neighbor.
+ * Flat logos stay near 0. Smooth gradients stay high even when the file
+ * has fewer than 120 color buckets.
+ */
+export function gradientRampShare(
+  rgba: Uint8Array,
+  width: number,
+  height: number,
+): number {
+  let ramp = 0;
+  let samples = 0;
+  for (let y = 0; y < height - 1; y++) {
+    for (let x = 0; x < width - 1; x++) {
+      const i = (y * width + x) * 4;
+      if ((rgba[i + 3] ?? 0) < MIN_ALPHA) continue;
+      const delta = Math.max(
+        neighborDelta(rgba, width, x, y, x + 1, y),
+        neighborDelta(rgba, width, x, y, x, y + 1),
+      );
+      samples++;
+      if (delta >= 1 && delta <= 18) ramp++;
+    }
+  }
+  return samples === 0 ? 0 : ramp / samples;
+}
+
+function axisRampShare(
+  rgba: Uint8Array,
+  width: number,
+  height: number,
+  dx: number,
+  dy: number,
+): number {
+  let ramp = 0;
+  let samples = 0;
+  for (let y = 0; y < height - dy; y++) {
+    for (let x = 0; x < width - dx; x++) {
+      const i = (y * width + x) * 4;
+      if ((rgba[i + 3] ?? 0) < MIN_ALPHA) continue;
+      const delta = neighborDelta(rgba, width, x, y, x + dx, y + dy);
+      samples++;
+      if (delta >= 1 && delta <= 18) ramp++;
+    }
+  }
+  return samples === 0 ? 0 : ramp / samples;
+}
+
+/** A left-to-right or top-to-bottom blend, not a multi-region rainbow. */
+export function looksLikeLinearColorRamp(
+  rgba: Uint8Array,
+  width: number,
+  height: number,
+): boolean {
+  if (gradientRampShare(rgba, width, height) < 0.35) return false;
+  const horizontal = axisRampShare(rgba, width, height, 1, 0);
+  const vertical = axisRampShare(rgba, width, height, 0, 1);
+  const major = Math.max(horizontal, vertical);
+  const minor = Math.min(horizontal, vertical);
+  return major >= 0.45 && major >= minor * 2.2;
+}
+
+export function looksLikePhotoOrGradient(
+  rgba: Uint8Array,
+  width: number,
+  height: number,
+): boolean {
+  const unique = approxUniqueColors(rgba, width, height);
+  if (unique > PHOTO_LIKE_COLOR_BUCKETS) return true;
+  return unique >= 20 && gradientRampShare(rgba, width, height) >= 0.35;
+}
+
 export function logoNeedsSimplification(
   rgba: Uint8Array,
   width: number,
   height: number,
 ): boolean {
-  return approxUniqueColors(rgba, width, height) > PHOTO_LIKE_COLOR_BUCKETS;
+  return looksLikePhotoOrGradient(rgba, width, height);
 }
 
 function median9(values: number[]): number {
@@ -204,6 +296,39 @@ function clusterPalette(pixels: Rgb[], maxColors: number): Rgb[] {
     if (!existing) merged.push(center);
   }
   return merged.length > 0 ? merged : centers;
+}
+
+/**
+ * A smooth ramp can survive 8-color clustering as look-alike bands.
+ * Merge neighboring ramp colors until the upload is a few solid regions.
+ */
+function collapseRampPalette(palette: Rgb[]): Rgb[] {
+  const merged = palette.map((color) => ({ ...color }));
+  while (merged.length > GRADIENT_RAMP_MIN_COLORS) {
+    let bestI = -1;
+    let bestJ = -1;
+    let bestD = Infinity;
+    for (let i = 0; i < merged.length; i++) {
+      for (let j = i + 1; j < merged.length; j++) {
+        const distance = colorDistance(merged[i]!, merged[j]!);
+        if (distance < bestD) {
+          bestD = distance;
+          bestI = i;
+          bestJ = j;
+        }
+      }
+    }
+    if (bestI < 0 || bestD > GRADIENT_RAMP_MERGE_DISTANCE) break;
+    const a = merged[bestI]!;
+    const b = merged[bestJ]!;
+    merged[bestI] = {
+      r: Math.round((a.r + b.r) / 2),
+      g: Math.round((a.g + b.g) / 2),
+      b: Math.round((a.b + b.b) / 2),
+    };
+    merged.splice(bestJ, 1);
+  }
+  return merged;
 }
 
 function labelPixels(
@@ -481,7 +606,7 @@ export function simplifyUploadedLogoIfNeeded(
   height: number,
 ): FlattenLogoResult {
   const uniqueBefore = approxUniqueColors(rgba, width, height);
-  if (uniqueBefore <= PHOTO_LIKE_COLOR_BUCKETS) {
+  if (!looksLikePhotoOrGradient(rgba, width, height)) {
     return {
       rgba,
       simplified: false,
@@ -493,8 +618,12 @@ export function simplifyUploadedLogoIfNeeded(
   const denoised = denoiseLogoRgba(rgba, width, height);
   const pixels = collectOpaquePixels(denoised, width, height);
   const clustered = clusterPalette(pixels, FLATTEN_PALETTE_SIZE);
-  const labeled = labelPixels(denoised, width, height, clustered);
-  const cleaned = dropMuddyClusters(clustered, labeled, denoised);
+  const palette =
+    looksLikeLinearColorRamp(rgba, width, height)
+      ? collapseRampPalette(clustered)
+      : clustered;
+  const labeled = labelPixels(denoised, width, height, palette);
+  const cleaned = dropMuddyClusters(palette, labeled, denoised);
   const smoothed = smoothRegionLabels(
     cleaned.labels,
     denoised,

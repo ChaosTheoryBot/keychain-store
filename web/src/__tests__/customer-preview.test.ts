@@ -34,6 +34,7 @@ describe("quantity and NFC preview", () => {
       "utf8",
     );
     expect(src).not.toMatch(/DesignPreview2d/);
-    expect(src).toMatch(/alt="Confirmed keychain design"/);
+    expect(src).toMatch(/Confirmed keychain design/);
+    expect(src).not.toMatch(/Download image/);
   });
 });

@@ -1,11 +1,10 @@
 import { ConfigureClient } from "@/components/configure/configure-client";
 import { FILAMENT_INVENTORY } from "@/config/filament-inventory";
-import { studioConfig } from "@/config/studio";
 import { getStripeEnv } from "@/lib/stripe/config";
 import { getPublicSupabaseEnv } from "@/lib/env";
 import { isOwnerTestCheckout } from "@/lib/pricing/owner-test-order";
-import { createSignedUrl } from "@/lib/storage/signed-url";
 import { customerPreviewAssetId } from "@/lib/studio/customer-preview";
+import { customerPreviewPath } from "@/lib/studio/customer-preview-path";
 import { createClient, getSessionUser } from "@/lib/supabase/server";
 import { nfcFromDesignConfiguration } from "@/lib/studio/nfc";
 import { loadAvailableFilaments } from "@/lib/studio/load-filaments";
@@ -126,14 +125,7 @@ export default async function ConfigurePage({
               .eq("id", assetId)
               .maybeSingle();
             if (asset?.storage_path && asset.user_id === user.id) {
-              const signed = await createSignedUrl(
-                supabase,
-                (asset.storage_bucket as string) ||
-                  studioConfig.storage.outputsBucket,
-                asset.storage_path as string,
-                studioConfig.storage.signedUrlSeconds,
-              );
-              if ("signedUrl" in signed) designPreviewUrl = signed.signedUrl;
+              designPreviewUrl = customerPreviewPath(design.id as string);
             }
           }
         }

@@ -12,6 +12,7 @@ import { useCart } from "@/components/cart/cart-provider";
 import { quoteCartLine } from "@/lib/cart/quote-lines";
 import { QuantityChooser } from "@/components/ui/quantity-chooser";
 import { PricingSummary } from "@/components/ui/pricing-summary";
+import { ProtectedArtwork } from "@/components/studio/protected-artwork";
 import { StoreNozzleLock } from "@/components/store/store-nozzle-lock";
 import { StoreColorList } from "@/components/store/store-color-list";
 import { normalizeLoopSide } from "@/lib/preview/plate-geometry";
@@ -280,8 +281,7 @@ export function ConfigureClient({
             }}
           >
             {previewUrl ? (
-              // eslint-disable-next-line @next/next/no-img-element
-              <img
+              <ProtectedArtwork
                 src={previewUrl}
                 alt="Confirmed keychain design"
                 className="max-h-full max-w-full object-contain drop-shadow-sm"

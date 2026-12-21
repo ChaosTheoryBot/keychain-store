@@ -9,8 +9,11 @@ import { prepareManufacturableArtwork } from "@/lib/image-pipeline/simplify";
 import type { PipelineWarning } from "@/lib/image-pipeline/types";
 import { decodeAndValidateUpload, encodePng } from "@/lib/uploads/decode";
 import { fitRgbaToMaxEdge } from "@/lib/image-pipeline/fit-rgba";
-import { simplifyUploadedLogoIfNeeded } from "@/lib/image-pipeline/flatten-logo";
+import { cleanUploadedLogo } from "@/lib/image-pipeline/clean-uploaded-logo";
+import { removeTrademarkMarks } from "@/lib/image-pipeline/trademark-marks";
 import { flattenLogoOntoContrast } from "@/lib/studio/logo-visibility";
+import { customerPreviewPath } from "@/lib/studio/customer-preview-path";
+import { rememberLocalPreview } from "@/lib/studio/preview-store";
 import type { GenerationStageId } from "@/lib/studio/generation-stages";
 import {
   checksumBytes,
@@ -24,7 +27,6 @@ import {
 } from "@/lib/studio/usage";
 import {
   buildUserObjectPath,
-  createSignedUrl,
   uploadPrivateBytes,
 } from "@/lib/storage/signed-url";
 import { loadAvailableFilaments } from "@/lib/studio/load-filaments";
@@ -150,6 +152,8 @@ export async function runStudioGeneration(
 
   let uploadQuality: QualityAssessment | null = null;
   let logoSimplified = false;
+  let logoBackgroundRemoved = false;
+  let logoTrademarksRemoved = 0;
   const completedStages: GenerationStageId[] = ["validate"];
 
   if (input.sourceBytes && input.sourceBytes.length > 0) {
@@ -171,18 +175,24 @@ export async function runStudioGeneration(
       sourceDecoded.widthPx,
       sourceDecoded.heightPx,
     );
-    const simplified = simplifyUploadedLogoIfNeeded(
+    const cleaned = cleanUploadedLogo(
       fitted.rgba,
       fitted.width,
       fitted.height,
     );
-    logoSimplified = simplified.simplified;
+    logoSimplified = cleaned.simplified;
     sourceDecoded = {
       ...sourceDecoded,
-      rgba: simplified.rgba,
+      rgba: cleaned.rgba,
       widthPx: fitted.width,
       heightPx: fitted.height,
     };
+    if (cleaned.backgroundRemoved) {
+      logoBackgroundRemoved = true;
+    }
+    if (cleaned.trademarksRemoved) {
+      logoTrademarksRemoved = cleaned.trademarkCount;
+    }
     uploadQuality = assessArtworkQuality({
       rgba: sourceDecoded.rgba,
       width: sourceDecoded.widthPx,
@@ -488,6 +498,23 @@ export async function runStudioGeneration(
         input.customerSettings?.logoColors ??
         [],
     });
+    const withoutMarks = removeTrademarkMarks(
+      prepared.rgba,
+      prepared.width,
+      prepared.height,
+    );
+    if (withoutMarks.removed) {
+      prepared.rgba = withoutMarks.rgba;
+      prepared.png = encodePng(
+        withoutMarks.rgba,
+        prepared.width,
+        prepared.height,
+      );
+      logoTrademarksRemoved = Math.max(
+        logoTrademarksRemoved,
+        withoutMarks.markCount,
+      );
+    }
     completedStages.push("quantize");
 
     let previewUrl: string | null = null;
@@ -620,14 +647,11 @@ export async function runStudioGeneration(
         .eq("id", designId)
         .eq("user_id", input.userId);
 
-      const signed = await createSignedUrl(
-        supabase,
-        studioConfig.storage.outputsBucket,
-        path,
-      );
-      if ("signedUrl" in signed) previewUrl = signed.signedUrl;
+      previewUrl = customerPreviewPath(designId);
     } else {
-      // Dev without Supabase: data-URL preview (private storage unavailable).
+      rememberLocalPreview(designId, input.userId, prepared.png);
+      // Tests still read the pixels from this field. Customer pages draw a
+      // canvas and do not expose a download or save link.
       previewUrl = `data:image/png;base64,${prepared.png.toString("base64")}`;
       recordLocalUsage(input.userId, aiResult.estimatedCostCents);
     }
@@ -640,6 +664,20 @@ export async function runStudioGeneration(
       code: "low_contrast" as const,
       message: r.message,
     }));
+    if (logoTrademarksRemoved > 0) {
+      qualityWarnings.unshift({
+        code: "trademarks_removed",
+        message:
+          "Tiny trademark marks were removed because they are too small to print. The words and graphic were kept.",
+      });
+    }
+    if (logoBackgroundRemoved) {
+      qualityWarnings.unshift({
+        code: "background_removed",
+        message:
+          "The uploaded logo background was removed. The words and graphic were kept.",
+      });
+    }
     if (logoSimplified) {
       qualityWarnings.unshift({
         code: "logo_simplified",

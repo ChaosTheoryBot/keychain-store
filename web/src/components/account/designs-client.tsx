@@ -1,5 +1,7 @@
 "use client";
 
+import { ProtectedArtwork } from "@/components/studio/protected-artwork";
+
 type DesignRow = {
   id: string;
   title: string | null;
@@ -32,8 +34,7 @@ export function DesignsClient({ designs }: { designs: DesignRow[] }) {
         >
           <div className="flex aspect-[4/3] items-center justify-center bg-warm-wash p-4">
             {d.previewUrl ? (
-              // eslint-disable-next-line @next/next/no-img-element
-              <img
+              <ProtectedArtwork
                 src={d.previewUrl}
                 alt={d.title ?? "Design"}
                 className="max-h-full max-w-full object-contain"
@@ -57,16 +58,6 @@ export function DesignsClient({ designs }: { designs: DesignRow[] }) {
               >
                 Order
               </a>
-              {d.previewUrl ? (
-                <a
-                  href={d.previewUrl}
-                  target="_blank"
-                  rel="noreferrer"
-                  className="inline-flex min-h-11 items-center rounded-full border border-border px-4 py-2 text-xs font-semibold text-charcoal"
-                >
-                  Download image
-                </a>
-              ) : null}
             </div>
           </div>
         </li>

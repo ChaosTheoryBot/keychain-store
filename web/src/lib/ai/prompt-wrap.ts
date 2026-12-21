@@ -97,6 +97,7 @@ export function wrapManufacturablePrompt(input: PromptWrapInput): WrappedPrompt 
     ? [
         "Create a manufacturable keychain image from the provided reference artwork and the user request.",
         "The whole reference image is the logo. Recognize and keep every word, letter, graphic, and color region in that logo, including small accent areas. Do not drop the wordmark and keep only the icon. Do not remove a logo color that fits in the color limit.",
+        "Remove the uploaded logo background. Do not keep a white, gray, photo, or contrasting preview plate from the reference. Place the logo on the chosen keychain plate color. Delete trademark signs such as ®, ©, and ™, including the same marks drawn as tiny details, because they cannot print. Keep the words and the graphic.",
         "Follow the user's described subject and any requested changes.",
         "The result must be an AI-generated image, not a raw copy of the upload.",
       ].join(" ")
