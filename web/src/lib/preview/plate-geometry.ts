@@ -6,8 +6,29 @@
 
 export type Point2 = { x: number; y: number };
 
-export const LOOP_SIDES = ["top", "left", "right", "bottom", "corner"] as const;
+export const LOOP_SIDES = [
+  "top",
+  "left",
+  "right",
+  "bottom",
+  "top_left",
+  "top_right",
+  "bottom_left",
+  "bottom_right",
+] as const;
 export type LoopSide = (typeof LOOP_SIDES)[number];
+
+export const LOOP_CORNERS = [
+  "top_left",
+  "top_right",
+  "bottom_left",
+  "bottom_right",
+] as const;
+export type LoopCorner = (typeof LOOP_CORNERS)[number];
+
+export function isLoopCorner(value: unknown): value is LoopCorner {
+  return LOOP_CORNERS.includes(value as LoopCorner);
+}
 
 export type ShapeMode = "contour" | "shape";
 
@@ -208,20 +229,24 @@ export function parseLoopSide(
   if (key === "bottom" || key === "bottom_center" || key === "bottom_middle") {
     return "bottom";
   }
-  if (
-    key === "corner" ||
-    key === "top_right" ||
-    key === "topright" ||
-    key === "upper_right"
-  ) {
-    return "corner";
+  if (key === "top_left" || key === "topleft" || key === "upper_left") {
+    return "top_left";
   }
   if (
-    key === "top" ||
-    key === "top_center" ||
-    key === "top_left" ||
-    key === "topleft"
+    key === "top_right" ||
+    key === "topright" ||
+    key === "upper_right" ||
+    key === "corner"
   ) {
+    return "top_right";
+  }
+  if (key === "bottom_left" || key === "bottomleft" || key === "lower_left") {
+    return "bottom_left";
+  }
+  if (key === "bottom_right" || key === "bottomright" || key === "lower_right") {
+    return "bottom_right";
+  }
+  if (key === "top" || key === "top_center") {
     return "top";
   }
   return null;
@@ -599,9 +624,11 @@ export function attachIntegratedRing(
   } else if (loopSide === "left") {
     hx = b.minX - protrude;
     hy = cy;
-  } else if (loopSide === "corner") {
-    hx = b.maxX + protrude * 0.72;
-    hy = b.maxY + protrude * 0.72;
+  } else if (isLoopCorner(loopSide)) {
+    const left = loopSide === "top_left" || loopSide === "bottom_left";
+    const top = loopSide === "top_left" || loopSide === "top_right";
+    hx = left ? b.minX - protrude * 0.72 : b.maxX + protrude * 0.72;
+    hy = top ? b.maxY + protrude * 0.72 : b.minY - protrude * 0.72;
   } else {
     hx = b.maxX + protrude;
     hy = cy;
@@ -617,9 +644,11 @@ export function attachIntegratedRing(
     if (loopSide === "top") hy = b.maxY + bossR * 0.7;
     else if (loopSide === "bottom") hy = b.minY - bossR * 0.7;
     else if (loopSide === "left") hx = b.minX - bossR * 0.7;
-    else if (loopSide === "corner") {
-      hx = b.maxX + bossR * 0.55;
-      hy = b.maxY + bossR * 0.55;
+    else if (isLoopCorner(loopSide)) {
+      const left = loopSide === "top_left" || loopSide === "bottom_left";
+      const top = loopSide === "top_left" || loopSide === "top_right";
+      hx = left ? b.minX - bossR * 0.55 : b.maxX + bossR * 0.55;
+      hy = top ? b.maxY + bossR * 0.55 : b.minY - bossR * 0.55;
     } else hx = b.maxX + bossR * 0.7;
     hole.x = hx;
     hole.y = hy;

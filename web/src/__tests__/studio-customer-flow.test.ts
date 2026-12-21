@@ -81,7 +81,9 @@ describe("customer studio settings flow", () => {
     expect(instructions).toContain("Use only these design colors: #1B2A4A, #F5F5F0");
     expect(instructions).toMatch(/must include one integrated hanging loop/i);
     expect(resolveCustomerLoopSide("right")).toBe("right");
-    expect(resolveCustomerLoopSide("corner")).toBe("corner");
+    expect(resolveCustomerLoopSide("top_left")).toBe("top_left");
+    expect(resolveCustomerLoopSide("bottom_right")).toBe("bottom_right");
+    expect(resolveCustomerLoopSide("corner")).toBe("top_right");
     expect(resolveCustomerLoopSide("diagonal")).toBe("top");
 
     const corner = composeStudioInstructions({
@@ -90,10 +92,10 @@ describe("customer studio settings flow", () => {
       shape: "rounded",
       backgroundName: "Navy",
       backgroundHex: "#1B2A4A",
-      loopSide: "corner",
+      loopSide: "bottom_left",
     });
-    expect(corner).toContain("Loop side: corner");
-    expect(corner).toMatch(/top-right corner/i);
+    expect(corner).toContain("Loop side: bottom_left");
+    expect(corner).toMatch(/bottom-left corner/i);
     expect(corner).toMatch(/must include one integrated hanging loop/i);
     expect(corner).not.toMatch(/Loop diameter/i);
   });

@@ -202,7 +202,17 @@ function alignedMaxMm(
   return value === 60 ? Math.max(fallback, specMax) : value;
 }
 
-const CUSTOMER_LOOP_SIDES = ["top", "left", "right", "bottom", "corner"] as const;
+const CUSTOMER_LOOP_SIDES = [
+  "top",
+  "left",
+  "right",
+  "bottom",
+  "top_left",
+  "top_right",
+  "bottom_left",
+  "bottom_right",
+  "corner",
+] as const;
 
 function withCustomerLoopSides(
   allowed: Record<string, readonly string[]>,

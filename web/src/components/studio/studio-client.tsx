@@ -636,7 +636,7 @@ export function StudioClient({ signedIn, userEmail }: Props) {
 
           <fieldset>
             <legend className="text-sm font-medium text-charcoal">Loop side</legend>
-            <div className="mt-2 grid grid-cols-2 gap-2 sm:grid-cols-5">
+            <div className="mt-2 grid grid-cols-2 gap-2 sm:grid-cols-4">
               {CUSTOMER_LOOP_SIDE_OPTIONS.map((option) => (
                 <button
                   key={option.id}

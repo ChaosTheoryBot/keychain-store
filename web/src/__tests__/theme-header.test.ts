@@ -36,4 +36,12 @@ describe("phone header and theme", () => {
     expect(toggle).toContain("Dark mode");
     expect(toggle).toContain("localStorage.setItem");
   });
+
+  it("uses the same signed-in session in the header as studio", () => {
+    const layout = read("src/app/layout.tsx");
+    const studio = read("src/app/(protected)/studio/page.tsx");
+    expect(layout).toContain("resolveStudioSession");
+    expect(studio).toContain("resolveStudioSession");
+    expect(studio).toContain("guardStudio");
+  });
 });

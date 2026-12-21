@@ -4,8 +4,7 @@ import { CartProvider } from "@/components/cart/cart-provider";
 import { SiteFooter } from "@/components/layout/site-footer";
 import { SiteHeader } from "@/components/layout/site-header";
 import { brand } from "@/config/brand";
-import { getSessionUser } from "@/lib/supabase/server";
-import { getPublicSupabaseEnv } from "@/lib/env";
+import { resolveStudioSession } from "@/lib/studio/session";
 import { THEME_BOOTSTRAP } from "@/lib/theme";
 import "./globals.css";
 
@@ -51,8 +50,7 @@ export default async function RootLayout({
 }: Readonly<{
   children: React.ReactNode;
 }>) {
-  const { configured } = getPublicSupabaseEnv();
-  const user = configured ? await getSessionUser() : null;
+  const { user } = await resolveStudioSession();
 
   return (
     <html

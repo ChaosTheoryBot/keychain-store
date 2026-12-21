@@ -19,7 +19,16 @@ describe("bakeKeychainPlatePng", () => {
     "bakes contour plate with transparent hole for each loop side",
     () => {
       const logo = solidLogo();
-      for (const side of ["top", "left", "right", "bottom", "corner"] as const) {
+      for (const side of [
+        "top",
+        "left",
+        "right",
+        "bottom",
+        "top_left",
+        "top_right",
+        "bottom_left",
+        "bottom_right",
+      ] as const) {
         const baked = bakeKeychainPlatePng({
           ...logo,
           shape: "contour",

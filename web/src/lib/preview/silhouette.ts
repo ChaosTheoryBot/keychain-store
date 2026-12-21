@@ -532,6 +532,8 @@ export type HolePlacement =
   | "top_center"
   | "top_left"
   | "top_right"
+  | "bottom_left"
+  | "bottom_right"
   | "bottom_center";
 
 export function extractSilhouetteFromRgba(

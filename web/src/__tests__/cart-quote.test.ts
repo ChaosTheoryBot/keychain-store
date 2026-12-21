@@ -77,12 +77,28 @@ describe("cart storage merge", () => {
     expect(merged.lines.find((l) => l.id === "1")?.quantity).toBe(5);
   });
 
-  it("keeps a corner loop on a stored cart line", () => {
+  it("keeps the chosen corner loop on a stored cart line", () => {
     const parsed = parseCart({
       version: 1,
-      lines: [line({ id: "corner", quantity: 1, holePlacement: "corner" })],
+      lines: [
+        line({ id: "corner", quantity: 1, holePlacement: "bottom_left" }),
+      ],
       updatedAt: "2026-01-01T00:00:00.000Z",
     });
-    expect(parsed.lines[0]?.holePlacement).toBe("corner");
+    expect(parsed.lines[0]?.holePlacement).toBe("bottom_left");
+  });
+
+  it("maps a legacy corner loop to the top-right corner", () => {
+    const parsed = parseCart({
+      version: 1,
+      lines: [
+        {
+          ...line({ id: "legacy", quantity: 1 }),
+          holePlacement: "corner" as CartLine["holePlacement"],
+        },
+      ],
+      updatedAt: "2026-01-01T00:00:00.000Z",
+    });
+    expect(parsed.lines[0]?.holePlacement).toBe("top_right");
   });
 });

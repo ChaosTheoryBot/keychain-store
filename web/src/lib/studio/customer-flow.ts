@@ -13,7 +13,11 @@ import {
   DEFAULT_EDITOR_SETTINGS,
   type ShapeStyle,
 } from "@/lib/studio/editor-settings";
-import type { LoopSide } from "@/lib/preview/plate-geometry";
+import {
+  isLoopCorner,
+  parseLoopSide,
+  type LoopSide,
+} from "@/lib/preview/plate-geometry";
 
 export const CUSTOMER_SHAPES = ["corner", "rounded", "contour"] as const;
 export type CustomerShape = (typeof CUSTOMER_SHAPES)[number];
@@ -29,7 +33,10 @@ export const CUSTOMER_LOOP_SIDES = [
   "left",
   "right",
   "bottom",
-  "corner",
+  "top_left",
+  "top_right",
+  "bottom_left",
+  "bottom_right",
 ] as const;
 export type CustomerLoopSide = (typeof CUSTOMER_LOOP_SIDES)[number];
 
@@ -41,7 +48,10 @@ export const CUSTOMER_LOOP_SIDE_OPTIONS: {
   { id: "left", label: "Left" },
   { id: "right", label: "Right" },
   { id: "bottom", label: "Bottom" },
-  { id: "corner", label: "Corner" },
+  { id: "top_left", label: "Top left" },
+  { id: "top_right", label: "Top right" },
+  { id: "bottom_left", label: "Bottom left" },
+  { id: "bottom_right", label: "Bottom right" },
 ];
 
 /** Studio defaults: top loop, owner hole size. Customers do not choose diameter. */
@@ -80,7 +90,8 @@ export function isCustomerLoopSide(value: unknown): value is CustomerLoopSide {
 }
 
 export function resolveCustomerLoopSide(value: unknown): CustomerLoopSide {
-  return isCustomerLoopSide(value) ? value : DEFAULT_CUSTOMER_LOOP_SIDE;
+  const parsed = parseLoopSide(typeof value === "string" ? value : null);
+  return parsed ?? DEFAULT_CUSTOMER_LOOP_SIDE;
 }
 
 export function resolveCustomerLoopDiameterMm(value: unknown): number {
@@ -176,8 +187,8 @@ export function composeStudioInstructions(input: StudioSettingsInput): string {
       ? "Keep every color region from the uploaded logo, including small accent areas such as window panes. If a logo color fits in the 4-color limit, draw that region in its store color. Do not replace it with the plate or body color."
       : "Keep every requested color region that fits in the 4-color limit.",
     "Every generated keychain must include one integrated hanging loop with a clear hole. Do not omit the loop.",
-    loopSide === "corner"
-      ? "Loop side: corner. Place the hanging loop on a corner of the plate, at the top-right corner, not centered on an edge."
+    isLoopCorner(loopSide)
+      ? `Loop side: ${loopSide}. Place the hanging loop on the ${loopSide.replace("_", "-")} corner of the plate, not centered on an edge.`
       : `Loop side: ${loopSide}. Place the hanging loop on the ${loopSide} edge of the plate.`,
     `The hanging loop hole must be about ${PRINT_DEFAULTS.holeDiameterMm} mm across so a standard key ring slides through easily. Draw a generous round hole, not a small pinprick.`,
     "If you add a border, put the border on the outside of the plate and loop. Keep the hole the same size. Do not let the border shrink the hole.",

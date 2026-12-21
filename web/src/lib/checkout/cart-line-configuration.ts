@@ -13,7 +13,7 @@ export type CheckoutLineInput = {
   notes?: string;
   shape?: "contour" | "shape" | string | null;
   cornerRoundness?: number | null;
-  holePlacement?: "top" | "left" | "right" | "bottom" | "corner" | string | null;
+  holePlacement?: string | null;
 };
 
 /**

@@ -35,6 +35,7 @@ function LogoImage({
       height={height}
       className={className}
       priority={priority}
+      unoptimized
     />
   );
 }

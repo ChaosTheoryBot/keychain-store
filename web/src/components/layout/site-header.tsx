@@ -13,7 +13,7 @@ export function SiteHeader({ user }: Props) {
     <header className="sticky top-0 z-40 overflow-visible border-b border-border/70 bg-background/90 backdrop-blur-md">
       <div className="mx-auto flex min-h-16 max-w-6xl items-center gap-2 overflow-visible px-3 py-2 sm:min-h-[5.25rem] sm:gap-3 sm:px-6 sm:py-3">
         <BrandLogo variant="header" priority markOnMobile />
-        <nav className="ml-auto flex min-w-0 flex-1 items-center justify-end gap-1 overflow-visible text-sm sm:gap-1.5">
+        <nav className="ml-auto flex min-w-0 flex-1 items-center justify-end gap-2 overflow-visible text-sm sm:gap-1.5">
           <Link
             href="/studio"
             className="hidden min-h-11 items-center rounded-md px-2.5 py-2 text-muted transition hover:text-charcoal min-[400px]:inline-flex"
@@ -30,7 +30,7 @@ export function SiteHeader({ user }: Props) {
             <>
               <Link
                 href="/account"
-                className="rounded-md px-2 py-2 text-muted transition hover:text-charcoal sm:px-2.5"
+                className="inline-flex min-h-11 items-center whitespace-nowrap rounded-md px-2 py-2 text-muted transition hover:text-charcoal sm:px-2.5"
               >
                 Account
               </Link>
@@ -51,10 +51,12 @@ export function SiteHeader({ user }: Props) {
               Sign in
             </Link>
           )}
-          <ThemeToggle />
+          <div className="mx-1.5 shrink-0 sm:mx-1">
+            <ThemeToggle />
+          </div>
           <Link
             href="/studio"
-            className="ml-0.5 inline-flex min-h-11 items-center rounded-full bg-accent px-3 py-2 text-sm font-medium text-accent-foreground transition hover:bg-accent-hover sm:px-4"
+            className="inline-flex min-h-11 items-center rounded-full bg-accent px-3 py-2 text-sm font-medium text-accent-foreground transition hover:bg-accent-hover sm:px-4"
           >
             Create
           </Link>

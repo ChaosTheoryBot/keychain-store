@@ -60,7 +60,19 @@ const bodySchema = z.object({
   text: z.string().max(48).optional(),
   shape: z.enum(["contour", "shape"]).optional(),
   cornerRoundness: z.number().min(0).max(1).optional(),
-  holePlacement: z.enum(["top", "left", "right", "bottom", "corner"]).optional(),
+  holePlacement: z
+    .enum([
+      "top",
+      "left",
+      "right",
+      "bottom",
+      "top_left",
+      "top_right",
+      "bottom_left",
+      "bottom_right",
+      "corner",
+    ])
+    .optional(),
   sizeMm: z.number().optional(),
   contourThicknessMm: z.number().optional(),
   smoothness: z.number().optional(),
@@ -308,7 +320,7 @@ export async function POST(request: Request) {
   let convertedAssetId: string | null = null;
   let wantShape: "contour" | "shape" =
     parsed.shape === "shape" ? "shape" : "contour";
-  let wantHole: "top" | "left" | "right" | "bottom" | "corner" =
+  let wantHole: ReturnType<typeof normalizeLoopSide> =
     normalizeLoopSide(parsed.holePlacement);
   let wantEditor: ReturnType<typeof normalizeEditorSettings> | null = null;
 
@@ -436,7 +448,9 @@ export async function POST(request: Request) {
               backingColor: parsed.backingColor,
               borderEnabled: parsed.borderEnabled,
               borderColor: parsed.borderColor,
-              loopPosition: parsed.holePlacement,
+              loopPosition: parsed.holePlacement
+                ? normalizeLoopSide(parsed.holePlacement)
+                : undefined,
               loopDiameterMm: parsed.loopDiameterMm,
               bridgeThicknessMm: parsed.bridgeThicknessMm,
               shapeStyle: parsed.shapeStyle,

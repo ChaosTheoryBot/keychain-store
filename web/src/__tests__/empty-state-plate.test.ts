@@ -6,7 +6,16 @@ import {
 } from "@/lib/preview/plate-geometry";
 import { demoNeutralSilhouette } from "@/lib/preview/silhouette";
 
-const LOOP_SIDES: LoopSide[] = ["top", "left", "right", "bottom", "corner"];
+const LOOP_SIDES: LoopSide[] = [
+  "top",
+  "left",
+  "right",
+  "bottom",
+  "top_left",
+  "top_right",
+  "bottom_left",
+  "bottom_right",
+];
 
 describe("empty-state plate with integrated ring", () => {
   it("contour empty state keeps the ring attached for every loop side", () => {
@@ -67,7 +76,7 @@ describe("empty-state plate with integrated ring", () => {
     expect(demo.hole.y).toBeLessThan(demo.heightMm / 2);
   });
 
-  it("places a corner loop toward the top-right instead of the top edge", () => {
+  it("places each corner loop on the chosen corner instead of an edge", () => {
     const top = buildEmptyStatePlate({
       mode: "shape",
       roundness: 0,
@@ -75,16 +84,46 @@ describe("empty-state plate with integrated ring", () => {
       widthMm: 48,
       heightMm: 48,
     });
-    const corner = buildEmptyStatePlate({
+    const topRight = buildEmptyStatePlate({
       mode: "shape",
       roundness: 0,
-      loopSide: "corner",
+      loopSide: "top_right",
       widthMm: 48,
       heightMm: 48,
     });
-    expect(corner.loopSide).toBe("corner");
-    expect(corner.hole.x).toBeGreaterThan(top.hole.x + 4);
-    expect(corner.hole.y).toBeGreaterThan(0);
-    expect(holeIsIntegrated(corner, 2.4).ok).toBe(true);
+    const topLeft = buildEmptyStatePlate({
+      mode: "shape",
+      roundness: 0,
+      loopSide: "top_left",
+      widthMm: 48,
+      heightMm: 48,
+    });
+    const bottomLeft = buildEmptyStatePlate({
+      mode: "shape",
+      roundness: 0,
+      loopSide: "bottom_left",
+      widthMm: 48,
+      heightMm: 48,
+    });
+    const bottomRight = buildEmptyStatePlate({
+      mode: "shape",
+      roundness: 0,
+      loopSide: "bottom_right",
+      widthMm: 48,
+      heightMm: 48,
+    });
+    expect(topRight.loopSide).toBe("top_right");
+    expect(topRight.hole.x).toBeGreaterThan(top.hole.x + 4);
+    expect(topRight.hole.y).toBeGreaterThan(0);
+    expect(topLeft.hole.x).toBeLessThan(top.hole.x - 4);
+    expect(topLeft.hole.y).toBeGreaterThan(0);
+    expect(bottomLeft.hole.x).toBeLessThan(0);
+    expect(bottomLeft.hole.y).toBeLessThan(0);
+    expect(bottomRight.hole.x).toBeGreaterThan(0);
+    expect(bottomRight.hole.y).toBeLessThan(0);
+    expect(holeIsIntegrated(topRight, 2.4).ok).toBe(true);
+    expect(holeIsIntegrated(topLeft, 2.4).ok).toBe(true);
+    expect(holeIsIntegrated(bottomLeft, 2.4).ok).toBe(true);
+    expect(holeIsIntegrated(bottomRight, 2.4).ok).toBe(true);
   });
 });

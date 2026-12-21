@@ -1,8 +1,7 @@
 import { CartClient } from "@/components/cart/cart-client";
 import { getStripeEnv } from "@/lib/stripe/config";
-import { getPublicSupabaseEnv } from "@/lib/env";
 import { isOwnerTestCheckout } from "@/lib/pricing/owner-test-order";
-import { getSessionUser } from "@/lib/supabase/server";
+import { resolveStudioSession } from "@/lib/studio/session";
 
 export const dynamic = "force-dynamic";
 
@@ -16,8 +15,7 @@ export default async function CartPage({
   searchParams: SearchParams;
 }) {
   const sp = await searchParams;
-  const { configured } = getPublicSupabaseEnv();
-  const user = configured ? await getSessionUser() : null;
+  const { user } = await resolveStudioSession();
   const stripe = getStripeEnv();
 
   return (
