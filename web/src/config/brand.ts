@@ -46,7 +46,7 @@ export const brand = {
   accentHover: "#0EA5E9",
   accentForeground: "#0B1220",
   accentMuted: "#0C4A6E",
-  supportEmail: "hello@customkeyworks.com",
+  supportEmail: "customkeyworks@outlook.com",
   /**
    * Public business contact for Stripe / storefront review.
    * Replace PLACEHOLDER lines with real facts before treating the site as

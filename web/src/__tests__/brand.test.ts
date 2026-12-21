@@ -5,7 +5,7 @@ describe("brand config", () => {
   it("exposes the locked brand name, domain, palette, and logo", () => {
     expect(brand.name).toBe("Custom Keyworks");
     expect(brand.domain).toBe("customkeyworks.com");
-    expect(brand.supportEmail).toBe("hello@customkeyworks.com");
+    expect(brand.supportEmail).toBe("customkeyworks@outlook.com");
     expect(brand.business.addressLine1).toContain("PLACEHOLDER");
     expect(brand.colors.primarySky).toBe("#38BDF8");
     expect(brand.colors.softSky).toBe("#7DD3FC");
