@@ -1,22 +1,46 @@
 @import "tailwindcss";
 
-:root {
-  /* Dark theme — Custom Keyworks */
+@custom-variant dark (&:where(.dark, .dark *));
+
+:root,
+html.dark {
+  /* Dark theme — Custom Keyworks. Default for a first visit. */
   --background: #0c1017;
   --background-elevated: #151b24;
   --foreground: #f4f4f5;
   --muted: #a1a8b3;
   --border: #2a3340;
-  /* Sky accent — sky-400 / sky-500 */
   --accent: #38bdf8;
   --accent-hover: #0ea5e9;
   --accent-foreground: #0b1220;
   --accent-muted: #0c4a6e;
-  /* Primary text token (legacy class name text-charcoal) */
   --charcoal: #f4f4f5;
   --soft-gray: #9ca3af;
   --warm-wash: #1a222e;
   --soft-mint: #7dd3fc;
+  --warn: #fcd34d;
+  --warn-bg: #422006;
+  --warn-border: #b45309;
+}
+
+html.light {
+  /* Light theme — Custom Keyworks */
+  --background: #f6f8fb;
+  --background-elevated: #ffffff;
+  --foreground: #111827;
+  --muted: #4b5563;
+  --border: #d5dbe3;
+  --accent: #0284c7;
+  --accent-hover: #0369a1;
+  --accent-foreground: #f8fafc;
+  --accent-muted: #e0f2fe;
+  --charcoal: #111827;
+  --soft-gray: #4b5563;
+  --warm-wash: #eef3f8;
+  --soft-mint: #0369a1;
+  --warn: #92400e;
+  --warn-bg: #fffbeb;
+  --warn-border: #fcd34d;
 }
 
 @theme inline {
@@ -33,6 +57,7 @@
   --color-soft-gray: var(--soft-gray);
   --color-warm-wash: var(--warm-wash);
   --color-soft-mint: var(--soft-mint);
+  --color-warn: var(--warn);
   --font-sans: var(--font-dm-sans);
   --font-display: var(--font-outfit);
 }
@@ -40,6 +65,14 @@
 html {
   scroll-behavior: smooth;
   scroll-padding-top: 6rem;
+  color-scheme: dark;
+}
+
+html.light {
+  color-scheme: light;
+}
+
+html.dark {
   color-scheme: dark;
 }
 
@@ -105,6 +138,7 @@ body {
    * Deep mid wash (~banner blacks) so edge dissolves don't reveal a lighter
    * slate rectangle. Soft sky blooms continue the banner's corner lights onto
    * the page so the glow doesn't hard-cut at the asset edge.
+   * The homepage banner is dark artwork, so this wash stays dark in both themes.
    */
   background:
     radial-gradient(ellipse 42% 38% at 82% 20%, rgba(56, 189, 248, 0.2), transparent 72%),
@@ -112,6 +146,22 @@ body {
     radial-gradient(ellipse 85% 70% at 50% 30%, #07090d 0%, #07090d 30%, transparent 68%),
     linear-gradient(180deg, #0c1017 0%, #0a0d12 38%, #0c1017 100%);
   background-size: 100% 100%, 100% 100%, 100% 100%, 100% 100%;
+}
+
+.hero-wash .text-muted {
+  color: #c5ced8;
+}
+
+.hero-wash .text-charcoal {
+  color: #f4f4f5;
+}
+
+.hero-wash .border-border {
+  border-color: #2a3340;
+}
+
+.hero-wash .bg-background-elevated {
+  background: #151b24;
 }
 
 /**
@@ -174,7 +224,7 @@ body {
   mask-mode: alpha;
 }
 
-/* Forms stay readable on dark */
+/* Forms stay readable in both themes */
 input,
 textarea,
 select {
@@ -187,10 +237,20 @@ textarea::placeholder {
   color: color-mix(in srgb, var(--muted) 85%, transparent);
 }
 
+.status-warn {
+  color: var(--warn);
+}
+
+.status-warn-box {
+  border-color: var(--warn-border);
+  background: var(--warn-bg);
+  color: var(--warn);
+}
+
 /*
  * Shipping labels sit on a white card. Theme tokens such as --charcoal,
- * --muted, and --soft-gray are light colors for the dark page, so they
- * disappear on that card. Use explicit dark ink on screen and in print.
+ * --muted, and --soft-gray follow the page theme, so they can disappear on
+ * that card. Use explicit dark ink on screen and in print.
  */
 .shipping-label-card {
   background: #ffffff;

@@ -74,7 +74,16 @@ describe("loop on every design mode", () => {
     () => {
       const logo = solidLogo();
       for (const shape of ["contour", "shape"] as const) {
-        for (const side of ["top", "left", "right", "bottom"] as const) {
+        for (const side of [
+          "top",
+          "left",
+          "right",
+          "bottom",
+          "top_left",
+          "top_right",
+          "bottom_left",
+          "bottom_right",
+        ] as const) {
           const baked = bakeKeychainPlatePng({
             ...logo,
             shape,

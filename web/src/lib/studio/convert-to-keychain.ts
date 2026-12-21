@@ -19,6 +19,10 @@ import type {
 } from "@/lib/image-pipeline/types";
 import { bakeKeychainPlatePng } from "@/lib/preview/bake-plate-png";
 import {
+  parseLoopSide,
+  type LoopSide,
+} from "@/lib/preview/plate-geometry";
+import {
   runAiContourPipeline,
   type AiContourResult,
 } from "@/lib/studio/ai-contour";
@@ -46,7 +50,7 @@ export type ConversionInput = {
   /** 0 = square, 1 = pill/circle — Shape mode only. */
   cornerRoundness?: number;
   /** Ring / loop side. */
-  holePlacement?: "top" | "left" | "right" | "bottom";
+  holePlacement?: LoopSide | string;
   /**
    * Skip OpenAI Contour (tests / explicit geometric). Shape mode ignores this.
    */
@@ -80,7 +84,7 @@ export type KeychainConversion = {
     artworkHeightMm: number;
     borderMm: number;
     holeDiameterMm: number;
-    holePlacement: "top" | "left" | "right" | "bottom";
+    holePlacement: LoopSide;
     shape: "contour" | "shape";
     cornerRoundness: number;
   };
@@ -136,14 +140,8 @@ export async function convertApprovedImageToKeychainAsync(
   });
   const decoded = PNG.sync.read(prepared.png);
   const holePlacement =
-    input.holePlacement === "left" ||
-    input.holePlacement === "right" ||
-    input.holePlacement === "bottom" ||
-    input.holePlacement === "top"
-      ? input.holePlacement
-      : input.width >= input.height * 1.2
-        ? ("left" as const)
-        : ("top" as const);
+    parseLoopSide(input.holePlacement) ??
+    (input.width >= input.height * 1.2 ? ("left" as const) : ("top" as const));
 
   let aiContour: AiContourResult | null = null;
   if (
@@ -205,14 +203,8 @@ function bakeConversion(
   const thicknessMm = PRINT_DEFAULTS.thicknessMm;
   const shape = input.shape === "shape" ? ("shape" as const) : ("contour" as const);
   const holePlacement =
-    input.holePlacement === "left" ||
-    input.holePlacement === "right" ||
-    input.holePlacement === "bottom" ||
-    input.holePlacement === "top"
-      ? input.holePlacement
-      : input.width >= input.height * 1.2
-        ? ("left" as const)
-        : ("top" as const);
+    parseLoopSide(input.holePlacement) ??
+    (input.width >= input.height * 1.2 ? ("left" as const) : ("top" as const));
   const cornerRoundness = Math.min(
     1,
     Math.max(

@@ -12,6 +12,7 @@ import { useCart } from "@/components/cart/cart-provider";
 import { quoteCartLine } from "@/lib/cart/quote-lines";
 import { QuantityChooser } from "@/components/ui/quantity-chooser";
 import { PricingSummary } from "@/components/ui/pricing-summary";
+import { normalizeLoopSide } from "@/lib/preview/plate-geometry";
 
 type Props = {
   signedIn: boolean;
@@ -47,12 +48,7 @@ export function ConfigureClient({
     typeof reorder.cornerRoundness === "number"
       ? Math.min(1, Math.max(0, reorder.cornerRoundness))
       : 0.35;
-  const holePlacement =
-    reorder.holePlacement === "left" ||
-    reorder.holePlacement === "right" ||
-    reorder.holePlacement === "bottom"
-      ? reorder.holePlacement
-      : ("top" as const);
+  const holePlacement = normalizeLoopSide(reorder.holePlacement);
 
   const [quantity, setQuantity] = useState(
     Math.max(1, reorder.quantity ?? 1),

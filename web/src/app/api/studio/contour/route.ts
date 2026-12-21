@@ -35,6 +35,7 @@ import {
   isShapeStyle,
   shapeModeFromStyle,
 } from "@/lib/studio/editor-settings";
+import { normalizeLoopSide } from "@/lib/preview/plate-geometry";
 
 export const dynamic = "force-dynamic";
 /** Contour analysis can take several seconds on the first unique logo. */
@@ -45,7 +46,19 @@ const bodySchema = z.object({
   assetId: z.string().min(1).optional().nullable(),
   /** Local/dev only: data URL of the current logo preview. */
   logoDataUrl: z.string().min(16).optional(),
-  holePlacement: z.enum(["top", "left", "right", "bottom"]).optional(),
+  holePlacement: z
+    .enum([
+      "top",
+      "left",
+      "right",
+      "bottom",
+      "top_left",
+      "top_right",
+      "bottom_left",
+      "bottom_right",
+      "corner",
+    ])
+    .optional(),
   /** When true, skip OpenAI (tests). */
   forceGeometric: z.boolean().optional(),
   sizeMm: z.number().optional(),
@@ -82,7 +95,9 @@ function editorFromBody(parsed: z.infer<typeof bodySchema>) {
     contourThicknessMm: parsed.contourThicknessMm,
     smoothness: parsed.smoothness,
     backingColor: parsed.backingColor,
-    loopPosition: parsed.holePlacement,
+    loopPosition: parsed.holePlacement
+      ? normalizeLoopSide(parsed.holePlacement)
+      : undefined,
     loopDiameterMm: parsed.loopDiameterMm,
     bridgeThicknessMm: parsed.bridgeThicknessMm,
     shapeStyle: parsed.shapeStyle,
