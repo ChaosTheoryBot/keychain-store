@@ -136,7 +136,7 @@ export function prepareManufacturableArtwork(
     warnings.push({
       code: "fine_detail",
       message:
-        "Artwork has fine detail that may not reproduce cleanly at 0.4 mm nozzle size. Prefer bolder shapes.",
+        "Artwork has fine detail that may not reproduce cleanly on the 0.2 mm nozzle. Prefer bolder shapes.",
       detail: { edgeRatio },
     });
   }
@@ -247,7 +247,7 @@ function preserveUploadedArtwork(input: {
     warnings.push({
       code: "fine_detail",
       message:
-        "Artwork has fine detail that may not reproduce cleanly at 0.4 mm nozzle size. Prefer bolder shapes.",
+        "Artwork has fine detail that may not reproduce cleanly on the 0.2 mm nozzle. Prefer bolder shapes.",
       detail: { edgeRatio },
     });
   }

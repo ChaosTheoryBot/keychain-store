@@ -11,6 +11,7 @@ import { getPublicSupabaseEnv } from "@/lib/env";
 import { createServiceRoleClient } from "@/lib/supabase/admin";
 import { createClient, getSessionUser } from "@/lib/supabase/server";
 import { groupedQuantities, identicalDesignKey } from "@/lib/pricing/design-groups";
+import { STORE_NOZZLE_MM, assertStoreNozzle } from "@/config/nozzle";
 
 export const dynamic = "force-dynamic";
 
@@ -35,6 +36,7 @@ const lineSchema = z.object({
   shape: z.string().max(32).optional(),
   cornerRoundness: z.number().min(0).max(1).optional(),
   holePlacement: z.string().max(32).optional(),
+  nozzleMm: z.number().positive().optional(),
 });
 
 const bodySchema = z
@@ -50,6 +52,7 @@ const bodySchema = z
     nfcUrl: z.string().max(NFC_URL_MAX).nullable().optional(),
     // Honeypot — bots fill this; humans leave it empty.
     website: z.string().max(200).optional(),
+    nozzleMm: z.number().positive().optional(),
   })
   .refine(
     (b) =>
@@ -79,6 +82,14 @@ export async function POST(request: Request) {
   } catch {
     return NextResponse.json(
       { error: "Invalid quote request", code: "invalid_body" },
+      { status: 400 },
+    );
+  }
+
+  const nozzle = assertStoreNozzle(raw);
+  if (!nozzle.ok) {
+    return NextResponse.json(
+      { error: nozzle.error, code: nozzle.code },
       { status: 400 },
     );
   }
@@ -270,6 +281,7 @@ export async function POST(request: Request) {
           shape: line.shape,
           cornerRoundness: line.cornerRoundness,
           holePlacement: line.holePlacement,
+          nozzleMm: STORE_NOZZLE_MM,
         },
       })
       .select("id")

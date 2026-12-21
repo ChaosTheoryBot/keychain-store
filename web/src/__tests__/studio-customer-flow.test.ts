@@ -81,7 +81,23 @@ describe("customer studio settings flow", () => {
     expect(instructions).toContain("Use only these design colors: #1B2A4A, #F5F5F0");
     expect(instructions).toMatch(/must include one integrated hanging loop/i);
     expect(resolveCustomerLoopSide("right")).toBe("right");
+    expect(resolveCustomerLoopSide("top_left")).toBe("top_left");
+    expect(resolveCustomerLoopSide("bottom_right")).toBe("bottom_right");
+    expect(resolveCustomerLoopSide("corner")).toBe("top_right");
     expect(resolveCustomerLoopSide("diagonal")).toBe("top");
+
+    const corner = composeStudioInstructions({
+      hasLogo: true,
+      words: "",
+      shape: "rounded",
+      backgroundName: "Navy",
+      backgroundHex: "#1B2A4A",
+      loopSide: "bottom_left",
+    });
+    expect(corner).toContain("Loop side: bottom_left");
+    expect(corner).toMatch(/bottom-left corner/i);
+    expect(corner).toMatch(/must include one integrated hanging loop/i);
+    expect(corner).not.toMatch(/Loop diameter/i);
   });
 
   it("allows words without a logo, and blocks a blank keychain", () => {
@@ -116,6 +132,7 @@ describe("customer studio settings flow", () => {
     expect(client).toMatch(/logoInputRef\.current\.value = ""/);
     expect(client).toMatch(/setLogoFile\(null\)/);
     expect(client).toMatch(/Loop side/);
+    expect(client).toMatch(/CUSTOMER_LOOP_SIDE_OPTIONS/);
     expect(client).not.toMatch(/Loop diameter/);
     expect(client).toMatch(/form\.set\("loopSide", loopSide\)/);
     expect(client).not.toMatch(/loopDiameterMm, String\(loopDiameterMm\)/);

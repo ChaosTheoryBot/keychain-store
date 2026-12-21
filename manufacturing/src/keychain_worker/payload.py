@@ -26,6 +26,9 @@ def hole_from_placement(
         "top_center": (0.0, top),
         "top_left": (left, top),
         "top_right": (right, top),
+        "corner": (right, top),
+        "bottom_left": (left, bottom),
+        "bottom_right": (right, bottom),
         "bottom": (0.0, bottom),
         "bottom_center": (0.0, bottom),
         "left": (left, 0.0),
@@ -47,15 +50,23 @@ def ring_side_from_placement(placement: str) -> str:
         return "right"
     if key in ("bottom", "bottom_center", "bottom_middle"):
         return "bottom"
+    if key in ("top_left", "topleft", "upper_left"):
+        return "top_left"
+    if key in ("corner", "top_right", "topright", "upper_right"):
+        return "top_right"
+    if key in ("bottom_left", "bottomleft", "lower_left"):
+        return "bottom_left"
+    if key in ("bottom_right", "bottomright", "lower_right"):
+        return "bottom_right"
     return "top"
 
 
 def ring_x_bias_from_placement(placement: str) -> float:
     """Horizontal bias for silhouette auto ring boss (-1 left … +1 right)."""
     key = placement.lower().replace(" ", "_").replace("-", "_")
-    if key in ("top_left", "topleft", "left", "left_center"):
+    if key in ("top_left", "topleft", "bottom_left", "bottomleft", "left", "left_center"):
         return -0.55
-    if key in ("top_right", "topright", "right", "right_center"):
+    if key in ("top_right", "topright", "bottom_right", "bottomright", "corner", "right", "right_center"):
         return 0.55
     return 0.0
 
@@ -223,7 +234,7 @@ def build_job_dict(
             "min_wall_mm": 3.0,
             "min_hole_diameter_mm": 4.0,
         },
-        "nozzle_mm": float(cfg.get("nozzleMm") or cfg.get("nozzle_mm") or 0.4),
+        "nozzle_mm": 0.2,
         "base_color_hex": base_hex,
         "notes": str(cfg.get("notes") or ""),
         "quantity": quantity,

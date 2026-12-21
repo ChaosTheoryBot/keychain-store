@@ -2,6 +2,10 @@ import { NextResponse } from "next/server";
 import { z } from "zod";
 import { requireAdminApi } from "@/lib/admin/authz";
 import { createClient, getSessionUser } from "@/lib/supabase/server";
+import {
+  STORE_NOZZLE_MM,
+  compatibleStoreNozzlesMm,
+} from "@/config/nozzle";
 
 export const dynamic = "force-dynamic";
 
@@ -63,6 +67,14 @@ export async function POST(request: Request) {
     );
   }
 
+  const nozzles = compatibleStoreNozzlesMm(parsed.data.compatible_nozzles_mm);
+  if (!nozzles.ok) {
+    return NextResponse.json(
+      { error: nozzles.error, code: nozzles.code },
+      { status: 400 },
+    );
+  }
+
   const supabase = await createClient();
   const row = {
     brand: parsed.data.brand,
@@ -72,7 +84,7 @@ export async function POST(request: Request) {
     stock_grams: parsed.data.stock_grams,
     estimated_cost_per_kg_cents:
       parsed.data.estimated_cost_per_kg_cents ?? null,
-    compatible_nozzles_mm: parsed.data.compatible_nozzles_mm ?? [0.2, 0.4],
+    compatible_nozzles_mm: [STORE_NOZZLE_MM],
     is_available: parsed.data.is_available,
     metadata: parsed.data.metadata ?? {},
   };

@@ -37,6 +37,28 @@ describe("configuration validation", () => {
     expect(result.snapshot.shape).toBe("shape");
     expect(result.snapshot.cornerRoundness).toBe(0.35);
     expect(result.snapshot.quantity).toBe(1);
+    expect(result.snapshot.nozzleMm).toBe(0.2);
+  });
+
+  it("rejects any nozzle other than 0.2 mm", () => {
+    const result = validateConfiguration(
+      base({ nozzleMm: 0.4 }),
+      FALLBACK_CONSTRAINTS,
+    );
+    expect(result.ok).toBe(false);
+    expect(result.issues.some((i) => i.code === "nozzle_unsupported")).toBe(
+      true,
+    );
+  });
+
+  it("accepts Army Green as a store color", () => {
+    const result = validateConfiguration(
+      base({
+        palette: [{ hex: "#4B5320", filamentName: "Army Green" }],
+      }),
+      FALLBACK_CONSTRAINTS,
+    );
+    expect(result.ok).toBe(true);
   });
 
   it("accepts the 75 mm spec size even when catalog constraints still say 60 mm", () => {
@@ -71,6 +93,26 @@ describe("configuration validation", () => {
     expect(result.ok).toBe(true);
     expect(result.snapshot.holePlacement).toBe("left");
     expect(result.snapshot.cornerRoundness).toBe(0.8);
+
+    const corner = validateConfiguration(
+      base({ shape: "contour", holePlacement: "bottom_left" }),
+      {
+        ...FALLBACK_CONSTRAINTS,
+        allowed_hole_placements: {
+          contour: ["top", "left", "right", "bottom"],
+          shape: ["top", "left", "right", "bottom"],
+        },
+      },
+    );
+    expect(corner.ok).toBe(true);
+    expect(corner.snapshot.holePlacement).toBe("bottom_left");
+
+    const topRight = validateConfiguration(
+      base({ shape: "shape", holePlacement: "top_right" }),
+      FALLBACK_CONSTRAINTS,
+    );
+    expect(topRight.ok).toBe(true);
+    expect(topRight.snapshot.holePlacement).toBe("top_right");
   });
 
   it("blocks unsupported hole placement strings", () => {

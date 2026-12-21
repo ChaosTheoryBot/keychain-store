@@ -11,6 +11,10 @@ import { AllSalesFinalNotice } from "@/components/legal/all-sales-final-notice";
 import { lineNeedsCustomQuote, quoteCart } from "@/lib/cart/quote-lines";
 import { QuantityChooser } from "@/components/ui/quantity-chooser";
 import { PricingSummary } from "@/components/ui/pricing-summary";
+import { StoreNozzleLock } from "@/components/store/store-nozzle-lock";
+import { StoreColorList } from "@/components/store/store-color-list";
+import { FILAMENT_INVENTORY } from "@/config/filament-inventory";
+import { STORE_NOZZLE_MM } from "@/config/nozzle";
 
 type Props = {
   signedIn: boolean;
@@ -151,6 +155,7 @@ export function CartClient({
                   shape: l.shape,
                   cornerRoundness: l.cornerRoundness,
                   holePlacement: l.holePlacement,
+                  nozzleMm: STORE_NOZZLE_MM,
                 })),
               }),
             });
@@ -216,6 +221,7 @@ export function CartClient({
                 shape: l.shape,
                 cornerRoundness: l.cornerRoundness,
                 holePlacement: l.holePlacement,
+                nozzleMm: STORE_NOZZLE_MM,
               })),
             }),
           });
@@ -261,6 +267,16 @@ export function CartClient({
         one design × quantity (identical keychains). Bulk prices use the
         quantity of each identical design.
       </p>
+      <StoreNozzleLock className="mt-3" />
+      <div className="mt-4">
+        <StoreColorList
+          colors={FILAMENT_INVENTORY.map((f) => ({
+            id: f.id,
+            name: f.name,
+            hex: f.hex,
+          }))}
+        />
+      </div>
 
       <div className="mt-6 flex gap-2 text-xs font-semibold">
         {(["cart", "ship", "pay"] as const).map((s) => (
@@ -317,7 +333,7 @@ export function CartClient({
                     <div className="min-w-0 flex-1 space-y-3">
                       <p className="text-sm text-muted">
                         {line.shape === "shape" ? "Shape" : "Contour"} · loop{" "}
-                        {line.holePlacement}
+                        {line.holePlacement.replaceAll("_", " ")}
                       </p>
                       <div>
                         <p className="text-sm font-medium text-charcoal">

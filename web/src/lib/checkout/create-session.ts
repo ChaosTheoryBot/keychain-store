@@ -37,6 +37,7 @@ import {
   cartLineToConfiguration,
   type CheckoutLineInput,
 } from "./cart-line-configuration";
+import { assertStoreNozzle } from "@/config/nozzle";
 
 export type { CheckoutLineInput };
 
@@ -120,6 +121,16 @@ export async function createCheckoutSession(
     };
   }
 
+  const nozzle = assertStoreNozzle(opts.input);
+  if (!nozzle.ok) {
+    return {
+      ok: false,
+      error: nozzle.error,
+      code: nozzle.code,
+      status: 400,
+    };
+  }
+
   const email = opts.input.email.trim().toLowerCase();
   if (!email || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) {
     return {
@@ -184,6 +195,15 @@ export async function createCheckoutSession(
   } | null = null;
 
   for (const raw of rawLines) {
+    const nozzle = assertStoreNozzle(raw);
+    if (!nozzle.ok) {
+      return {
+        ok: false,
+        error: nozzle.error,
+        code: nozzle.code,
+        status: 400,
+      };
+    }
     const stripped = stripPersonalizationFields(
       ignoreClientPriceFields(raw),
     );

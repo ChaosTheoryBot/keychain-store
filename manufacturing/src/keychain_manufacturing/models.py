@@ -155,7 +155,6 @@ class NozzleProfile:
 
 NOZZLE_PROFILES: dict[float, NozzleProfile] = {
     0.2: NozzleProfile(0.2, "0.2 mm fine detail", min_feature_mm=0.4, layer_height_mm=0.08),
-    0.4: NozzleProfile(0.4, "0.4 mm standard", min_feature_mm=0.8, layer_height_mm=0.16),
 }
 
 
@@ -176,7 +175,7 @@ class JobConfig:
     colors: list[FilamentColor] = field(default_factory=list)
     nfc: NfcSpec = field(default_factory=NfcSpec)
     text: TextSpec | None = None
-    nozzle_mm: float = 0.4
+    nozzle_mm: float = 0.2
     tolerances: Tolerances = field(default_factory=Tolerances)
     base_color_hex: str = "#FFFFFF"
     order_id: str | None = None
@@ -232,7 +231,8 @@ class JobConfig:
             **{k: v for k, v in tol_raw.items() if k in Tolerances.__dataclass_fields__}
         ) if tol_raw else Tolerances()
         # Apply nozzle profile defaults for min feature when not overridden
-        nozzle = float(data.get("nozzle_mm", 0.4))
+        # Store prints with a 0.2 mm nozzle only. Older jobs lock to that size.
+        nozzle = 0.2
         if "tolerances" not in data or "min_feature_mm" not in tol_raw:
             profile = NOZZLE_PROFILES.get(nozzle)
             if profile:

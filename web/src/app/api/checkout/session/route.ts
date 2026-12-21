@@ -9,6 +9,7 @@ import {
 import { getPublicSupabaseEnv } from "@/lib/env";
 import { createClient, getSessionUser } from "@/lib/supabase/server";
 import { createServiceRoleClient } from "@/lib/supabase/admin";
+import { assertStoreNozzle } from "@/config/nozzle";
 
 export const dynamic = "force-dynamic";
 
@@ -20,7 +21,20 @@ const lineSchema = z.object({
   notes: z.string().max(500).optional(),
   shape: z.enum(["contour", "shape"]).optional(),
   cornerRoundness: z.number().min(0).max(1).optional(),
-  holePlacement: z.enum(["top", "left", "right", "bottom"]).optional(),
+  holePlacement: z
+    .enum([
+      "top",
+      "left",
+      "right",
+      "bottom",
+      "top_left",
+      "top_right",
+      "bottom_left",
+      "bottom_right",
+      "corner",
+    ])
+    .optional(),
+  nozzleMm: z.number().positive().optional(),
 });
 
 const bodySchema = z
@@ -33,6 +47,7 @@ const bodySchema = z
     lines: z.array(lineSchema).min(1).max(20).optional(),
     /** Legacy single-line checkout. */
     configuration: z.unknown().optional(),
+    nozzleMm: z.number().positive().optional(),
   })
   .refine((b) => (b.lines && b.lines.length > 0) || b.configuration != null, {
     message: "lines or configuration required",
@@ -48,6 +63,15 @@ function clientIp(request: Request): string | null {
 }
 
 export async function POST(request: Request) {
+  const rawBody = await request.json().catch(() => null);
+  const nozzle = assertStoreNozzle(rawBody);
+  if (!nozzle.ok) {
+    return NextResponse.json(
+      { error: nozzle.error, code: nozzle.code },
+      { status: 400 },
+    );
+  }
+
   const { configured } = getPublicSupabaseEnv();
   if (!configured) {
     return NextResponse.json(
@@ -73,7 +97,7 @@ export async function POST(request: Request) {
 
   let parsed: z.infer<typeof bodySchema>;
   try {
-    parsed = bodySchema.parse(await request.json());
+    parsed = bodySchema.parse(rawBody);
   } catch {
     return NextResponse.json(
       { error: "Invalid checkout request", code: "invalid_body" },

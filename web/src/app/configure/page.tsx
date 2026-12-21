@@ -8,6 +8,11 @@ import { createSignedUrl } from "@/lib/storage/signed-url";
 import { customerPreviewAssetId } from "@/lib/studio/customer-preview";
 import { createClient, getSessionUser } from "@/lib/supabase/server";
 import { nfcFromDesignConfiguration } from "@/lib/studio/nfc";
+import { loadAvailableFilaments } from "@/lib/studio/load-filaments";
+import {
+  normalizeLoopSide,
+  parseLoopSide,
+} from "@/lib/preview/plate-geometry";
 
 export const dynamic = "force-dynamic";
 
@@ -48,24 +53,19 @@ export default async function ConfigurePage({
   if (Number.isFinite(roundness)) {
     queryShapePrefs.cornerRoundness = Math.min(1, Math.max(0, roundness));
   }
-  if (
-    sp.loop === "top" ||
-    sp.loop === "left" ||
-    sp.loop === "right" ||
-    sp.loop === "bottom"
-  ) {
-    queryShapePrefs.holePlacement = sp.loop;
+  if (parseLoopSide(sp.loop)) {
+    queryShapePrefs.holePlacement = normalizeLoopSide(sp.loop);
   }
 
   if (configured) {
     try {
       const supabase = await createClient();
-      const { data } = await supabase
-        .from("filament_inventory")
-        .select("id, color_name, color_hex")
-        .eq("is_available", true)
-        .order("color_name");
-      filaments = data ?? [];
+      const loaded = await loadAvailableFilaments(supabase);
+      filaments = loaded.map((f) => ({
+        id: f.id,
+        color_name: f.colorName,
+        color_hex: f.colorHex,
+      }));
 
       if (sp.design && user && !sp.reorder) {
         const { data: design } = await supabase

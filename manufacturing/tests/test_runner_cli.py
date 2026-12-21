@@ -14,7 +14,11 @@ from keychain_manufacturing.runner import run_job, run_plate_batch
 
 def test_nozzle_profiles():
     assert get_nozzle_profile(0.2).min_feature_mm == 0.4
-    assert get_nozzle_profile(0.4).min_feature_mm == 0.8
+    try:
+        get_nozzle_profile(0.4)
+        raise AssertionError("0.4 mm nozzle must be rejected")
+    except ValueError as exc:
+        assert "0.2" in str(exc)
 
 
 def test_filament_mapping():
@@ -71,7 +75,7 @@ def test_failed_job_bad_config(tmp_out: Path):
         {
             "job_id": "bad",
             "dimensions": {"width_mm": -1, "height_mm": 10, "thickness_mm": 3},
-            "nozzle_mm": 0.4,
+            "nozzle_mm": 0.2,
         },
         tmp_out,
     )

@@ -1,3 +1,4 @@
+import { normalizeLoopSide } from "@/lib/preview/plate-geometry";
 import {
   CART_STORAGE_KEY,
   type CartLine,
@@ -27,8 +28,7 @@ function normalizeShape(raw: unknown): CartLine["shape"] {
 }
 
 function normalizeLoop(raw: unknown): CartLine["holePlacement"] {
-  if (raw === "left" || raw === "right" || raw === "bottom") return raw;
-  return "top";
+  return normalizeLoopSide(typeof raw === "string" ? raw : "top");
 }
 
 export function parseCart(raw: unknown): CartState {

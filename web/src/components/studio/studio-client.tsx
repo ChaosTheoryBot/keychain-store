@@ -3,6 +3,8 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { DEFAULT_STUDIO_STYLE } from "@/config/studio";
 import { snapHexToInventory } from "@/config/filament-inventory";
+import { DEFAULT_FILAMENT_INVENTORY } from "@/lib/studio/default-filaments";
+import { StoreNozzleLock } from "@/components/store/store-nozzle-lock";
 import { NFC_SURCHARGE_CENTS, formatUsd } from "@/config/pricing-2d";
 import { studioNfcLinkIssue } from "@/lib/studio/nfc";
 import { DEFAULT_EDITOR_SETTINGS } from "@/lib/studio/editor-settings";
@@ -78,16 +80,13 @@ type Props = {
 
 type Step = "settings" | "result";
 
-const FALLBACK_COLORS: FilamentOption[] = [
-  { id: "fil-black", colorName: "Black", colorHex: "#1A1A1A" },
-  { id: "fil-white", colorName: "White", colorHex: "#F5F5F0" },
-  { id: "fil-navy", colorName: "Navy", colorHex: "#1B2A4A" },
-  { id: "fil-blue", colorName: "Blue", colorHex: "#2563EB" },
-  { id: "fil-red", colorName: "Red", colorHex: "#DC2626" },
-  { id: "fil-yellow", colorName: "Yellow", colorHex: "#EAB308" },
-  { id: "fil-purple", colorName: "Purple", colorHex: "#7C3AED" },
-  { id: "fil-gray", colorName: "Gray", colorHex: "#6B7280" },
-];
+const FALLBACK_COLORS: FilamentOption[] = DEFAULT_FILAMENT_INVENTORY.map(
+  (sku) => ({
+    id: sku.id,
+    colorName: sku.colorName,
+    colorHex: sku.colorHex,
+  }),
+);
 
 export function StudioClient({ signedIn, userEmail }: Props) {
   const [step, setStep] = useState<Step>("settings");
@@ -506,7 +505,7 @@ export function StudioClient({ signedIn, userEmail }: Props) {
     : "/configure";
 
   return (
-    <div className="mx-auto grid max-w-6xl gap-6 overflow-x-clip px-4 py-6 pb-28 sm:gap-8 sm:px-6 sm:py-10 lg:grid-cols-[1.05fr_0.95fr] lg:gap-10 lg:py-14 lg:pb-14">
+    <div className="mx-auto grid max-w-6xl gap-6 overflow-x-clip px-4 py-6 pb-40 sm:gap-8 sm:px-6 sm:py-10 lg:grid-cols-[1.05fr_0.95fr] lg:gap-10 lg:py-14 lg:pb-14">
       <section className="min-w-0">
         <p className="font-display text-sm font-semibold uppercase tracking-[0.16em] text-accent">
           Design Studio
@@ -514,6 +513,7 @@ export function StudioClient({ signedIn, userEmail }: Props) {
         <h1 className="mt-2 font-display text-3xl font-semibold tracking-tight text-charcoal sm:text-4xl">
           Design your keychain
         </h1>
+        <StoreNozzleLock className="mt-3" />
         <p className="mt-3 max-w-xl text-sm text-muted sm:text-base">
           Add a logo, words, or both, then choose shape, loop, and store colors.
           Those settings are the instructions for the AI. After the image is
@@ -571,7 +571,7 @@ export function StudioClient({ signedIn, userEmail }: Props) {
               </p>
             ) : null}
             {logoAnalysis && logoAnalysis.detectedCount > 4 ? (
-              <p className="mt-2 text-sm font-normal text-amber-800" role="status">
+              <p className="status-warn mt-2 text-sm font-normal" role="status">
                 This logo has more than 4 colors. Click each logo element and
                 change it to a store color until the whole design uses at most 4
                 colors.
@@ -850,7 +850,7 @@ export function StudioClient({ signedIn, userEmail }: Props) {
             Design colors: {designColors.length} of 4
           </p>
           {overColorLimit ? (
-            <p className="text-sm text-amber-800" role="status">
+            <p className="text-sm status-warn" role="status">
               This design uses more than 4 colors. Change the logo, border,
               background, or word colors until it uses at most 4 store colors.
             </p>
@@ -876,7 +876,7 @@ export function StudioClient({ signedIn, userEmail }: Props) {
               />
             ) : null}
             {result.warnings?.length ? (
-              <ul className="space-y-1 text-xs text-amber-800">
+              <ul className="space-y-1 text-xs status-warn">
                 {result.warnings.map((w) => (
                   <li key={w.code + w.message}>⚠ {w.message}</li>
                 ))}
@@ -918,7 +918,7 @@ export function StudioClient({ signedIn, userEmail }: Props) {
             </p>
           ) : null}
           {nfcIssue ? (
-            <p className="self-center text-sm text-amber-800" role="status">
+            <p className="self-center text-sm status-warn" role="status">
               {nfcIssue.message}
             </p>
           ) : null}

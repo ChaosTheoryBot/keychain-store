@@ -143,7 +143,7 @@ def _sil_cfg(artwork: Path, **kwargs) -> JobConfig:
         max_colors=4,
         colors=assign_extruders(["#F5F5F0", "#C62828", "#2E7D32", "#F9A825"]),
         base_color_hex="#F5F5F0",
-        nozzle_mm=0.4,
+        nozzle_mm=0.2,
         tolerances=Tolerances(min_feature_mm=0.6, min_wall_mm=3.0),
         silhouette_border_mm=1.6,
         text=TextSpec(content="MAX", font_size_mm=5, height_mm=0.6, color_hex="#1A1A1A"),

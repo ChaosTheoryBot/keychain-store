@@ -135,6 +135,22 @@ describe("required pricing examples", () => {
     ]);
     expect(cart.subtotalCents).toBe(9980);
   });
+
+  it("treats a different loop corner as a separate design", () => {
+    const cart = quoteCart([
+      line({ id: "a", quantity: 10, holePlacement: "top" }),
+      line({ id: "b", quantity: 10, holePlacement: "top_right" }),
+    ]);
+    expect(cart.subtotalCents).toBe(11980);
+  });
+
+  it("groups a legacy corner loop with the same top-right corner", () => {
+    const cart = quoteCart([
+      line({ id: "a", quantity: 10, holePlacement: "corner" as CartLine["holePlacement"] }),
+      line({ id: "b", quantity: 10, holePlacement: "top_right" }),
+    ]);
+    expect(cart.subtotalCents).toBe(9980);
+  });
 });
 
 describe("cart storage merge", () => {
@@ -155,5 +171,30 @@ describe("cart storage merge", () => {
     const merged = mergeCarts(a, b);
     expect(merged.lines).toHaveLength(2);
     expect(merged.lines.find((l) => l.id === "1")?.quantity).toBe(5);
+  });
+
+  it("keeps the chosen corner loop on a stored cart line", () => {
+    const parsed = parseCart({
+      version: 1,
+      lines: [
+        line({ id: "corner", quantity: 1, holePlacement: "bottom_left" }),
+      ],
+      updatedAt: "2026-01-01T00:00:00.000Z",
+    });
+    expect(parsed.lines[0]?.holePlacement).toBe("bottom_left");
+  });
+
+  it("maps a legacy corner loop to the top-right corner", () => {
+    const parsed = parseCart({
+      version: 1,
+      lines: [
+        {
+          ...line({ id: "legacy", quantity: 1 }),
+          holePlacement: "corner" as CartLine["holePlacement"],
+        },
+      ],
+      updatedAt: "2026-01-01T00:00:00.000Z",
+    });
+    expect(parsed.lines[0]?.holePlacement).toBe("top_right");
   });
 });

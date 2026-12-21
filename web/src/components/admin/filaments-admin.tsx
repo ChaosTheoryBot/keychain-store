@@ -77,7 +77,8 @@ export function FilamentsAdmin({ initial }: { initial: FilamentRow[] }) {
         </h2>
         <p className="mt-1 text-sm text-muted">
           Brand, material, color, stock, cost, availability. Match AMS slots
-          before approving multicolor jobs.
+          before approving multicolor jobs. Filament is stocked for the 0.2 mm
+          nozzle only.
         </p>
       </div>
 

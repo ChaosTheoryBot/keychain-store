@@ -19,6 +19,8 @@ import { loadAvailableFilaments } from "@/lib/studio/load-filaments";
 import { uuidLike } from "@/lib/validation/uuid";
 import { quoteCart } from "@/lib/cart/quote-lines";
 import type { CartLine } from "@/lib/cart/types";
+import { STORE_NOZZLE_MM, assertStoreNozzle } from "@/config/nozzle";
+import { normalizeLoopSide } from "@/lib/preview/plate-geometry";
 
 export const dynamic = "force-dynamic";
 
@@ -44,6 +46,7 @@ const bodySchema = z.object({
   configuration: configurationInputSchema.partial().optional(),
   /** Cart lines. Client-submitted prices are ignored. */
   lines: z.array(lineSchema).min(1).max(50).optional(),
+  nozzleMm: z.number().positive().optional(),
 });
 
 function toCartLine(
@@ -61,12 +64,7 @@ function toCartLine(
     shape: line.shape === "shape" ? "shape" : "contour",
     cornerRoundness:
       typeof line.cornerRoundness === "number" ? line.cornerRoundness : 0.35,
-    holePlacement:
-      line.holePlacement === "left" ||
-      line.holePlacement === "right" ||
-      line.holePlacement === "bottom"
-        ? line.holePlacement
-        : "top",
+    holePlacement: normalizeLoopSide(line.holePlacement),
     addedAt: "1970-01-01T00:00:00.000Z",
   };
 }
@@ -75,9 +73,18 @@ function toCartLine(
  * Server-side price quote. Uses centralized catalog tiers; never trusts client prices.
  */
 export async function POST(request: Request) {
+  const rawBody = await request.json().catch(() => null);
+  const nozzle = assertStoreNozzle(rawBody);
+  if (!nozzle.ok) {
+    return NextResponse.json(
+      { error: nozzle.error, code: nozzle.code },
+      { status: 400 },
+    );
+  }
+
   let parsed: z.infer<typeof bodySchema>;
   try {
-    parsed = bodySchema.parse(await request.json());
+    parsed = bodySchema.parse(rawBody);
   } catch {
     return NextResponse.json(
       { error: "Invalid quote request", code: "invalid_body" },
@@ -146,6 +153,7 @@ export async function POST(request: Request) {
       notes: parsed.configuration.notes ?? "",
       discountCode: parsed.discountCode,
       complexity: false,
+      nozzleMm: parsed.configuration.nozzleMm ?? parsed.nozzleMm ?? STORE_NOZZLE_MM,
     });
 
     if (full.success) {

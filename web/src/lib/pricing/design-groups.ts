@@ -2,7 +2,10 @@
  * Identical-design grouping for bulk pricing.
  * Any change to names, lettering, colors, logos, dimensions, or geometry
  * is a separate design. NFC is a surcharge, not a design change.
+ * Legacy "corner" loops map to the same physical top-right corner.
  */
+
+import { normalizeLoopSide } from "@/lib/preview/plate-geometry";
 
 export type DesignIdentity = {
   designId?: string | null;
@@ -16,12 +19,7 @@ export type DesignIdentity = {
 export function identicalDesignKey(input: DesignIdentity): string {
   const designId = input.designId?.trim() || input.lineKey?.trim() || "";
   const shape = input.shape === "shape" ? "shape" : "contour";
-  const hole =
-    input.holePlacement === "left" ||
-    input.holePlacement === "right" ||
-    input.holePlacement === "bottom"
-      ? input.holePlacement
-      : "top";
+  const hole = normalizeLoopSide(input.holePlacement);
   const roundness =
     typeof input.cornerRoundness === "number" && Number.isFinite(input.cornerRoundness)
       ? input.cornerRoundness.toFixed(2)

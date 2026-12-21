@@ -3,6 +3,8 @@ import {
   PRINT_DEFAULTS,
 } from "@/config/print-defaults";
 import { DEFAULT_PRODUCT_ID } from "@/config/product";
+import { STORE_NOZZLE_MM } from "@/config/nozzle";
+import { normalizeLoopSide } from "@/lib/preview/plate-geometry";
 
 export type CheckoutLineInput = {
   designId?: string | null;
@@ -12,7 +14,8 @@ export type CheckoutLineInput = {
   notes?: string;
   shape?: "contour" | "shape" | string | null;
   cornerRoundness?: number | null;
-  holePlacement?: "top" | "left" | "right" | "bottom" | string | null;
+  holePlacement?: string | null;
+  nozzleMm?: number | null;
 };
 
 /**
@@ -25,12 +28,7 @@ export function cartLineToConfiguration(
   shippingAddress: Record<string, unknown> | null,
 ): unknown {
   const shape = line.shape === "shape" ? "shape" : "contour";
-  const holePlacement =
-    line.holePlacement === "left" ||
-    line.holePlacement === "right" ||
-    line.holePlacement === "bottom"
-      ? line.holePlacement
-      : "top";
+  const holePlacement = normalizeLoopSide(line.holePlacement);
   const cornerRoundness = Math.min(
     1,
     Math.max(
@@ -59,5 +57,6 @@ export function cartLineToConfiguration(
     shippingAddress: shippingAddress ?? undefined,
     pivot: "2d_makerworld",
     text: "",
+    nozzleMm: STORE_NOZZLE_MM,
   };
 }
