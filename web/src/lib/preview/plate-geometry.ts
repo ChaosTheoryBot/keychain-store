@@ -6,7 +6,8 @@
 
 export type Point2 = { x: number; y: number };
 
-export type LoopSide = "top" | "left" | "right" | "bottom";
+export const LOOP_SIDES = ["top", "left", "right", "bottom", "corner"] as const;
+export type LoopSide = (typeof LOOP_SIDES)[number];
 
 export type ShapeMode = "contour" | "shape";
 
@@ -192,16 +193,47 @@ export function sizePlateFromArtAspect(
   return { widthMm, heightMm };
 }
 
-/** Map legacy hole placements → loop side. */
-export function normalizeLoopSide(placement: string | undefined | null): LoopSide {
-  const key = (placement ?? "top").toLowerCase().replace(/[\s-]/g, "_");
-  if (key === "left" || key === "left_center" || key === "middle_left") return "left";
-  if (key === "right" || key === "right_center" || key === "middle_right") return "right";
+/** Map legacy hole placements → loop side. Unknown values return null. */
+export function parseLoopSide(
+  placement: string | undefined | null,
+): LoopSide | null {
+  if (placement == null || String(placement).trim() === "") return null;
+  const key = String(placement).toLowerCase().replace(/[\s-]/g, "_");
+  if (key === "left" || key === "left_center" || key === "middle_left") {
+    return "left";
+  }
+  if (key === "right" || key === "right_center" || key === "middle_right") {
+    return "right";
+  }
   if (key === "bottom" || key === "bottom_center" || key === "bottom_middle") {
     return "bottom";
   }
-  // top_center / top_left / top_right / top → top (corners still use top edge)
-  return "top";
+  if (
+    key === "corner" ||
+    key === "top_right" ||
+    key === "topright" ||
+    key === "upper_right"
+  ) {
+    return "corner";
+  }
+  if (
+    key === "top" ||
+    key === "top_center" ||
+    key === "top_left" ||
+    key === "topleft"
+  ) {
+    return "top";
+  }
+  return null;
+}
+
+export function isLoopSide(value: unknown): value is LoopSide {
+  return LOOP_SIDES.includes(value as LoopSide);
+}
+
+/** Map legacy hole placements → loop side. */
+export function normalizeLoopSide(placement: string | undefined | null): LoopSide {
+  return parseLoopSide(placement) ?? "top";
 }
 
 export function normalizeShapeMode(shape: string | undefined | null): ShapeMode {
@@ -567,6 +599,9 @@ export function attachIntegratedRing(
   } else if (loopSide === "left") {
     hx = b.minX - protrude;
     hy = cy;
+  } else if (loopSide === "corner") {
+    hx = b.maxX + protrude * 0.72;
+    hy = b.maxY + protrude * 0.72;
   } else {
     hx = b.maxX + protrude;
     hy = cy;
@@ -582,7 +617,10 @@ export function attachIntegratedRing(
     if (loopSide === "top") hy = b.maxY + bossR * 0.7;
     else if (loopSide === "bottom") hy = b.minY - bossR * 0.7;
     else if (loopSide === "left") hx = b.minX - bossR * 0.7;
-    else hx = b.maxX + bossR * 0.7;
+    else if (loopSide === "corner") {
+      hx = b.maxX + bossR * 0.55;
+      hy = b.maxY + bossR * 0.55;
+    } else hx = b.maxX + bossR * 0.7;
     hole.x = hx;
     hole.y = hy;
     merged = spliceBossIntoBody(body, hole, bossR, bossSegments);

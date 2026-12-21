@@ -41,6 +41,7 @@ export const HOLE_PLACEMENT_OPTIONS = [
   { id: "left", label: "Left" },
   { id: "right", label: "Right" },
   { id: "bottom", label: "Bottom" },
+  { id: "corner", label: "Corner" },
 ] as const;
 
 export const NFC_MOUNT_OPTIONS = [
@@ -56,7 +57,7 @@ export type NfcMountId = (typeof NFC_MOUNT_OPTIONS)[number]["id"];
 /** Roundness 0 = square corners, 1 = max (pill / circle). */
 export const DEFAULT_CORNER_ROUNDNESS = 0.35;
 
-const ALL_LOOP_SIDES = ["top", "left", "right", "bottom"] as const;
+const ALL_LOOP_SIDES = ["top", "left", "right", "bottom", "corner"] as const;
 
 /** Fallback constraints when DB config is unavailable (dev / tests). */
 export const FALLBACK_CONSTRAINTS = {

@@ -12,7 +12,7 @@ from typing import Literal
 from shapely.geometry import LineString, Point, Polygon, box
 from shapely.ops import nearest_points, unary_union
 
-Side = Literal["top", "left", "right", "bottom"]
+Side = Literal["top", "left", "right", "bottom", "corner"]
 
 
 @dataclass
@@ -94,6 +94,15 @@ def _edge_anchor(body: Polygon, side: Side) -> tuple[float, float, float]:
             width = min(12.0, w * 0.35)
         return float(p.x), float(p.y), float(width)
 
+    if side == "corner":
+        target = Point(maxx + 1.0, maxy + 1.0)
+        p, _ = nearest_points(body.exterior, target)
+        width = min(
+            12.0,
+            max(8.0, min(_chord_width(body, y=maxy - 0.4), _chord_width(body, x=maxx - 0.4))),
+        )
+        return float(p.x), float(p.y), float(width)
+
     target = Point(maxx + 1.0, (miny + maxy) / 2.0)
     p, _ = nearest_points(body.exterior, target)
     x = min(p.x, maxx) - 0.4
@@ -148,6 +157,15 @@ def _compact_tab_attachment(
             body.bounds[0] + root_depth,
             hy + tab_w / 2.0,
         )
+    elif side == "corner":
+        hx = body.bounds[2] + protrude * 0.72
+        hy = body.bounds[3] + protrude * 0.72
+        tab = box(
+            body.bounds[2] - root_depth,
+            body.bounds[3] - root_depth,
+            hx + boss_r * 0.15,
+            hy + boss_r * 0.15,
+        )
     else:
         hx = body.bounds[2] + protrude
         hy = ay
@@ -183,6 +201,9 @@ def _compact_tab_attachment(
             hy = body.bounds[1] - boss_r * 0.75
         elif side == "left":
             hx = body.bounds[0] - boss_r * 0.75
+        elif side == "corner":
+            hx = body.bounds[2] + boss_r * 0.55
+            hy = body.bounds[3] + boss_r * 0.55
         else:
             hx = body.bounds[2] + boss_r * 0.75
         boss = Point(hx, hy).buffer(boss_r, quad_segs=48)
@@ -202,6 +223,11 @@ def _compact_tab_attachment(
         neck = _chord_width(merged, y=body.bounds[1] + 0.3)
     elif side == "left":
         neck = _chord_width(merged, x=body.bounds[0] + 0.3)
+    elif side == "corner":
+        neck = min(
+            _chord_width(merged, x=body.bounds[2] - 0.3),
+            _chord_width(merged, y=body.bounds[3] - 0.3),
+        )
     else:
         neck = _chord_width(merged, x=body.bounds[2] - 0.3)
     if neck + 1e-3 < 5.0:
@@ -232,7 +258,7 @@ def attach_ring(
     hole_diameter_mm: float = 5.0,
     wall_mm: float = 2.5,
     prefer: Side | None = "top",
-    sides: tuple[Side, ...] = ("top", "left", "right", "bottom"),
+    sides: tuple[Side, ...] = ("top", "left", "right", "bottom", "corner"),
 ) -> RingAttachment:
     if plate.is_empty or plate.geom_type not in ("Polygon", "MultiPolygon"):
         raise ValueError("plate must be a non-empty polygon")

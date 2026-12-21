@@ -45,7 +45,7 @@ const bodySchema = z.object({
   assetId: z.string().min(1).optional().nullable(),
   /** Local/dev only: data URL of the current logo preview. */
   logoDataUrl: z.string().min(16).optional(),
-  holePlacement: z.enum(["top", "left", "right", "bottom"]).optional(),
+  holePlacement: z.enum(["top", "left", "right", "bottom", "corner"]).optional(),
   /** When true, skip OpenAI (tests). */
   forceGeometric: z.boolean().optional(),
   sizeMm: z.number().optional(),

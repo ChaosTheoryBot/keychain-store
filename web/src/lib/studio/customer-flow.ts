@@ -24,7 +24,13 @@ export const CUSTOMER_SHAPE_OPTIONS: { id: CustomerShape; label: string }[] = [
   { id: "contour", label: "Contour" },
 ];
 
-export const CUSTOMER_LOOP_SIDES = ["top", "left", "right", "bottom"] as const;
+export const CUSTOMER_LOOP_SIDES = [
+  "top",
+  "left",
+  "right",
+  "bottom",
+  "corner",
+] as const;
 export type CustomerLoopSide = (typeof CUSTOMER_LOOP_SIDES)[number];
 
 export const CUSTOMER_LOOP_SIDE_OPTIONS: {
@@ -35,6 +41,7 @@ export const CUSTOMER_LOOP_SIDE_OPTIONS: {
   { id: "left", label: "Left" },
   { id: "right", label: "Right" },
   { id: "bottom", label: "Bottom" },
+  { id: "corner", label: "Corner" },
 ];
 
 /** Studio defaults: top loop, owner hole size. Customers do not choose diameter. */
@@ -169,7 +176,9 @@ export function composeStudioInstructions(input: StudioSettingsInput): string {
       ? "Keep every color region from the uploaded logo, including small accent areas such as window panes. If a logo color fits in the 4-color limit, draw that region in its store color. Do not replace it with the plate or body color."
       : "Keep every requested color region that fits in the 4-color limit.",
     "Every generated keychain must include one integrated hanging loop with a clear hole. Do not omit the loop.",
-    `Loop side: ${loopSide}. Place the hanging loop on the ${loopSide} edge of the plate.`,
+    loopSide === "corner"
+      ? "Loop side: corner. Place the hanging loop on a corner of the plate, at the top-right corner, not centered on an edge."
+      : `Loop side: ${loopSide}. Place the hanging loop on the ${loopSide} edge of the plate.`,
     `The hanging loop hole must be about ${PRINT_DEFAULTS.holeDiameterMm} mm across so a standard key ring slides through easily. Draw a generous round hole, not a small pinprick.`,
     "If you add a border, put the border on the outside of the plate and loop. Keep the hole the same size. Do not let the border shrink the hole.",
     "Draw only one hanging loop. Do not add a metal split ring or loose keychain hardware.",

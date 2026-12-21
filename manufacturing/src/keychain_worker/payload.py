@@ -26,6 +26,7 @@ def hole_from_placement(
         "top_center": (0.0, top),
         "top_left": (left, top),
         "top_right": (right, top),
+        "corner": (right, top),
         "bottom": (0.0, bottom),
         "bottom_center": (0.0, bottom),
         "left": (left, 0.0),
@@ -47,6 +48,8 @@ def ring_side_from_placement(placement: str) -> str:
         return "right"
     if key in ("bottom", "bottom_center", "bottom_middle"):
         return "bottom"
+    if key in ("corner", "top_right", "topright", "upper_right"):
+        return "corner"
     return "top"
 
 
@@ -55,7 +58,7 @@ def ring_x_bias_from_placement(placement: str) -> float:
     key = placement.lower().replace(" ", "_").replace("-", "_")
     if key in ("top_left", "topleft", "left", "left_center"):
         return -0.55
-    if key in ("top_right", "topright", "right", "right_center"):
+    if key in ("top_right", "topright", "corner", "right", "right_center"):
         return 0.55
     return 0.0
 

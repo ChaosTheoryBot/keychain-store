@@ -20,7 +20,7 @@ const lineSchema = z.object({
   notes: z.string().max(500).optional(),
   shape: z.enum(["contour", "shape"]).optional(),
   cornerRoundness: z.number().min(0).max(1).optional(),
-  holePlacement: z.enum(["top", "left", "right", "bottom"]).optional(),
+  holePlacement: z.enum(["top", "left", "right", "bottom", "corner"]).optional(),
 });
 
 const bodySchema = z

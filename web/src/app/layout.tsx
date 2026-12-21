@@ -6,6 +6,7 @@ import { SiteHeader } from "@/components/layout/site-header";
 import { brand } from "@/config/brand";
 import { getSessionUser } from "@/lib/supabase/server";
 import { getPublicSupabaseEnv } from "@/lib/env";
+import { THEME_BOOTSTRAP } from "@/lib/theme";
 import "./globals.css";
 
 // Auth header + cookies must resolve per request (Cloudflare Worker runtime env).
@@ -57,7 +58,11 @@ export default async function RootLayout({
     <html
       lang="en"
       className={`${dmSans.variable} ${outfit.variable} h-full antialiased`}
+      suppressHydrationWarning
     >
+      <head>
+        <script dangerouslySetInnerHTML={{ __html: THEME_BOOTSTRAP }} />
+      </head>
       <body className="flex min-h-full flex-col font-sans">
         <CartProvider>
           <SiteHeader user={user} />

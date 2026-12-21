@@ -528,6 +528,7 @@ export type HolePlacement =
   | "left"
   | "right"
   | "bottom"
+  | "corner"
   | "top_center"
   | "top_left"
   | "top_right"

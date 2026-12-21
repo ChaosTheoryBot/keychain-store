@@ -16,6 +16,7 @@ import {
   writeCartToStorage,
 } from "@/lib/cart/storage";
 import type { CartLine, CartState } from "@/lib/cart/types";
+import { normalizeLoopSide } from "@/lib/preview/plate-geometry";
 
 type AddLineInput = {
   designId: string;
@@ -26,7 +27,7 @@ type AddLineInput = {
   notes?: string;
   shape?: "contour" | "shape";
   cornerRoundness?: number;
-  holePlacement?: "top" | "left" | "right" | "bottom";
+  holePlacement?: "top" | "left" | "right" | "bottom" | "corner";
 };
 
 type CartContextValue = {
@@ -69,12 +70,7 @@ export function CartProvider({ children }: { children: ReactNode }) {
 
   const addLine = useCallback(
     (input: AddLineInput) => {
-      const loop =
-        input.holePlacement === "left" ||
-        input.holePlacement === "right" ||
-        input.holePlacement === "bottom"
-          ? input.holePlacement
-          : "top";
+      const loop = normalizeLoopSide(input.holePlacement);
       const line: CartLine = {
         id: newCartLineId(),
         designId: input.designId,

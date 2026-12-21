@@ -32,7 +32,7 @@ export type TestOrderLineInput = {
   nfcUrl?: string | null;
   shape?: "contour" | "shape";
   cornerRoundness?: number;
-  holePlacement?: "top" | "left" | "right" | "bottom";
+  holePlacement?: "top" | "left" | "right" | "bottom" | "corner";
   notes?: string;
 };
 

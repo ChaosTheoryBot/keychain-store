@@ -71,6 +71,19 @@ describe("configuration validation", () => {
     expect(result.ok).toBe(true);
     expect(result.snapshot.holePlacement).toBe("left");
     expect(result.snapshot.cornerRoundness).toBe(0.8);
+
+    const corner = validateConfiguration(
+      base({ shape: "contour", holePlacement: "corner" }),
+      {
+        ...FALLBACK_CONSTRAINTS,
+        allowed_hole_placements: {
+          contour: ["top", "left", "right", "bottom"],
+          shape: ["top", "left", "right", "bottom"],
+        },
+      },
+    );
+    expect(corner.ok).toBe(true);
+    expect(corner.snapshot.holePlacement).toBe("corner");
   });
 
   it("blocks unsupported hole placement strings", () => {

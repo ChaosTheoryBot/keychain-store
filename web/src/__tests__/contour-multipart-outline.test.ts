@@ -128,7 +128,7 @@ describe("Contour multipart / valid outline", () => {
   );
 
   it("Shape mode stays unaffected (roundness + loop sides)", () => {
-    const sides: LoopSide[] = ["top", "left", "right", "bottom"];
+    const sides: LoopSide[] = ["top", "left", "right", "bottom", "corner"];
     for (const roundness of [0, 0.35, 1]) {
       for (const loopSide of sides) {
         const plate = buildShapePlate({

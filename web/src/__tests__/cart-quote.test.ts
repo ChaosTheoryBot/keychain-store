@@ -76,4 +76,13 @@ describe("cart storage merge", () => {
     expect(merged.lines).toHaveLength(2);
     expect(merged.lines.find((l) => l.id === "1")?.quantity).toBe(5);
   });
+
+  it("keeps a corner loop on a stored cart line", () => {
+    const parsed = parseCart({
+      version: 1,
+      lines: [line({ id: "corner", quantity: 1, holePlacement: "corner" })],
+      updatedAt: "2026-01-01T00:00:00.000Z",
+    });
+    expect(parsed.lines[0]?.holePlacement).toBe("corner");
+  });
 });

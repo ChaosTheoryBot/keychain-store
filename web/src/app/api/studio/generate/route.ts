@@ -91,7 +91,7 @@ export async function POST(request: Request) {
     shape: "corner" | "rounded" | "contour";
     backgroundColor: string;
     wordColor: string;
-    loopSide: "top" | "left" | "right" | "bottom";
+    loopSide: "top" | "left" | "right" | "bottom" | "corner";
     borderEnabled: boolean;
     borderColor: string;
     changes: string;

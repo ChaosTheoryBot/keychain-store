@@ -6,7 +6,7 @@ import {
 } from "@/lib/preview/plate-geometry";
 import { demoNeutralSilhouette } from "@/lib/preview/silhouette";
 
-const LOOP_SIDES: LoopSide[] = ["top", "left", "right", "bottom"];
+const LOOP_SIDES: LoopSide[] = ["top", "left", "right", "bottom", "corner"];
 
 describe("empty-state plate with integrated ring", () => {
   it("contour empty state keeps the ring attached for every loop side", () => {
@@ -65,5 +65,26 @@ describe("empty-state plate with integrated ring", () => {
     expect(check.ok).toBe(true);
     // Old bug: hole.y ≈ 0.88 * halfSize outside the squircle body
     expect(demo.hole.y).toBeLessThan(demo.heightMm / 2);
+  });
+
+  it("places a corner loop toward the top-right instead of the top edge", () => {
+    const top = buildEmptyStatePlate({
+      mode: "shape",
+      roundness: 0,
+      loopSide: "top",
+      widthMm: 48,
+      heightMm: 48,
+    });
+    const corner = buildEmptyStatePlate({
+      mode: "shape",
+      roundness: 0,
+      loopSide: "corner",
+      widthMm: 48,
+      heightMm: 48,
+    });
+    expect(corner.loopSide).toBe("corner");
+    expect(corner.hole.x).toBeGreaterThan(top.hole.x + 4);
+    expect(corner.hole.y).toBeGreaterThan(0);
+    expect(holeIsIntegrated(corner, 2.4).ok).toBe(true);
   });
 });

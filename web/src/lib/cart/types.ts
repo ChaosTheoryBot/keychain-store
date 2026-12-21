@@ -12,8 +12,8 @@ export type CartLine = {
   shape: "contour" | "shape";
   /** 0–1, Shape mode only. */
   cornerRoundness: number;
-  /** Hanging loop side. */
-  holePlacement: "top" | "left" | "right" | "bottom";
+  /** Hanging loop side, including a corner. */
+  holePlacement: "top" | "left" | "right" | "bottom" | "corner";
   addedAt: string;
 };
 

@@ -16,6 +16,12 @@ export const brand = {
      */
     full: "/brand/custom-keyworks-logo.png",
     header: "/brand/custom-keyworks-logo-header-v2.png",
+    /** Light-mode lockups: white wordmark ink is darkened for contrast. */
+    fullOnLight: "/brand/custom-keyworks-logo-light.png",
+    headerOnLight: "/brand/custom-keyworks-logo-header-light.png",
+    /** Hex graphic only — used in the phone header. */
+    mark: "/brand/custom-keyworks-mark.png",
+    markOnLight: "/brand/custom-keyworks-mark-light.png",
     /** Aliases — same sky lockup (dark-theme primary). */
     fullOnDark: "/brand/custom-keyworks-logo.png",
     headerOnDark: "/brand/custom-keyworks-logo-header-v2.png",

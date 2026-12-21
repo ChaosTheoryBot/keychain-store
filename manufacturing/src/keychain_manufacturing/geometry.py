@@ -304,7 +304,7 @@ def generate_model(
             try:
                 from keychain_geometry.ring import attach_ring
 
-                prefer = cfg.ring_side if cfg.ring_side in ("top", "left", "right", "bottom") else "top"
+                prefer = cfg.ring_side if cfg.ring_side in ("top", "left", "right", "bottom", "corner") else "top"
                 att = attach_ring(
                     outline,
                     hole_diameter_mm=cfg.hole.diameter_mm,
