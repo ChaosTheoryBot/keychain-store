@@ -6,6 +6,10 @@ import { resolveStudioSession } from "@/lib/studio/session";
 import { createClient } from "@/lib/supabase/server";
 import { AMS_MAX_FILAMENT_COLORS, PRINT_DEFAULTS } from "@/config/print-defaults";
 import { convertApprovedImageToKeychainAsync } from "@/lib/studio/convert-to-keychain";
+import {
+  normalizeLoopSide,
+  parseLoopSide,
+} from "@/lib/preview/plate-geometry";
 import type { AiContourResult } from "@/lib/studio/ai-contour";
 import { parseStoredDesignAnalysis } from "@/lib/studio/design-analysis";
 import { downloadPng, loadMaskFromConfig } from "@/lib/studio/logo-artwork";
@@ -56,7 +60,19 @@ const bodySchema = z.object({
   text: z.string().max(48).optional(),
   shape: z.enum(["contour", "shape"]).optional(),
   cornerRoundness: z.number().min(0).max(1).optional(),
-  holePlacement: z.enum(["top", "left", "right", "bottom"]).optional(),
+  holePlacement: z
+    .enum([
+      "top",
+      "left",
+      "right",
+      "bottom",
+      "top_left",
+      "top_right",
+      "bottom_left",
+      "bottom_right",
+      "corner",
+    ])
+    .optional(),
   sizeMm: z.number().optional(),
   contourThicknessMm: z.number().optional(),
   smoothness: z.number().optional(),
@@ -177,11 +193,10 @@ export async function POST(request: Request) {
       (raw &&
       typeof raw === "object" &&
       "holePlacement" in raw &&
-      ["top", "left", "right", "bottom"].includes(
-        String((raw as { holePlacement?: string }).holePlacement),
-      )
-        ? (raw as { holePlacement: "top" | "left" | "right" | "bottom" })
-            .holePlacement
+      parseLoopSide(String((raw as { holePlacement?: string }).holePlacement))
+        ? normalizeLoopSide(
+            String((raw as { holePlacement?: string }).holePlacement),
+          )
         : undefined);
     const conversion = await convertApprovedImageToKeychainAsync({
       rgba: Uint8Array.from(png.data),
@@ -305,12 +320,8 @@ export async function POST(request: Request) {
   let convertedAssetId: string | null = null;
   let wantShape: "contour" | "shape" =
     parsed.shape === "shape" ? "shape" : "contour";
-  let wantHole: "top" | "left" | "right" | "bottom" =
-    parsed.holePlacement === "left" ||
-    parsed.holePlacement === "right" ||
-    parsed.holePlacement === "bottom"
-      ? parsed.holePlacement
-      : "top";
+  let wantHole: ReturnType<typeof normalizeLoopSide> =
+    normalizeLoopSide(parsed.holePlacement);
   let wantEditor: ReturnType<typeof normalizeEditorSettings> | null = null;
 
   if (!dlErr && fileData) {
@@ -437,7 +448,9 @@ export async function POST(request: Request) {
               backingColor: parsed.backingColor,
               borderEnabled: parsed.borderEnabled,
               borderColor: parsed.borderColor,
-              loopPosition: parsed.holePlacement,
+              loopPosition: parsed.holePlacement
+                ? normalizeLoopSide(parsed.holePlacement)
+                : undefined,
               loopDiameterMm: parsed.loopDiameterMm,
               bridgeThicknessMm: parsed.bridgeThicknessMm,
               shapeStyle: parsed.shapeStyle,
@@ -451,15 +464,9 @@ export async function POST(request: Request) {
       : parsed.shape === "shape"
         ? "shape"
         : "contour";
-    wantHole =
-      (wantEditor?.loopPosition ?? parsed.holePlacement) === "left" ||
-      (wantEditor?.loopPosition ?? parsed.holePlacement) === "right" ||
-      (wantEditor?.loopPosition ?? parsed.holePlacement) === "bottom"
-        ? ((wantEditor?.loopPosition ?? parsed.holePlacement) as
-            | "left"
-            | "right"
-            | "bottom")
-        : "top";
+    wantHole = normalizeLoopSide(
+      wantEditor?.loopPosition ?? parsed.holePlacement,
+    );
     const editorMatches =
       !wantEditor ||
       !storedEditor ||
