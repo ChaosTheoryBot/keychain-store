@@ -514,7 +514,7 @@ export function StudioClient({ signedIn, userEmail }: Props) {
     : "/configure";
 
   return (
-    <div className="mx-auto grid max-w-6xl gap-6 overflow-x-clip px-4 py-6 pb-28 sm:gap-8 sm:px-6 sm:py-10 lg:grid-cols-[1.05fr_0.95fr] lg:gap-10 lg:py-14 lg:pb-14">
+    <div className="mx-auto grid max-w-6xl gap-6 overflow-x-clip px-4 py-6 pb-40 sm:gap-8 sm:px-6 sm:py-10 lg:grid-cols-[1.05fr_0.95fr] lg:gap-10 lg:py-14 lg:pb-14">
       <section className="min-w-0">
         <p className="font-display text-sm font-semibold uppercase tracking-[0.16em] text-accent">
           Design Studio
@@ -590,7 +590,7 @@ export function StudioClient({ signedIn, userEmail }: Props) {
               </p>
             ) : null}
             {logoAnalysis && logoAnalysis.detectedCount > 4 ? (
-              <p className="mt-2 text-sm font-normal text-amber-800" role="status">
+              <p className="status-warn mt-2 text-sm font-normal" role="status">
                 This logo has more than 4 colors. Click each logo element and
                 change it to a store color until the whole design uses at most 4
                 colors.
@@ -865,7 +865,7 @@ export function StudioClient({ signedIn, userEmail }: Props) {
             Design colors: {designColors.length} of 4
           </p>
           {overColorLimit ? (
-            <p className="text-sm text-amber-800" role="status">
+            <p className="text-sm status-warn" role="status">
               This design uses more than 4 colors. Change the logo, border,
               background, or word colors until it uses at most 4 store colors.
             </p>
@@ -890,7 +890,7 @@ export function StudioClient({ signedIn, userEmail }: Props) {
               />
             ) : null}
             {result.warnings?.length ? (
-              <ul className="space-y-1 text-xs text-amber-800">
+              <ul className="space-y-1 text-xs status-warn">
                 {result.warnings.map((w) => (
                   <li key={w.code + w.message}>⚠ {w.message}</li>
                 ))}
@@ -932,7 +932,7 @@ export function StudioClient({ signedIn, userEmail }: Props) {
             </p>
           ) : null}
           {nfcIssue ? (
-            <p className="self-center text-sm text-amber-800" role="status">
+            <p className="self-center text-sm status-warn" role="status">
               {nfcIssue.message}
             </p>
           ) : null}

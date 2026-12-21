@@ -4,7 +4,12 @@ import {
   type FilamentPaletteEntry,
 } from "@/config/filament-inventory";
 import { parseHexColor } from "@/lib/studio/design-analysis/defaults";
-import type { LoopSide, ShapeMode } from "@/lib/preview/plate-geometry";
+import {
+  normalizeLoopSide,
+  parseLoopSide,
+  type LoopSide,
+  type ShapeMode,
+} from "@/lib/preview/plate-geometry";
 
 export const SHAPE_STYLES = [
   "natural_contour",
@@ -84,13 +89,9 @@ export function normalizeEditorSettings(
   const style = isShapeStyle(input?.shapeStyle)
     ? input!.shapeStyle
     : DEFAULT_EDITOR_SETTINGS.shapeStyle;
-  const loop =
-    input?.loopPosition === "left" ||
-    input?.loopPosition === "right" ||
-    input?.loopPosition === "bottom" ||
-    input?.loopPosition === "top"
-      ? input.loopPosition
-      : DEFAULT_EDITOR_SETTINGS.loopPosition;
+  const loop = parseLoopSide(input?.loopPosition)
+    ? normalizeLoopSide(input?.loopPosition)
+    : DEFAULT_EDITOR_SETTINGS.loopPosition;
   const parsed = parseHexColor(String(input?.backingColor ?? ""));
   return {
     sizeMm: clamp(
