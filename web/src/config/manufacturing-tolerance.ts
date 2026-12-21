@@ -1,6 +1,6 @@
 /**
- * Shock: 0.4 mm nozzle width = minimum printable feature size and gap
- * at the real keychain footprint. Loop ring wall uses the spec floor.
+ * Store nozzle is 0.2 mm. Minimum printable feature size and gap stay
+ * 0.4 mm at the real keychain footprint. Loop ring wall uses the spec floor.
  */
 
 /** Nozzle / min feature & min gap (mm) at print size. */

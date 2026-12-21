@@ -7,6 +7,7 @@ import { customerPreviewAssetId } from "@/lib/studio/customer-preview";
 import { customerPreviewPath } from "@/lib/studio/customer-preview-path";
 import { createClient, getSessionUser } from "@/lib/supabase/server";
 import { nfcFromDesignConfiguration } from "@/lib/studio/nfc";
+import { loadAvailableFilaments } from "@/lib/studio/load-filaments";
 import {
   normalizeLoopSide,
   parseLoopSide,
@@ -58,12 +59,12 @@ export default async function ConfigurePage({
   if (configured) {
     try {
       const supabase = await createClient();
-      const { data } = await supabase
-        .from("filament_inventory")
-        .select("id, color_name, color_hex")
-        .eq("is_available", true)
-        .order("color_name");
-      filaments = data ?? [];
+      const loaded = await loadAvailableFilaments(supabase);
+      filaments = loaded.map((f) => ({
+        id: f.id,
+        color_name: f.colorName,
+        color_hex: f.colorHex,
+      }));
 
       if (sp.design && user && !sp.reorder) {
         const { data: design } = await supabase

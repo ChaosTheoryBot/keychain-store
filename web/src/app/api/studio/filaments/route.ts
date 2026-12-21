@@ -1,8 +1,10 @@
 import { NextResponse } from "next/server";
-import { DEFAULT_FILAMENT_INVENTORY } from "@/lib/studio/default-filaments";
 import { resolveMaxColors } from "@/config/studio";
+import { STORE_NOZZLE_MM } from "@/config/nozzle";
 import { getPublicSupabaseEnv } from "@/lib/env";
 import { createClient } from "@/lib/supabase/server";
+import { mergeOwnerStockFilaments } from "@/lib/studio/load-filaments";
+import { DEFAULT_FILAMENT_INVENTORY } from "@/lib/studio/default-filaments";
 
 export const dynamic = "force-dynamic";
 
@@ -13,6 +15,7 @@ export async function GET() {
     return NextResponse.json({
       filaments: DEFAULT_FILAMENT_INVENTORY,
       maxColors: resolveMaxColors(),
+      nozzleMm: STORE_NOZZLE_MM,
       source: "default_seed",
     });
   }
@@ -21,7 +24,6 @@ export async function GET() {
   const { data, error } = await supabase
     .from("filament_inventory")
     .select("id, brand, color_name, color_hex, is_available")
-    .eq("is_available", true)
     .order("color_name");
 
   if (error) {
@@ -31,14 +33,17 @@ export async function GET() {
     );
   }
 
+  const filaments = mergeOwnerStockFilaments(data ?? []).map((row) => ({
+    id: row.id,
+    brand: row.brand,
+    colorName: row.colorName,
+    colorHex: row.colorHex,
+  }));
+
   return NextResponse.json({
-    filaments: (data ?? []).map((row) => ({
-      id: row.id,
-      brand: row.brand,
-      colorName: row.color_name,
-      colorHex: row.color_hex,
-    })),
+    filaments,
     maxColors: resolveMaxColors(),
+    nozzleMm: STORE_NOZZLE_MM,
     source: "supabase",
   });
 }

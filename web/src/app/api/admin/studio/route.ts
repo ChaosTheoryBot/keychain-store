@@ -9,6 +9,7 @@ import {
 } from "@/lib/studio/studio-settings";
 import { uuidLike } from "@/lib/validation/uuid";
 import { utcDayKey } from "@/lib/studio/rate-limit";
+import { STORE_NOZZLE_MM, assertStoreNozzle } from "@/config/nozzle";
 
 export const dynamic = "force-dynamic";
 
@@ -53,6 +54,7 @@ export async function GET() {
     ownerExemptFromDailyLimit: true,
     myUsageToday: count ?? 0,
     utcDay: utcDayKey(),
+    nozzleMm: STORE_NOZZLE_MM,
   });
 }
 
@@ -71,6 +73,14 @@ export async function PATCH(request: Request) {
     json = await request.json();
   } catch {
     return NextResponse.json({ error: "Invalid JSON" }, { status: 400 });
+  }
+
+  const nozzle = assertStoreNozzle(json);
+  if (!nozzle.ok) {
+    return NextResponse.json(
+      { error: nozzle.error, code: nozzle.code },
+      { status: 400 },
+    );
   }
 
   const parsed = patchSchema.safeParse(json);
@@ -110,6 +120,7 @@ export async function PATCH(request: Request) {
     generationsPerDay: data.generations_per_day,
     allowExtraFilamentColors: data.allow_extra_filament_colors,
     updatedAt: data.updated_at,
+    nozzleMm: STORE_NOZZLE_MM,
   });
 }
 

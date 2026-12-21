@@ -367,8 +367,8 @@ def config_preflight(cfg: JobConfig) -> list[str]:
     errs: list[str] = []
     errs.extend(cfg.dimensions.validate())
     errs.extend(cfg.hole.validate(cfg.dimensions, cfg.tolerances.min_wall_mm))
-    if cfg.nozzle_mm not in (0.2, 0.4):
-        errs.append(f"unsupported nozzle {cfg.nozzle_mm}; use 0.2 or 0.4")
+    if abs(float(cfg.nozzle_mm) - 0.2) > 1e-6:
+        errs.append(f"unsupported nozzle {cfg.nozzle_mm}; use 0.2")
     # AMS hard limit: total distinct filaments incl. base/border/text ≤ 4.
     if cfg.max_colors < 1 or cfg.max_colors > 4:
         errs.append("max_colors out of range (AMS hard limit is 4)")

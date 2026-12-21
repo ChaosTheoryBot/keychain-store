@@ -2,6 +2,11 @@ import { NextResponse } from "next/server";
 import { z } from "zod";
 import { requireAdminApi } from "@/lib/admin/authz";
 import { createClient, getSessionUser } from "@/lib/supabase/server";
+import {
+  STORE_NOZZLE_MM,
+  assertStoreNozzle,
+  isStoreNozzleMm,
+} from "@/config/nozzle";
 
 export const dynamic = "force-dynamic";
 
@@ -54,9 +59,25 @@ export async function POST(request: Request) {
   } catch {
     return NextResponse.json({ error: "Invalid JSON" }, { status: 400 });
   }
+  const nozzle = assertStoreNozzle(json);
+  if (!nozzle.ok) {
+    return NextResponse.json(
+      { error: nozzle.error, code: nozzle.code },
+      { status: 400 },
+    );
+  }
   const parsed = createSchema.safeParse(json);
   if (!parsed.success) {
     return NextResponse.json({ error: "Invalid body" }, { status: 400 });
+  }
+  if (parsed.data.nozzleMm != null && !isStoreNozzleMm(parsed.data.nozzleMm)) {
+    return NextResponse.json(
+      {
+        error: "This store prints with a 0.2 mm nozzle only.",
+        code: "nozzle_unsupported",
+      },
+      { status: 400 },
+    );
   }
 
   const supabase = await createClient();
@@ -90,7 +111,7 @@ export async function POST(request: Request) {
     .insert({
       name: parsed.data.name,
       status: "draft",
-      nozzle_mm: parsed.data.nozzleMm ?? 0.4,
+      nozzle_mm: STORE_NOZZLE_MM,
       notes:
         (parsed.data.notes ?? "") +
         "\nPlate geometry via Phase 3 keychain_manufacturing.run_plate_batch (worker).",

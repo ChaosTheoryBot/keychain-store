@@ -13,6 +13,8 @@ import { quoteCartLine } from "@/lib/cart/quote-lines";
 import { QuantityChooser } from "@/components/ui/quantity-chooser";
 import { PricingSummary } from "@/components/ui/pricing-summary";
 import { ProtectedArtwork } from "@/components/studio/protected-artwork";
+import { StoreNozzleLock } from "@/components/store/store-nozzle-lock";
+import { StoreColorList } from "@/components/store/store-color-list";
 import { normalizeLoopSide } from "@/lib/preview/plate-geometry";
 
 type Props = {
@@ -33,6 +35,7 @@ export function ConfigureClient({
   initialReorder,
   designPreviewUrl,
   ownerTest = false,
+  filaments,
 }: Props) {
   const router = useRouter();
   const { addLine, count } = useCart();
@@ -155,6 +158,16 @@ export function ConfigureClient({
         <p className="mt-2 max-w-xl text-sm text-muted">
           One design per line. Add more designs from the cart.
         </p>
+        <StoreNozzleLock className="mt-3" />
+        <div className="mt-4">
+          <StoreColorList
+            colors={filaments.map((f) => ({
+              id: f.id,
+              name: f.color_name,
+              hex: f.color_hex,
+            }))}
+          />
+        </div>
 
         <div className="mt-6 space-y-6">
           <div>

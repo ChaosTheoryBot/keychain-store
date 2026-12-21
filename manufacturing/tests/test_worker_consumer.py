@@ -237,7 +237,7 @@ def test_local_process_writes_report(tmp_path: Path):
         "hole": {"x_mm": 0, "y_mm": 10, "diameter_mm": 5},
         "max_colors": 1,
         "base_color_hex": "#FFFFFF",
-        "nozzle_mm": 0.4,
+        "nozzle_mm": 0.2,
         "tolerances": {"min_wall_mm": 3.0, "min_hole_diameter_mm": 5.0},
     }
     path = tmp_path / "job.json"

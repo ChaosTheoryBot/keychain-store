@@ -36,7 +36,7 @@ def _cfg(**kwargs) -> JobConfig:
         max_colors=4,
         colors=assign_extruders(["#F5F5F0", "#1565C0", "#C62828"]),
         base_color_hex="#F5F5F0",
-        nozzle_mm=0.4,
+        nozzle_mm=0.2,
         tolerances=Tolerances(),
     )
     base.update(kwargs)

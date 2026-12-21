@@ -10,8 +10,8 @@ import { DEFAULT_FILAMENT_INVENTORY } from "@/lib/studio/default-filaments";
 import { AMS_MAX_FILAMENT_COLORS } from "@/config/print-defaults";
 
 describe("owner filament inventory", () => {
-  it("lists exactly eight stocked colors", () => {
-    expect(FILAMENT_INVENTORY).toHaveLength(8);
+  it("lists the owner stocked colors, including Army Green", () => {
+    expect(FILAMENT_INVENTORY).toHaveLength(9);
     expect(FILAMENT_INVENTORY.map((f) => f.name)).toEqual([
       "Black",
       "White",
@@ -21,7 +21,13 @@ describe("owner filament inventory", () => {
       "Yellow",
       "Purple",
       "Gray",
+      "Army Green",
     ]);
+    expect(FILAMENT_INVENTORY.find((f) => f.name === "Navy")?.hex).toBe("#1B2A4A");
+    expect(FILAMENT_INVENTORY.find((f) => f.name === "Gray")?.hex).toBe("#6B7280");
+    expect(FILAMENT_INVENTORY.find((f) => f.name === "Army Green")?.hex).toBe(
+      "#4B5320",
+    );
   });
 
   it("exposes hex + name for preview and 3MF mapping", () => {
@@ -35,7 +41,7 @@ describe("owner filament inventory", () => {
   });
 
   it("mirrors into the studio default inventory used for AI quantization", () => {
-    expect(DEFAULT_FILAMENT_INVENTORY).toHaveLength(8);
+    expect(DEFAULT_FILAMENT_INVENTORY).toHaveLength(9);
     expect(DEFAULT_FILAMENT_INVENTORY.map((f) => f.colorName)).toEqual(
       FILAMENT_INVENTORY.map((f) => f.name),
     );
@@ -52,6 +58,8 @@ describe("owner filament inventory", () => {
     expect(snapHexToInventory("#235994")).toBe("#1B2A4A");
     expect(snapHexToInventory("#2EABDE")).toBe("#2563EB");
     expect(snapHexToInventory("#6B7280")).toBe("#6B7280");
+    expect(snapHexToInventory("#1B2A4A")).toBe("#1B2A4A");
+    expect(snapHexToInventory("#4B5320")).toBe("#4B5320");
     expect(isAllowedFilamentHex(snapHexToInventory("#00FF00"))).toBe(true);
     expect(isAllowedFilamentHex(snapHexToInventory("#22C55E"))).toBe(true);
   });

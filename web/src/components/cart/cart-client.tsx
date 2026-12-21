@@ -13,6 +13,10 @@ import { quoteCart } from "@/lib/cart/quote-lines";
 import { QuantityChooser } from "@/components/ui/quantity-chooser";
 import { PricingSummary } from "@/components/ui/pricing-summary";
 import { ProtectedArtwork } from "@/components/studio/protected-artwork";
+import { StoreNozzleLock } from "@/components/store/store-nozzle-lock";
+import { StoreColorList } from "@/components/store/store-color-list";
+import { FILAMENT_INVENTORY } from "@/config/filament-inventory";
+import { STORE_NOZZLE_MM } from "@/config/nozzle";
 
 type Props = {
   signedIn: boolean;
@@ -153,6 +157,7 @@ export function CartClient({
                   shape: l.shape,
                   cornerRoundness: l.cornerRoundness,
                   holePlacement: l.holePlacement,
+                  nozzleMm: STORE_NOZZLE_MM,
                 })),
               }),
             });
@@ -218,6 +223,7 @@ export function CartClient({
                 shape: l.shape,
                 cornerRoundness: l.cornerRoundness,
                 holePlacement: l.holePlacement,
+                nozzleMm: STORE_NOZZLE_MM,
               })),
             }),
           });
@@ -262,6 +268,16 @@ export function CartClient({
         One shipping address and one payment for the whole cart. Each line is
         one design × quantity (identical keychains).
       </p>
+      <StoreNozzleLock className="mt-3" />
+      <div className="mt-4">
+        <StoreColorList
+          colors={FILAMENT_INVENTORY.map((f) => ({
+            id: f.id,
+            name: f.name,
+            hex: f.hex,
+          }))}
+        />
+      </div>
 
       <div className="mt-6 flex gap-2 text-xs font-semibold">
         {(["cart", "ship", "pay"] as const).map((s) => (

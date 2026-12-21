@@ -14,6 +14,7 @@ import { resolveGenerationsPerDay } from "@/lib/studio/studio-settings";
 import { getPublicSupabaseEnv } from "@/lib/env";
 import { createClient } from "@/lib/supabase/server";
 import { loadAvailableFilaments } from "@/lib/studio/load-filaments";
+import { assertStoreNozzle } from "@/config/nozzle";
 import { decodeAndValidateUpload, encodePng } from "@/lib/uploads/decode";
 import { cleanUploadedLogo } from "@/lib/image-pipeline/clean-uploaded-logo";
 import {
@@ -113,10 +114,14 @@ export async function POST(request: Request) {
   let snappedDesignColors: string[] = [];
   let logoWordColorName: string | null = null;
   let logoWordColorHex: string | null = null;
+  let requestedNozzle: unknown = null;
 
   try {
     if (contentType.includes("multipart/form-data")) {
       const form = await request.formData();
+      requestedNozzle = {
+        nozzleMm: form.get("nozzleMm") ?? form.get("nozzle_mm") ?? form.get("nozzle"),
+      };
       prompt = String(form.get("prompt") ?? "");
       styleRaw = String(form.get("style") ?? DEFAULT_STUDIO_STYLE);
       designId = (form.get("designId") as string) || null;
@@ -154,18 +159,28 @@ export async function POST(request: Request) {
         };
       }
     } else {
-      const json = bodySchema.parse(await request.json());
-      prompt = json.prompt;
-      styleRaw = json.style;
-      designId = json.designId ?? null;
+      const json = await request.json();
+      requestedNozzle = json;
+      const parsed = bodySchema.parse(json);
+      prompt = parsed.prompt;
+      styleRaw = parsed.style;
+      designId = parsed.designId ?? null;
       maxColors =
-        json.maxColors != null
-          ? resolveMaxColors(json.maxColors, hardMax)
+        parsed.maxColors != null
+          ? resolveMaxColors(parsed.maxColors, hardMax)
           : undefined;
     }
   } catch {
     return NextResponse.json(
       { error: "Invalid request body", code: "invalid_body" },
+      { status: 400 },
+    );
+  }
+
+  const nozzle = assertStoreNozzle(requestedNozzle);
+  if (!nozzle.ok) {
+    return NextResponse.json(
+      { error: nozzle.error, code: nozzle.code },
       { status: 400 },
     );
   }

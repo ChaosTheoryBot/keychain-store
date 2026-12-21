@@ -16,6 +16,7 @@ import {
 } from "@/config/print-defaults";
 import { loadAvailableFilaments } from "@/lib/studio/load-filaments";
 import { uuidLike } from "@/lib/validation/uuid";
+import { STORE_NOZZLE_MM, assertStoreNozzle } from "@/config/nozzle";
 
 export const dynamic = "force-dynamic";
 
@@ -27,6 +28,7 @@ const bodySchema = z.object({
   discountCode: z.string().max(64).optional().nullable(),
   /** Optional full configuration — validated so unsupported combos block quoting. */
   configuration: configurationInputSchema.partial().optional(),
+  nozzleMm: z.number().positive().optional(),
 });
 
 /**
@@ -44,9 +46,18 @@ export async function POST(request: Request) {
     );
   }
 
+  const rawBody = await request.json().catch(() => null);
+  const nozzle = assertStoreNozzle(rawBody);
+  if (!nozzle.ok) {
+    return NextResponse.json(
+      { error: nozzle.error, code: nozzle.code },
+      { status: 400 },
+    );
+  }
+
   let parsed: z.infer<typeof bodySchema>;
   try {
-    parsed = bodySchema.parse(await request.json());
+    parsed = bodySchema.parse(rawBody);
   } catch {
     return NextResponse.json(
       { error: "Invalid quote request", code: "invalid_body" },
@@ -104,6 +115,7 @@ export async function POST(request: Request) {
       notes: parsed.configuration.notes ?? "",
       discountCode: parsed.discountCode,
       complexity: false,
+      nozzleMm: parsed.configuration.nozzleMm ?? parsed.nozzleMm ?? STORE_NOZZLE_MM,
     });
 
     if (full.success) {
