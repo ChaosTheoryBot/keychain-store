@@ -10,6 +10,7 @@ import {
 import { getPublicSupabaseEnv } from "@/lib/env";
 import { createServiceRoleClient } from "@/lib/supabase/admin";
 import { createClient, getSessionUser } from "@/lib/supabase/server";
+import { groupedQuantities, identicalDesignKey } from "@/lib/pricing/design-groups";
 import { STORE_NOZZLE_MM, assertStoreNozzle } from "@/config/nozzle";
 
 export const dynamic = "force-dynamic";
@@ -28,7 +29,7 @@ const shippingSchema = z.object({
 
 const lineSchema = z.object({
   designId: z.string().uuid().nullable().optional(),
-  quantity: z.number().int().min(CUSTOM_QUOTE_MIN_QTY).max(500),
+  quantity: z.number().int().min(1).max(500),
   nfcEnabled: z.boolean(),
   nfcUrl: z.string().max(NFC_URL_MAX).nullable().optional(),
   notes: z.string().max(500).optional(),
@@ -46,7 +47,7 @@ const bodySchema = z
     lines: z.array(lineSchema).min(1).max(20).optional(),
     // Legacy single-line fields
     designId: z.string().uuid().nullable().optional(),
-    quantity: z.number().int().min(CUSTOM_QUOTE_MIN_QTY).max(500).optional(),
+    quantity: z.number().int().min(1).max(500).optional(),
     nfcEnabled: z.boolean().optional(),
     nfcUrl: z.string().max(NFC_URL_MAX).nullable().optional(),
     // Honeypot — bots fill this; humans leave it empty.
@@ -70,7 +71,7 @@ function clientIp(request: Request): string | null {
 }
 
 /**
- * 100+ quantity (per line) → custom quote request (no Stripe).
+ * 250+ identical keychains of one design → custom quote request (no Stripe).
  * Creates one order with one order_item per quote line.
  */
 export async function POST(request: Request) {
@@ -139,6 +140,40 @@ export async function POST(request: Request) {
             notes: parsed.notes,
           },
         ];
+
+  const groups = groupedQuantities(
+    lines.map((line, index) => ({
+      designId: line.designId,
+      shape: line.shape,
+      holePlacement: line.holePlacement,
+      cornerRoundness: line.cornerRoundness,
+      quantity: line.quantity,
+      lineKey: String(index),
+    })),
+  );
+  const hasQuoteDesign = lines.some((line, index) => {
+    const qty =
+      groups.get(
+        identicalDesignKey({
+          designId: line.designId,
+          shape: line.shape,
+          holePlacement: line.holePlacement,
+          cornerRoundness: line.cornerRoundness,
+          lineKey: String(index),
+        }),
+      ) ?? line.quantity;
+    return qty >= CUSTOM_QUOTE_MIN_QTY;
+  });
+  if (!hasQuoteDesign) {
+    return NextResponse.json(
+      {
+        error:
+          "Custom quotes start at 250 identical keychains of one design.",
+        code: "quote_quantity_too_low",
+      },
+      { status: 400 },
+    );
+  }
 
   for (const line of lines) {
     if (!line.nfcEnabled) continue;

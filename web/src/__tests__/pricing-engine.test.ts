@@ -5,81 +5,22 @@ import {
   quotePrice,
   selectTier,
 } from "@/lib/pricing/engine";
-import type { PricingDiscountRow, PricingTierRow } from "@/lib/pricing/types";
+import { catalogTierRows } from "@/config/pricing-2d";
+import type { PricingDiscountRow } from "@/lib/pricing/types";
+import { DEFAULT_PRODUCT_ID } from "@/config/product";
 
-const PRODUCT = "11111111-1111-1111-1111-111111111111";
-
-const tiers: PricingTierRow[] = [
-  {
-    id: "t1",
-    product_id: PRODUCT,
-    name: "1–4",
-    min_qty: 1,
-    max_qty: 4,
-    unit_price_cents: 1499,
-    nfc_surcharge_cents: 300,
-    complexity_surcharge_cents: 0,
-    sort_order: 1,
-    is_active: true,
-  },
-  {
-    id: "t2",
-    product_id: PRODUCT,
-    name: "5–9",
-    min_qty: 5,
-    max_qty: 9,
-    unit_price_cents: 1299,
-    nfc_surcharge_cents: 300,
-    complexity_surcharge_cents: 0,
-    sort_order: 2,
-    is_active: true,
-  },
-  {
-    id: "t3",
-    product_id: PRODUCT,
-    name: "10–24",
-    min_qty: 10,
-    max_qty: 24,
-    unit_price_cents: 999,
-    nfc_surcharge_cents: 300,
-    complexity_surcharge_cents: 0,
-    sort_order: 3,
-    is_active: true,
-  },
-  {
-    id: "t4",
-    product_id: PRODUCT,
-    name: "25–49",
-    min_qty: 25,
-    max_qty: 49,
-    unit_price_cents: 799,
-    nfc_surcharge_cents: 300,
-    complexity_surcharge_cents: 0,
-    sort_order: 4,
-    is_active: true,
-  },
-  {
-    id: "t5",
-    product_id: PRODUCT,
-    name: "50–99",
-    min_qty: 50,
-    max_qty: 99,
-    unit_price_cents: 649,
-    nfc_surcharge_cents: 300,
-    complexity_surcharge_cents: 0,
-    sort_order: 5,
-    is_active: true,
-  },
-];
+const PRODUCT = DEFAULT_PRODUCT_ID;
+const tiers = catalogTierRows(PRODUCT);
 
 describe("pricing engine (2D tiers)", () => {
   it("selects quantity tiers", () => {
-    expect(selectTier(tiers, PRODUCT, 1)?.name).toBe("1–4");
-    expect(selectTier(tiers, PRODUCT, 3)?.name).toBe("1–4");
+    expect(selectTier(tiers, PRODUCT, 1)?.name).toBe("1");
+    expect(selectTier(tiers, PRODUCT, 3)?.name).toBe("2–4");
     expect(selectTier(tiers, PRODUCT, 7)?.name).toBe("5–9");
-    expect(selectTier(tiers, PRODUCT, 15)?.name).toBe("10–24");
-    expect(selectTier(tiers, PRODUCT, 40)?.name).toBe("25–49");
+    expect(selectTier(tiers, PRODUCT, 15)?.name).toBe("10–19");
+    expect(selectTier(tiers, PRODUCT, 40)?.name).toBe("20–49");
     expect(selectTier(tiers, PRODUCT, 80)?.name).toBe("50–99");
+    expect(selectTier(tiers, PRODUCT, 120)?.name).toBe("100–249");
   });
 
   it("quotes with flat NFC", () => {
@@ -91,8 +32,8 @@ describe("pricing engine (2D tiers)", () => {
     });
     expect(q.ok).toBe(true);
     if (!q.ok) return;
-    expect(q.quote.nfcSurchargeCents).toBe(300);
-    expect(q.quote.totalCents).toBe((1499 + 300) * 2);
+    expect(q.quote.nfcSurchargeCents).toBe(200);
+    expect(q.quote.totalCents).toBe((999 + 200) * 2);
   });
 
   it("formats usd", () => {

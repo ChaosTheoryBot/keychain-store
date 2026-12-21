@@ -1,6 +1,10 @@
 import type { SupabaseClient } from "@supabase/supabase-js";
 import type Stripe from "stripe";
-import { CUSTOM_QUOTE_MIN_QTY } from "@/config/pricing-2d";
+import { CUSTOM_QUOTE_MIN_QTY, catalogTierRows } from "@/config/pricing-2d";
+import {
+  groupedQuantities,
+  identicalDesignKey,
+} from "@/lib/pricing/design-groups";
 import { getCheckoutShippingOptions } from "@/config/shipping-rates";
 import {
   configurationInputSchema,
@@ -15,7 +19,7 @@ import {
 } from "@/lib/checkout/design-access";
 import { verifyGuestCheckoutToken } from "@/lib/checkout/guest-token";
 import { quotePrice } from "@/lib/pricing/engine";
-import { loadPricingDiscounts, loadPricingTiers } from "@/lib/pricing/load";
+import { loadPricingDiscounts } from "@/lib/pricing/load";
 import {
   applyOwnerTestQuote,
   isOwnerTestCheckout,
@@ -229,7 +233,7 @@ export async function createCheckoutSession(
       return {
         ok: false,
         error:
-          "A cart line has 100+ keychains — request a custom quote for that line (no Stripe checkout).",
+          "A design has 250+ identical keychains — request a custom quote (no Stripe checkout).",
         code: "custom_quote_required",
         status: 400,
       };
@@ -326,16 +330,67 @@ export async function createCheckoutSession(
       }
     }
 
-    const tiers = await loadPricingTiers(supabase, productCache.id);
-    const discounts = await loadPricingDiscounts(supabase, productCache.id);
-    const quoted = quotePrice(
-      tiers,
-      {
-        productId: productCache.id,
+    prepared.push({
+      config,
+      validated,
+      quote: {
+        tierId: "",
+        tierName: "",
         quantity: config.quantity,
-        nfcEnabled: config.nfc.enabled,
-        complexity: validated.complexity,
-        discountCode: config.discountCode,
+        unitPriceCents: 0,
+        nfcSurchargeCents: 0,
+        complexitySurchargeCents: 0,
+        lineSubtotalCents: 0,
+        discountCents: 0,
+        discountName: null,
+        totalCents: 0,
+        currency: "usd",
+      },
+      productId: productCache.id,
+      productName: productCache.name,
+      productConfigurationId: productCache.productConfigurationId,
+    });
+  }
+
+  const groupQty = groupedQuantities(
+    prepared.map((line, index) => ({
+      designId: line.config.designId,
+      shape: line.config.shape,
+      holePlacement: line.config.holePlacement,
+      cornerRoundness: line.config.cornerRoundness,
+      quantity: line.config.quantity,
+      lineKey: String(index),
+    })),
+  );
+
+  for (const [index, line] of prepared.entries()) {
+    const identity = {
+      designId: line.config.designId,
+      shape: line.config.shape,
+      holePlacement: line.config.holePlacement,
+      cornerRoundness: line.config.cornerRoundness,
+      lineKey: String(index),
+    };
+    const tierQuantity = groupQty.get(identicalDesignKey(identity)) ?? line.config.quantity;
+    if (tierQuantity >= CUSTOM_QUOTE_MIN_QTY) {
+      return {
+        ok: false,
+        error:
+          "A design has 250+ identical keychains — request a custom quote (no Stripe checkout).",
+        code: "custom_quote_required",
+        status: 400,
+      };
+    }
+
+    const discounts = await loadPricingDiscounts(supabase, line.productId);
+    const quoted = quotePrice(
+      catalogTierRows(line.productId),
+      {
+        productId: line.productId,
+        quantity: tierQuantity,
+        nfcEnabled: line.config.nfc.enabled,
+        complexity: line.validated.complexity,
+        discountCode: line.config.discountCode,
       },
       discounts,
     );
@@ -349,14 +404,26 @@ export async function createCheckoutSession(
       };
     }
 
-    prepared.push({
-      config,
-      validated,
-      quote: quoted.quote,
-      productId: productCache.id,
-      productName: productCache.name,
-      productConfigurationId: productCache.productConfigurationId,
-    });
+    const perUnit =
+      quoted.quote.unitPriceCents +
+      quoted.quote.nfcSurchargeCents +
+      quoted.quote.complexitySurchargeCents;
+    const lineSubtotalCents = perUnit * line.config.quantity;
+    const discountCents = Math.min(
+      quoted.quote.discountCents > 0
+        ? Math.round(
+            (quoted.quote.discountCents * line.config.quantity) / tierQuantity,
+          )
+        : 0,
+      lineSubtotalCents,
+    );
+    line.quote = {
+      ...quoted.quote,
+      quantity: line.config.quantity,
+      lineSubtotalCents,
+      discountCents,
+      totalCents: lineSubtotalCents - discountCents,
+    };
   }
 
   // Owner is profiles.role === "owner", same check the rest of the app uses.

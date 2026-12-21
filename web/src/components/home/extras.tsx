@@ -24,8 +24,9 @@ export function Extras() {
           </h2>
           <p className="mt-3 text-muted">
             Quantity pricing starts from ${brand.pricing.startingFromUsd} per
-            keychain (1–4), then steps down through 5–9, 10–24, 25–49, and
-            50–99. Orders of 100+ on a line need a custom quote. See our{" "}
+            keychain, then steps down for identical designs through 2–4, 5–9,
+            10–19, 20–49, 50–99, and 100–249. Orders of 250+ of one design need
+            a custom quote. See our{" "}
             <a href="/pricing" className="text-accent underline-offset-2 hover:underline">
               Pricing
             </a>{" "}

@@ -51,9 +51,9 @@ const PRESET_LABELS: Record<TestOrderPreset, string> = {
   multi_item: "Multi-item cart (3 lines)",
   nfc_with_url: "NFC with URL",
   tier_5_9: "Tier 5–9 (qty 5)",
-  tier_10_24: "Tier 10–24 (qty 12)",
-  tier_25_49: "Tier 25–49 (qty 25 + NFC)",
-  quote_style: "Quote-style (100+)",
+  tier_10_24: "Tier 10–19 (qty 12)",
+  tier_25_49: "Tier 20–49 (qty 25 + NFC)",
+  quote_style: "Quote-style (250+)",
 };
 
 type FilterMode = "all" | "test" | "live";

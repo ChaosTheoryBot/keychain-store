@@ -255,7 +255,8 @@ function mergeConstraints(
     max_thickness_mm: raw?.max_thickness_mm ?? f.max_thickness_mm,
     max_colors: raw?.max_colors ?? f.max_colors,
     min_quantity: raw?.min_quantity ?? f.min_quantity,
-    max_quantity: raw?.max_quantity ?? f.max_quantity,
+    // Stale catalog rows still cap at 99/100. Allow quote-sized quantities.
+    max_quantity: Math.max(raw?.max_quantity ?? f.max_quantity, f.max_quantity),
     nfc_allowed: raw?.nfc_allowed ?? f.nfc_allowed,
     nfc_mount_types: raw?.nfc_mount_types ?? f.nfc_mount_types,
     max_text_length: raw?.max_text_length ?? f.max_text_length,

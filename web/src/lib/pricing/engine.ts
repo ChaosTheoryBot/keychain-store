@@ -2,8 +2,10 @@ import {
   CUSTOM_QUOTE_MIN_QTY,
   FALLBACK_2D_TIERS,
   NFC_SURCHARGE_CENTS,
+  catalogTierRows,
   pickFallbackTier,
 } from "@/config/pricing-2d";
+import { DEFAULT_PRODUCT_ID } from "@/config/product";
 import type {
   PricingDiscountRow,
   PricingTierRow,
@@ -12,9 +14,10 @@ import type {
 } from "./types";
 
 /**
- * Pure pricing engine. Prefer DB tiers; fall back to Shock 2D tiers.
- * NFC is a flat $3/keychain. Qty ≥100 requires a custom quote (no checkout).
- * Shipping is separate and not included here.
+ * Pure pricing engine. Customer unit prices come from the centralized catalog.
+ * NFC is a flat $2.00/keychain and is not subject to quantity discounts.
+ * Qty ≥250 of one identical design requires a custom quote (no checkout).
+ * Shipping and tax are separate and not included here.
  */
 export function selectTier(
   tiers: PricingTierRow[],
@@ -81,6 +84,36 @@ export function findDiscount(
   );
 }
 
+function resolveTier(
+  tiers: PricingTierRow[],
+  productId: string,
+  quantity: number,
+): PricingTierRow | null {
+  // Store product: centralized catalog wins over stale DB rows.
+  if (productId === DEFAULT_PRODUCT_ID) {
+    const catalog = selectTier(catalogTierRows(productId), productId, quantity);
+    if (catalog) return catalog;
+  }
+
+  const tier = selectTier(tiers, productId, quantity);
+  if (tier) return tier;
+
+  const fb = pickFallbackTier(quantity);
+  if (!fb) return null;
+  return {
+    id: fb.id,
+    product_id: productId,
+    name: fb.name,
+    min_qty: fb.min_qty,
+    max_qty: fb.max_qty,
+    unit_price_cents: fb.unit_price_cents,
+    nfc_surcharge_cents: NFC_SURCHARGE_CENTS,
+    complexity_surcharge_cents: 0,
+    sort_order: fb.sort_order,
+    is_active: true,
+  };
+}
+
 export function quotePrice(
   tiers: PricingTierRow[],
   input: QuoteInput,
@@ -95,29 +128,13 @@ export function quotePrice(
     return {
       ok: false,
       error:
-        "Orders of 100+ keychains need a custom quote. Submit a request — no checkout.",
+        "Orders of 250+ identical keychains need a custom quote. Submit a request — no checkout.",
       code: "custom_quote_required",
     };
   }
 
-  let tier = selectTier(tiers, input.productId, input.quantity);
-  if (!tier) {
-    const fb = pickFallbackTier(input.quantity);
-    if (fb) {
-      tier = {
-        id: fb.id,
-        product_id: input.productId,
-        name: fb.name,
-        min_qty: fb.min_qty,
-        max_qty: fb.max_qty,
-        unit_price_cents: fb.unit_price_cents,
-        nfc_surcharge_cents: NFC_SURCHARGE_CENTS,
-        complexity_surcharge_cents: 0,
-        sort_order: fb.sort_order,
-        is_active: true,
-      };
-    }
-  }
+  const tier = resolveTier(tiers, input.productId, input.quantity);
+
   if (!tier) {
     return {
       ok: false,
@@ -126,7 +143,7 @@ export function quotePrice(
     };
   }
 
-  // Flat NFC $3/keychain (Shock) — ignore per-tier variance.
+  // Flat NFC $2.00/keychain — ignore per-tier variance and bulk discounts.
   const nfcSurchargeCents = input.nfcEnabled ? NFC_SURCHARGE_CENTS : 0;
   const complexitySurchargeCents = 0;
 
@@ -162,7 +179,7 @@ export function quotePrice(
 }
 
 /** Exported for tests / admin docs. */
-export { FALLBACK_2D_TIERS, CUSTOM_QUOTE_MIN_QTY, NFC_SURCHARGE_CENTS };
+export { FALLBACK_2D_TIERS, CUSTOM_QUOTE_MIN_QTY, NFC_SURCHARGE_CENTS, catalogTierRows };
 
 export function formatUsd(cents: number): string {
   return new Intl.NumberFormat("en-US", {

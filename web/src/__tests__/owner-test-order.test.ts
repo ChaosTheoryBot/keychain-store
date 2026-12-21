@@ -83,9 +83,13 @@ describe("customer catalog prices stay unchanged", () => {
   it("does not apply owner pricing unless the owner flag is set", () => {
     const cart = quoteCart([
       line({ id: "a", quantity: 1, nfcEnabled: true }),
-      line({ id: "b", quantity: 3 }),
+      line({
+        id: "b",
+        designId: "11111111-1111-1111-1111-111111111102",
+        quantity: 3,
+      }),
     ]);
-    expect(cart.subtotalCents).toBe(1499 + NFC_SURCHARGE_CENTS + 3 * 1499);
+    expect(cart.subtotalCents).toBe(1499 + NFC_SURCHARGE_CENTS + 3 * 999);
   });
 });
 

@@ -1,6 +1,6 @@
 /**
- * Pricing types. Authoritative tier amounts live in DB `pricing_tiers`.
- * Frontend never hardcodes unit prices or surcharges.
+ * Pricing types. Authoritative customer amounts live in the centralized catalog.
+ * DB `pricing_tiers` is kept in sync for admin display.
  */
 
 export type PricingTierRow = {

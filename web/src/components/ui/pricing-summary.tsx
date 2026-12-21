@@ -4,7 +4,9 @@ import {
   CUSTOM_QUOTE_MIN_QTY,
   FALLBACK_2D_TIERS,
   NFC_SURCHARGE_CENTS,
+  formatTierRange,
   formatUsd,
+  nfcEnabledUnitPriceCents,
   pickFallbackTier,
 } from "@/config/pricing-2d";
 import type { LineQuote } from "@/lib/cart/quote-lines";
@@ -16,9 +18,11 @@ type Props = {
   compact?: boolean;
   /** Owner test checkout: show the $0.50 order price, not catalog tiers. */
   ownerTest?: boolean;
+  /** Identical-design quantity used for the bulk tier. Defaults to this line. */
+  tierQuantity?: number;
 };
 
-/** How many more units to reach the next cheaper tier (or 100+ quote). */
+/** How many more identical units to reach the next cheaper tier (or 250+ quote). */
 export function nextTierNudge(quantity: number): {
   add: number;
   label: string;
@@ -31,14 +35,14 @@ export function nextTierNudge(quantity: number): {
     const add = next.min_qty - quantity;
     return {
       add,
-      label: `Add ${add} more to drop to ${formatUsd(next.unit_price_cents)} each`,
+      label: `Add ${add} more identical keychain${add === 1 ? "" : "s"} to drop to ${formatUsd(next.unit_price_cents)} each`,
     };
   }
   const add = CUSTOM_QUOTE_MIN_QTY - quantity;
   if (add > 0 && current) {
     return {
       add,
-      label: `Add ${add} more for a custom 100+ quote`,
+      label: `Add ${add} more identical keychain${add === 1 ? "" : "s"} for a custom 250+ quote`,
     };
   }
   return null;
@@ -50,10 +54,12 @@ export function PricingSummary({
   quote,
   compact = false,
   ownerTest = false,
+  tierQuantity,
 }: Props) {
-  const active = pickFallbackTier(quantity);
-  const nudge = nextTierNudge(quantity);
-  const needsQuote = quantity >= CUSTOM_QUOTE_MIN_QTY;
+  const groupedQty = tierQuantity ?? (quote.ok ? quote.tierQuantity : quantity);
+  const active = pickFallbackTier(groupedQty);
+  const nudge = nextTierNudge(groupedQty);
+  const needsQuote = groupedQty >= CUSTOM_QUOTE_MIN_QTY;
 
   if (ownerTest && quote.ok && !quote.needsQuote) {
     return (
@@ -84,7 +90,8 @@ export function PricingSummary({
         </p>
         {needsQuote ? (
           <p className="mt-2 text-sm text-charcoal">
-            100+ — we&apos;ll send a custom quote for this line.
+            250+ identical keychains — we&apos;ll send a custom quote for this
+            design.
             {nfcEnabled
               ? ` NFC is ${formatUsd(NFC_SURCHARGE_CENTS)} each if included.`
               : ""}
@@ -95,6 +102,9 @@ export function PricingSummary({
               <dt>
                 {formatUsd(quote.unitPriceCents)} each
                 {active ? ` · ${active.name}` : ""}
+                {groupedQty !== quantity
+                  ? ` · ${groupedQty} identical`
+                  : ""}
               </dt>
               <dd className="font-medium">
                 {formatUsd(quote.unitPriceCents * quote.quantity)}
@@ -107,6 +117,16 @@ export function PricingSummary({
                 </dt>
                 <dd>
                   {formatUsd(NFC_SURCHARGE_CENTS * quantity)}
+                </dd>
+              </div>
+            ) : null}
+            {active ? (
+              <div className="flex justify-between gap-3 text-muted">
+                <dt>Quantity discount</dt>
+                <dd>
+                  {active.min_qty === 1
+                    ? "None at qty 1"
+                    : `${formatUsd(FALLBACK_2D_TIERS[0]!.unit_price_cents - active.unit_price_cents)} off each vs qty 1`}
                 </dd>
               </div>
             ) : null}
@@ -133,8 +153,11 @@ export function PricingSummary({
           {FALLBACK_2D_TIERS.map((t) => {
             const isActive =
               !needsQuote &&
-              quantity >= t.min_qty &&
-              (t.max_qty === null || quantity <= t.max_qty);
+              groupedQty >= t.min_qty &&
+              (t.max_qty === null || groupedQty <= t.max_qty);
+            const unit = nfcEnabled
+              ? nfcEnabledUnitPriceCents(t.unit_price_cents)
+              : t.unit_price_cents;
             return (
               <li
                 key={t.id}
@@ -145,10 +168,10 @@ export function PricingSummary({
                 }`}
               >
                 <span>
-                  {t.min_qty}–{t.max_qty ?? "∞"}
+                  {formatTierRange(t)}
                   {isActive ? " · your tier" : ""}
                 </span>
-                <span>{formatUsd(t.unit_price_cents)}</span>
+                <span>{formatUsd(unit)}</span>
               </li>
             );
           })}
@@ -159,10 +182,14 @@ export function PricingSummary({
                 : "bg-background-elevated text-muted"
             }`}
           >
-            <span>100+{needsQuote ? " · your tier" : ""}</span>
+            <span>250+{needsQuote ? " · your tier" : ""}</span>
             <span>Custom quote</span>
           </li>
         </ul>
+        <p className="mt-2 text-xs text-muted">
+          Bulk prices apply to identical designs only. NFC is{" "}
+          {formatUsd(NFC_SURCHARGE_CENTS)} each and is not discounted.
+        </p>
       </div>
     </div>
   );

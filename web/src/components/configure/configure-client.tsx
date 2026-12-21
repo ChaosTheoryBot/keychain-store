@@ -262,7 +262,7 @@ export function ConfigureClient({
             My Designs
           </Link>
           {quantity >= CUSTOM_QUOTE_MIN_QTY
-            ? " · 100+ lines request a quote at checkout"
+            ? " · 250+ identical keychains request a quote at checkout"
             : ""}
         </p>
       </section>

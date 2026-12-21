@@ -1,6 +1,6 @@
 "use client";
 
-const PRESETS = [1, 5, 10, 25, 50] as const;
+const PRESETS = [1, 2, 5, 10, 20, 50, 100] as const;
 
 type Props = {
   value: number;

@@ -7,7 +7,7 @@ const faqs = [
   },
   {
     q: "What does it cost?",
-    a: "Tiers apply per cart line by that line’s quantity: 1–4 $14.99 · 5–9 $12.99 · 10–24 $9.99 · 25–49 $7.99 · 50–99 $6.49 · 100+ custom quote. NFC is +$3 per keychain on lines that use it.",
+    a: "Tiers apply to identical designs only: 1 $14.99 · 2–4 $9.99 · 5–9 $7.99 · 10–19 $5.99 · 20–49 $4.99 · 50–99 $4.49 · 100–249 $3.99 · 250+ custom quote. NFC is +$2.00 per keychain and is not bulk-discounted. Different names, lettering, colors, logos, sizes, or shapes are separate designs.",
   },
   {
     q: "Can each keychain have a different name?",
