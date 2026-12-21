@@ -1,6 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useState } from "react";
+import { STORE_NOZZLE_MM } from "@/config/nozzle";
 
 type StudioAdminState = {
   generationsPerDay: number;
@@ -146,6 +147,12 @@ export function StudioAdmin() {
             <div>
               <dt className="text-muted">Owner daily limit</dt>
               <dd className="font-medium text-charcoal">Exempt</dd>
+            </div>
+            <div>
+              <dt className="text-muted">Nozzle</dt>
+              <dd className="font-medium text-charcoal">
+                {STORE_NOZZLE_MM} mm only
+              </dd>
             </div>
           </dl>
 

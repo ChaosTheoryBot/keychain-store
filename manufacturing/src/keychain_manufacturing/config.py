@@ -20,17 +20,18 @@ class FilamentSku:
     available: bool = True
 
 
-# Owner stock (8 colors). Mirror of web/src/config/filament-inventory.ts.
+# Owner stock. Mirror of web/src/config/filament-inventory.ts.
 # Add colors here + web config + DB seed when inventory expands.
 DEFAULT_FILAMENT_INVENTORY: list[FilamentSku] = [
-    FilamentSku("fil-black", "Owner", "PLA", "Black", "#1A1A1A", 5, 22.0, (0.2, 0.4)),
-    FilamentSku("fil-white", "Owner", "PLA", "White", "#F5F5F0", 5, 22.0, (0.2, 0.4)),
-    FilamentSku("fil-navy", "Owner", "PLA", "Navy", "#1B2A4A", 3, 22.0, (0.2, 0.4)),
-    FilamentSku("fil-blue", "Owner", "PLA", "Blue", "#2563EB", 3, 22.0, (0.2, 0.4)),
-    FilamentSku("fil-red", "Owner", "PLA", "Red", "#DC2626", 3, 22.0, (0.2, 0.4)),
-    FilamentSku("fil-yellow", "Owner", "PLA", "Yellow", "#EAB308", 3, 22.0, (0.2, 0.4)),
-    FilamentSku("fil-purple", "Owner", "PLA", "Purple", "#7C3AED", 3, 22.0, (0.2, 0.4)),
-    FilamentSku("fil-gray", "Owner", "PLA", "Gray", "#6B7280", 3, 22.0, (0.2, 0.4)),
+    FilamentSku("fil-black", "Owner", "PLA", "Black", "#1A1A1A", 5, 22.0, (0.2,)),
+    FilamentSku("fil-white", "Owner", "PLA", "White", "#F5F5F0", 5, 22.0, (0.2,)),
+    FilamentSku("fil-navy", "Owner", "PLA", "Navy", "#1B2A4A", 3, 22.0, (0.2,)),
+    FilamentSku("fil-blue", "Owner", "PLA", "Blue", "#2563EB", 3, 22.0, (0.2,)),
+    FilamentSku("fil-red", "Owner", "PLA", "Red", "#DC2626", 3, 22.0, (0.2,)),
+    FilamentSku("fil-yellow", "Owner", "PLA", "Yellow", "#EAB308", 3, 22.0, (0.2,)),
+    FilamentSku("fil-purple", "Owner", "PLA", "Purple", "#7C3AED", 3, 22.0, (0.2,)),
+    FilamentSku("fil-gray", "Owner", "PLA", "Gray", "#6B7280", 3, 22.0, (0.2,)),
+    FilamentSku("fil-army-green", "Owner", "PLA", "Army Green", "#4B5320", 3, 22.0, (0.2,)),
 ]
 
 
@@ -50,7 +51,7 @@ def color_distance(a: str, b: str) -> float:
 def map_to_inventory(
     hex_color: str,
     inventory: list[FilamentSku] | None = None,
-    nozzle_mm: float = 0.4,
+    nozzle_mm: float = 0.2,
 ) -> FilamentSku | None:
     """Nearest available filament compatible with the nozzle."""
     inv = inventory or DEFAULT_FILAMENT_INVENTORY
@@ -71,7 +72,7 @@ AMS_MAX_FILAMENT_COLORS = 4
 def assign_extruders(
     colors: list[str],
     inventory: list[FilamentSku] | None = None,
-    nozzle_mm: float = 0.4,
+    nozzle_mm: float = 0.2,
     max_slots: int = AMS_MAX_FILAMENT_COLORS,
 ) -> list[FilamentColor]:
     """Map hex colors to AMS extruder slots (1-based) via filament inventory.
@@ -121,9 +122,12 @@ def assign_extruders(
     return result
 
 
+STORE_NOZZLE_MM = 0.2
+
+
 def get_nozzle_profile(nozzle_mm: float) -> NozzleProfile:
-    if nozzle_mm not in NOZZLE_PROFILES:
+    if abs(float(nozzle_mm) - STORE_NOZZLE_MM) > 1e-6:
         raise ValueError(
-            f"unsupported nozzle {nozzle_mm}; supported: {sorted(NOZZLE_PROFILES)}"
+            f"unsupported nozzle {nozzle_mm}; supported: [{STORE_NOZZLE_MM}]"
         )
-    return NOZZLE_PROFILES[nozzle_mm]
+    return NOZZLE_PROFILES[STORE_NOZZLE_MM]

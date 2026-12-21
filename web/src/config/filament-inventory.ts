@@ -16,7 +16,8 @@ export type FilamentSku = {
 };
 
 /**
- * Exact owner stock (8 colors). Order is display order on marketing + pickers.
+ * Exact owner stock. Order is display order on marketing + pickers.
+ * Navy stays distinct from Gray. Army Green is a separate olive store color.
  */
 export const FILAMENT_INVENTORY = [
   { id: "fil-black", name: "Black", hex: "#1A1A1A", brand: "Owner", material: "PLA" },
@@ -27,6 +28,7 @@ export const FILAMENT_INVENTORY = [
   { id: "fil-yellow", name: "Yellow", hex: "#EAB308", brand: "Owner", material: "PLA" },
   { id: "fil-purple", name: "Purple", hex: "#7C3AED", brand: "Owner", material: "PLA" },
   { id: "fil-gray", name: "Gray", hex: "#6B7280", brand: "Owner", material: "PLA" },
+  { id: "fil-army-green", name: "Army Green", hex: "#4B5320", brand: "Owner", material: "PLA" },
 ] as const satisfies readonly FilamentSku[];
 
 export type FilamentInventoryId = (typeof FILAMENT_INVENTORY)[number]["id"];

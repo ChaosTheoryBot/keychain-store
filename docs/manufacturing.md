@@ -88,7 +88,7 @@ Until a file is confirmed in Bambu Studio on the owner’s machine:
    - The `*.bambu.3mf` / standard `*.3mf` and confirm objects appear.
 3. Assign each object to the correct AMS slot / extruder (match `*.materials.json` and preview colours). Exact hex match to filament inventory when possible.
 4. Merge / assemble on the plate if imported as separate objects; keep Z alignment (artwork on top of base).
-5. Set nozzle (0.2 or 0.4) to match the job; check min feature warnings from the validation report.
+5. Set the 0.2 mm nozzle to match the job; check min feature warnings from the validation report.
 6. Slice, inspect travel/flush, print a scrap if the design is new.
 7. Only after owner review: mark **Approved for Printing** in the dashboard (Phase 5).
 

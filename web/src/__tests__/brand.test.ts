@@ -34,6 +34,10 @@ describe("brand config", () => {
     expect(brand.supported.maxFilamentColors).toBe(4);
   });
 
+  it("advertises only the 0.2 mm nozzle", () => {
+    expect(brand.supported.nozzlesMm).toEqual([0.2]);
+  });
+
   it("validates supported input modes", () => {
     expect(isSupportedInputMode("Company logo upload (any brand mark)")).toBe(
       true,
