@@ -21,20 +21,31 @@ describe("phone header and theme", () => {
     expect(brand.logo.header).toBe("/brand/custom-keyworks-logo-header-v2.png");
   });
 
-  it("defaults to light mode unless the device prefers dark, and remembers a choice", () => {
+  it("defaults to dark mode and remembers a light or dark choice", () => {
     const css = read("src/app/globals.css");
     const layout = read("src/app/layout.tsx");
     const toggle = read("src/components/theme/theme-toggle.tsx");
+    const settings = read("src/components/layout/site-settings.tsx");
+    const header = read("src/components/layout/site-header.tsx");
     expect(css).toContain("html.dark");
+    expect(css).toContain("html.light");
     expect(css).toContain("--background: #f6f8fb");
     expect(css).toContain("--background: #0c1017");
+    expect(css).toContain("color-scheme: dark");
     expect(layout).toContain("THEME_BOOTSTRAP");
     expect(THEME_STORAGE_KEY).toBe("ck_theme");
-    expect(THEME_BOOTSTRAP).toContain("prefers-color-scheme: dark");
-    expect(THEME_BOOTSTRAP).toContain('s!=="light"');
-    expect(toggle).toContain("Light mode");
-    expect(toggle).toContain("Dark mode");
+    expect(THEME_BOOTSTRAP).toContain('s==="light"');
+    expect(THEME_BOOTSTRAP).not.toContain("prefers-color-scheme");
+    expect(toggle).toContain("Light");
+    expect(toggle).toContain("Dark");
     expect(toggle).toContain("localStorage.setItem");
+    expect(header).toContain("SiteSettings");
+    expect(header).not.toContain("ThemeToggle");
+    expect(header).not.toContain("Sign in");
+    expect(header).not.toContain(">Account<");
+    expect(settings).toContain("Account");
+    expect(settings).toContain("Sign in");
+    expect(settings).toContain('aria-label="Settings"');
   });
 
   it("uses the same signed-in session in the header as studio", () => {

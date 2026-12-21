@@ -2,7 +2,28 @@
 
 @custom-variant dark (&:where(.dark, .dark *));
 
-:root {
+:root,
+html.dark {
+  /* Dark theme — Custom Keyworks. Default for a first visit. */
+  --background: #0c1017;
+  --background-elevated: #151b24;
+  --foreground: #f4f4f5;
+  --muted: #a1a8b3;
+  --border: #2a3340;
+  --accent: #38bdf8;
+  --accent-hover: #0ea5e9;
+  --accent-foreground: #0b1220;
+  --accent-muted: #0c4a6e;
+  --charcoal: #f4f4f5;
+  --soft-gray: #9ca3af;
+  --warm-wash: #1a222e;
+  --soft-mint: #7dd3fc;
+  --warn: #fcd34d;
+  --warn-bg: #422006;
+  --warn-border: #b45309;
+}
+
+html.light {
   /* Light theme — Custom Keyworks */
   --background: #f6f8fb;
   --background-elevated: #ffffff;
@@ -20,26 +41,6 @@
   --warn: #92400e;
   --warn-bg: #fffbeb;
   --warn-border: #fcd34d;
-}
-
-html.dark {
-  /* Dark theme — Custom Keyworks */
-  --background: #0c1017;
-  --background-elevated: #151b24;
-  --foreground: #f4f4f5;
-  --muted: #a1a8b3;
-  --border: #2a3340;
-  --accent: #38bdf8;
-  --accent-hover: #0ea5e9;
-  --accent-foreground: #0b1220;
-  --accent-muted: #0c4a6e;
-  --charcoal: #f4f4f5;
-  --soft-gray: #9ca3af;
-  --warm-wash: #1a222e;
-  --soft-mint: #7dd3fc;
-  --warn: #fcd34d;
-  --warn-bg: #422006;
-  --warn-border: #b45309;
 }
 
 @theme inline {
@@ -64,6 +65,10 @@ html.dark {
 html {
   scroll-behavior: smooth;
   scroll-padding-top: 6rem;
+  color-scheme: dark;
+}
+
+html.light {
   color-scheme: light;
 }
 

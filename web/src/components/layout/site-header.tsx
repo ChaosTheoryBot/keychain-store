@@ -1,7 +1,7 @@
 import Link from "next/link";
 import { BrandLogo } from "@/components/brand/brand-logo";
 import { CartNavLink } from "@/components/cart/cart-nav-link";
-import { ThemeToggle } from "@/components/theme/theme-toggle";
+import { SiteSettings } from "@/components/layout/site-settings";
 import type { SessionUser } from "@/lib/auth/guards";
 
 type Props = {
@@ -26,41 +26,13 @@ export function SiteHeader({ user }: Props) {
           >
             Designs
           </Link>
-          {user ? (
-            <>
-              <Link
-                href="/account"
-                className="inline-flex min-h-11 items-center whitespace-nowrap rounded-md px-2 py-2 text-muted transition hover:text-charcoal sm:px-2.5"
-              >
-                Account
-              </Link>
-              {user.role === "owner" ? (
-                <Link
-                  href="/admin"
-                  className="rounded-md px-2 py-2 text-muted transition hover:text-charcoal sm:px-2.5"
-                >
-                  Admin
-                </Link>
-              ) : null}
-            </>
-          ) : (
-            <Link
-              href="/login"
-              className="inline-flex min-h-11 items-center whitespace-nowrap rounded-md px-2 py-2 text-muted transition hover:text-charcoal sm:px-2.5"
-            >
-              Sign in
-            </Link>
-          )}
-          <div className="mx-1.5 shrink-0 sm:mx-1">
-            <ThemeToggle />
-          </div>
+          <SiteSettings signedIn={Boolean(user)} owner={user?.role === "owner"} />
           <Link
             href="/studio"
             className="inline-flex min-h-11 items-center rounded-full bg-accent px-3 py-2 text-sm font-medium text-accent-foreground transition hover:bg-accent-hover sm:px-4"
           >
             Create
           </Link>
-          {/* Cart sits farthest right, after nav + account controls */}
           <CartNavLink />
         </nav>
       </div>
