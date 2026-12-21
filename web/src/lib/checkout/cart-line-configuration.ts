@@ -3,6 +3,7 @@ import {
   PRINT_DEFAULTS,
 } from "@/config/print-defaults";
 import { DEFAULT_PRODUCT_ID } from "@/config/product";
+import { STORE_NOZZLE_MM } from "@/config/nozzle";
 
 export type CheckoutLineInput = {
   designId?: string | null;
@@ -13,6 +14,7 @@ export type CheckoutLineInput = {
   shape?: "contour" | "shape" | string | null;
   cornerRoundness?: number | null;
   holePlacement?: "top" | "left" | "right" | "bottom" | string | null;
+  nozzleMm?: number | null;
 };
 
 /**
@@ -59,5 +61,6 @@ export function cartLineToConfiguration(
     shippingAddress: shippingAddress ?? undefined,
     pivot: "2d_makerworld",
     text: "",
+    nozzleMm: STORE_NOZZLE_MM,
   };
 }

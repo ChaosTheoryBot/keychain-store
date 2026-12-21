@@ -3,6 +3,8 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { DEFAULT_STUDIO_STYLE } from "@/config/studio";
 import { snapHexToInventory } from "@/config/filament-inventory";
+import { DEFAULT_FILAMENT_INVENTORY } from "@/lib/studio/default-filaments";
+import { StoreNozzleLock } from "@/components/store/store-nozzle-lock";
 import { NFC_SURCHARGE_CENTS, formatUsd } from "@/config/pricing-2d";
 import { studioNfcLinkIssue } from "@/lib/studio/nfc";
 import { DEFAULT_EDITOR_SETTINGS } from "@/lib/studio/editor-settings";
@@ -78,16 +80,13 @@ type Props = {
 
 type Step = "settings" | "result";
 
-const FALLBACK_COLORS: FilamentOption[] = [
-  { id: "fil-black", colorName: "Black", colorHex: "#1A1A1A" },
-  { id: "fil-white", colorName: "White", colorHex: "#F5F5F0" },
-  { id: "fil-navy", colorName: "Navy", colorHex: "#1B2A4A" },
-  { id: "fil-blue", colorName: "Blue", colorHex: "#2563EB" },
-  { id: "fil-red", colorName: "Red", colorHex: "#DC2626" },
-  { id: "fil-yellow", colorName: "Yellow", colorHex: "#EAB308" },
-  { id: "fil-purple", colorName: "Purple", colorHex: "#7C3AED" },
-  { id: "fil-gray", colorName: "Gray", colorHex: "#6B7280" },
-];
+const FALLBACK_COLORS: FilamentOption[] = DEFAULT_FILAMENT_INVENTORY.map(
+  (sku) => ({
+    id: sku.id,
+    colorName: sku.colorName,
+    colorHex: sku.colorHex,
+  }),
+);
 
 export function StudioClient({ signedIn, userEmail }: Props) {
   const [step, setStep] = useState<Step>("settings");
@@ -514,6 +513,7 @@ export function StudioClient({ signedIn, userEmail }: Props) {
         <h1 className="mt-2 font-display text-3xl font-semibold tracking-tight text-charcoal sm:text-4xl">
           Design your keychain
         </h1>
+        <StoreNozzleLock className="mt-3" />
         <p className="mt-3 max-w-xl text-sm text-muted sm:text-base">
           Add a logo, words, or both, then choose shape, loop, and store colors.
           Those settings are the instructions for the AI. After the image is

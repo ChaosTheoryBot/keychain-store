@@ -2,6 +2,7 @@ import { NextResponse } from "next/server";
 import { createClient } from "@/lib/supabase/server";
 import { resolveGenerationsPerDay } from "@/lib/studio/studio-settings";
 import { AMS_MAX_FILAMENT_COLORS } from "@/config/print-defaults";
+import { STORE_NOZZLE_MM } from "@/config/nozzle";
 
 export const dynamic = "force-dynamic";
 
@@ -16,5 +17,6 @@ export async function GET() {
     allowExtraFilamentColors: limits.allowExtraFilamentColors,
     maxFilamentColors: maxColors,
     defaultAmsMax: AMS_MAX_FILAMENT_COLORS,
+    nozzleMm: STORE_NOZZLE_MM,
   });
 }

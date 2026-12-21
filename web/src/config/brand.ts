@@ -63,7 +63,7 @@ export const brand = {
   /** Public product claims — advertise only options we actually support. */
   supported: {
     maxFilamentColors: 4,
-    nozzlesMm: [0.2, 0.4] as const,
+    nozzlesMm: [0.2] as const,
     inputModes: [
       "Company logo upload (any brand mark)",
       "AI text prompt (any subject you describe)",

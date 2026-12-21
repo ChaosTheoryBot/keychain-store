@@ -51,7 +51,7 @@ def base_job(simple_logo: Path) -> dict:
         "artwork_height_mm": 0.8,
         "max_colors": 4,
         "base_color_hex": "#F5F5F0",
-        "nozzle_mm": 0.4,
+        "nozzle_mm": 0.2,
         "nfc": {"enabled": False},
         "tolerances": {"min_wall_mm": 3.0, "min_hole_diameter_mm": 5.0},
     }

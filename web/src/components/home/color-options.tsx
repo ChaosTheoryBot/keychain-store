@@ -28,7 +28,7 @@ export function ColorOptions() {
           ))}
         </ul>
         <p className="mt-6 text-sm text-soft-gray">
-          Supported nozzles: {brand.supported.nozzlesMm.join(" mm, ")} mm.
+          Supported nozzle: {brand.supported.nozzlesMm.join(" mm, ")} mm.
           Inventory list lives in one config — easy to extend when stock grows.
         </p>
       </div>

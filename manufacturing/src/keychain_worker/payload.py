@@ -223,7 +223,7 @@ def build_job_dict(
             "min_wall_mm": 3.0,
             "min_hole_diameter_mm": 4.0,
         },
-        "nozzle_mm": float(cfg.get("nozzleMm") or cfg.get("nozzle_mm") or 0.4),
+        "nozzle_mm": 0.2,
         "base_color_hex": base_hex,
         "notes": str(cfg.get("notes") or ""),
         "quantity": quantity,

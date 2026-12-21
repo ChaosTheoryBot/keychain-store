@@ -10,6 +10,12 @@ import {
 import { FALLBACK_CONSTRAINTS } from "@/config/product";
 import { PRINT_DEFAULTS, PRINT_LIMITS } from "@/config/print-defaults";
 import { uuidLike } from "@/lib/validation/uuid";
+import {
+  STORE_NOZZLE_MM,
+  STORE_NOZZLE_UNSUPPORTED_CODE,
+  STORE_NOZZLE_UNSUPPORTED_MESSAGE,
+  isStoreNozzleMm,
+} from "@/config/nozzle";
 
 export type ProductConstraints = {
   min_width_mm?: number;
@@ -123,6 +129,8 @@ export const configurationInputSchema = z.object({
   borderMm: z.number().positive().max(4).optional(),
   artworkHeightMm: z.number().positive().max(1.6).optional(),
   maxColors: z.number().int().min(1).max(4).optional(),
+  /** Store prints with a 0.2 mm nozzle only. Omitted values lock to 0.2. */
+  nozzleMm: z.number().positive().optional().default(STORE_NOZZLE_MM),
 });
 
 export type ConfigurationInput = z.infer<typeof configurationInputSchema>;
@@ -320,6 +328,15 @@ export function validateConfiguration(
       field: "size.heightMm",
     });
   }
+  const nozzleMm = input.nozzleMm ?? STORE_NOZZLE_MM;
+  if (!isStoreNozzleMm(nozzleMm)) {
+    issues.push({
+      code: STORE_NOZZLE_UNSUPPORTED_CODE,
+      message: STORE_NOZZLE_UNSUPPORTED_MESSAGE,
+      field: "nozzleMm",
+    });
+  }
+
   if (
     input.size.thicknessMm < c.min_thickness_mm ||
     input.size.thicknessMm > c.max_thickness_mm
@@ -448,6 +465,7 @@ export function validateConfiguration(
     borderMm: input.borderMm ?? 1.5,
     artworkHeightMm: input.artworkHeightMm ?? 0.6,
     maxColors: amsMax,
+    nozzleMm: STORE_NOZZLE_MM,
     quantity: input.quantity,
     nfc: {
       enabled: input.nfc.enabled,
