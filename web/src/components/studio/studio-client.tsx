@@ -155,9 +155,8 @@ export function StudioClient({ signedIn, userEmail }: Props) {
   }, [loadHistory]);
 
   async function deleteHistoryDesign(item: HistoryItem) {
-    const name = item.title ?? item.prompt ?? "this design";
     const ok = window.confirm(
-      `Delete ${name}? This cannot be undone. If an order still needs this artwork, that order copy stays.`,
+      "Delete this design? This cannot be undone. If an order still needs this artwork, that order copy stays.",
     );
     if (!ok) return;
     setBusy(true);

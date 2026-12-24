@@ -20,9 +20,8 @@ export function DesignsClient({ designs }: { designs: DesignRow[] }) {
   const [error, setError] = useState<string | null>(null);
 
   async function deleteDesign(design: DesignRow) {
-    const name = design.title ?? design.prompt ?? "this design";
     const ok = window.confirm(
-      `Delete ${name}? This cannot be undone. If an order still needs this artwork, that order copy stays.`,
+      "Delete this design? This cannot be undone. If an order still needs this artwork, that order copy stays.",
     );
     if (!ok) return;
     setBusyId(design.id);

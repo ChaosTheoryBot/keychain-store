@@ -37,11 +37,10 @@ export function DesignsAdmin() {
   }, [load]);
 
   async function deleteDesign(design: AdminDesign) {
-    const name = design.title ?? design.prompt ?? "this design";
     const extra = design.onOrder
       ? " An existing order still needs the artwork, so that order copy stays."
       : "";
-    const ok = window.confirm(`Delete ${name}? This cannot be undone.${extra}`);
+    const ok = window.confirm(`Delete this design? This cannot be undone.${extra}`);
     if (!ok) return;
     setBusyId(design.id);
     setError(null);
