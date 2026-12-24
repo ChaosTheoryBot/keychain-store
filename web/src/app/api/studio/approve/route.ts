@@ -245,7 +245,11 @@ export async function POST(request: Request) {
     .eq("id", parsed.designId)
     .maybeSingle();
 
-  if (!design || !assertOwnsResource(authz.user, design.user_id as string)) {
+  if (
+    !design ||
+    design.status === "archived" ||
+    !assertOwnsResource(authz.user, design.user_id as string)
+  ) {
     return NextResponse.json(
       { error: "Design not found", code: "not_found" },
       { status: 404 },

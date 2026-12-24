@@ -154,6 +154,35 @@ export function StudioClient({ signedIn, userEmail }: Props) {
     void loadHistory();
   }, [loadHistory]);
 
+  async function deleteHistoryDesign(item: HistoryItem) {
+    const name = item.title ?? item.prompt ?? "this design";
+    const ok = window.confirm(
+      `Delete ${name}? This cannot be undone. If an order still needs this artwork, that order copy stays.`,
+    );
+    if (!ok) return;
+    setBusy(true);
+    setError(null);
+    try {
+      const res = await fetch(`/api/studio/designs/${item.id}`, {
+        method: "DELETE",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ confirm: true }),
+      });
+      const data = await readStudioJson(res);
+      if (!res.ok) {
+        setError(
+          typeof data.error === "string" ? data.error : "Could not delete design",
+        );
+        return;
+      }
+      setHistory((current) => current.filter((row) => row.id !== item.id));
+    } catch {
+      setError("Could not delete design");
+    } finally {
+      setBusy(false);
+    }
+  }
+
   useEffect(() => {
     void (async () => {
       try {
@@ -1030,12 +1059,22 @@ export function StudioClient({ signedIn, userEmail }: Props) {
                       {item.title ?? item.prompt ?? "Untitled"}
                     </p>
                     <p className="text-xs text-muted">{item.status}</p>
-                    <a
-                      href={`/configure?design=${encodeURIComponent(item.id)}&shape=contour&roundness=${encodeURIComponent(String(DEFAULT_EDITOR_SETTINGS.cornerRoundness))}&loop=${encodeURIComponent(DEFAULT_EDITOR_SETTINGS.loopPosition)}`}
-                      className="mt-1 inline-flex min-h-12 items-center text-sm font-semibold text-accent"
-                    >
-                      Order this design
-                    </a>
+                    <div className="mt-1 flex flex-wrap gap-3">
+                      <a
+                        href={`/configure?design=${encodeURIComponent(item.id)}&shape=contour&roundness=${encodeURIComponent(String(DEFAULT_EDITOR_SETTINGS.cornerRoundness))}&loop=${encodeURIComponent(DEFAULT_EDITOR_SETTINGS.loopPosition)}`}
+                        className="inline-flex min-h-12 items-center text-sm font-semibold text-accent"
+                      >
+                        Order this design
+                      </a>
+                      <button
+                        type="button"
+                        disabled={busy}
+                        onClick={() => void deleteHistoryDesign(item)}
+                        className="inline-flex min-h-12 items-center text-sm font-semibold text-charcoal disabled:opacity-50"
+                      >
+                        Delete
+                      </button>
+                    </div>
                   </div>
                 </li>
               ))}

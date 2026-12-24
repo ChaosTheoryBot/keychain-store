@@ -26,6 +26,7 @@ describe("studio sign-in gate", () => {
       "app/api/studio/approve/route.ts",
       "app/api/studio/upload/route.ts",
       "app/api/studio/designs/route.ts",
+      "app/api/studio/designs/[id]/route.ts",
       "app/api/studio/confirm-order-hook/route.ts",
       "app/api/studio/mask/route.ts",
       "app/api/studio/contour/route.ts",

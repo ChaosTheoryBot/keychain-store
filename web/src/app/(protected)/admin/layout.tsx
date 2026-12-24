@@ -13,6 +13,7 @@ const NAV = [
   { href: "/admin/filaments", label: "Filaments" },
   { href: "/admin/pricing", label: "Pricing" },
   { href: "/admin/studio", label: "Studio" },
+  { href: "/admin/designs", label: "Designs" },
   { href: "/admin/messages", label: "Messages" },
 ] as const;
 

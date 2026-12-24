@@ -181,11 +181,15 @@ export async function POST(request: Request) {
 
   const { data: design } = await supabase
     .from("designs")
-    .select("id, user_id, configuration, approved_asset_id")
+    .select("id, user_id, status, configuration, approved_asset_id")
     .eq("id", parsed.designId)
     .maybeSingle();
 
-  if (!design || !assertOwnsResource(authz.user, design.user_id as string)) {
+  if (
+    !design ||
+    design.status === "archived" ||
+    !assertOwnsResource(authz.user, design.user_id as string)
+  ) {
     return NextResponse.json(
       { error: "Design not found", code: "not_found" },
       { status: 404 },
