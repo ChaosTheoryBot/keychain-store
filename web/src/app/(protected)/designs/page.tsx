@@ -26,6 +26,7 @@ export default async function DesignsPage() {
       "id, title, status, prompt, approved_asset_id, configuration, created_at, updated_at",
     )
     .eq("user_id", user.id)
+    .neq("status", "archived")
     .order("updated_at", { ascending: false })
     .limit(50);
 

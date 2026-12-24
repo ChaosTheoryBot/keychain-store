@@ -1393,3 +1393,18 @@ set
   updated_at = now()
 where product_id = '11111111-1111-1111-1111-111111111111'
   and is_default = true;
+
+-- ========== 20261224180000_ai_outputs_delete.sql ==========
+-- Allow a signed-in customer to delete their own generated files, and the owner
+-- to delete generated files, when an unused design is removed.
+-- Ordered artwork stays because those design files are not deleted.
+
+drop policy if exists ai_outputs_delete on storage.objects;
+create policy ai_outputs_delete on storage.objects
+  for delete using (
+    bucket_id = 'ai-outputs'
+    and (
+      public.is_owner()
+      or (auth.uid())::text = (storage.foldername(name))[1]
+    )
+  );

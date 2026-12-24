@@ -41,10 +41,12 @@ async function loadDesignArtwork(
 ) {
   const { data: design } = await supabase
     .from("designs")
-    .select("id, user_id, configuration")
+    .select("id, user_id, status, configuration")
     .eq("id", designId)
     .maybeSingle();
-  if (!design || design.user_id !== userId) return null;
+  if (!design || design.user_id !== userId || design.status === "archived") {
+    return null;
+  }
   const config =
     design.configuration && typeof design.configuration === "object"
       ? (design.configuration as Record<string, unknown>)

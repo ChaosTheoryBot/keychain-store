@@ -340,19 +340,19 @@ export async function runStudioGeneration(
       };
       const { data: existing } = await supabase
         .from("designs")
-        .select("id, user_id")
+        .select("id, user_id, status")
         .eq("id", designId)
         .maybeSingle();
       const owned = requireOwnedDesign(caller, existing as {
         id: string;
         user_id: string | null;
       } | null);
-      if (!owned.ok) {
+      if (!owned.ok || existing?.status === "archived") {
         return {
           ok: false,
-          status: owned.status,
-          code: owned.code,
-          message: owned.message,
+          status: 404,
+          code: "not_found",
+          message: "Design not found.",
         };
       }
 

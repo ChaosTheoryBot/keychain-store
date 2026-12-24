@@ -70,10 +70,10 @@ export default async function ConfigurePage({
       if (sp.design && user && !sp.reorder) {
         const { data: design } = await supabase
           .from("designs")
-          .select("id, user_id, configuration")
+          .select("id, user_id, configuration, status")
           .eq("id", sp.design)
           .maybeSingle();
-        if (design?.user_id === user.id) {
+        if (design?.user_id === user.id && design.status !== "archived") {
           const nfc = nfcFromDesignConfiguration(design.configuration);
           queryShapePrefs.nfc = {
             enabled: nfc.enabled,
@@ -111,10 +111,10 @@ export default async function ConfigurePage({
         const supabase = await createClient();
         const { data: design } = await supabase
           .from("designs")
-          .select("id, user_id, approved_asset_id, configuration")
+          .select("id, user_id, approved_asset_id, configuration, status")
           .eq("id", sp.design)
           .maybeSingle();
-        if (design?.user_id === user.id) {
+        if (design?.user_id === user.id && design.status !== "archived") {
           const assetId = customerPreviewAssetId({
             approvedAssetId: design.approved_asset_id as string | null,
             configuration: design.configuration,

@@ -31,6 +31,7 @@ export async function GET() {
       "id, title, status, prompt, configuration, approved_asset_id, created_at, updated_at",
     )
     .eq("user_id", authz.user.id)
+    .neq("status", "archived")
     .order("updated_at", { ascending: false })
     .limit(50);
 

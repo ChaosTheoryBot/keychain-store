@@ -81,17 +81,20 @@ export async function POST(request: Request) {
   if (designId) {
     const { data: design } = await supabase
       .from("designs")
-      .select("id, user_id")
+      .select("id, user_id, status")
       .eq("id", designId)
       .maybeSingle();
     const owned = requireOwnedDesign(authz.user, design as {
       id: string;
       user_id: string | null;
     } | null);
-    if (!owned.ok) {
+    if (!owned.ok || design?.status === "archived") {
       return NextResponse.json(
-        { error: owned.message, code: owned.code },
-        { status: owned.status },
+        {
+          error: owned.ok ? "Design not found." : owned.message,
+          code: owned.ok ? "not_found" : owned.code,
+        },
+        { status: owned.ok ? 404 : owned.status },
       );
     }
     linkedDesignId = owned.design.id;

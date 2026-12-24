@@ -324,6 +324,14 @@ export async function createCheckoutSession(
           status: attach.status,
         };
       }
+      if (design?.status === "archived") {
+        return {
+          ok: false,
+          error: "Design not found.",
+          code: "design_not_found",
+          status: 404,
+        };
+      }
     }
 
     const tiers = await loadPricingTiers(supabase, productCache.id);
